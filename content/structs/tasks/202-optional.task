@@ -1,0 +1,1264 @@
+=== meta
+{"id":"optional","title":"Union optional","kg":20,"ch":"07","langs":["cpp"],"tl":2000,"forbid":[{"msg":"Implement Optional yourself without <optional>.","raw":true,"re":"<optional>"},{"msg":"Do not allocate on the heap.","re":"\\b(malloc|calloc|realloc|aligned_alloc)\\b"},{"msg":"Do not allocate on the heap.","re":"\\bdelete\\b"},{"msg":"Do not use non-placement new.","re":"\\bnew\\s+(?!\\()"}]}
+=== text
+`optional.hpp` defines:
+
+```cpp
+struct NullOpt { explicit constexpr NullOpt(int) {} };
+inline constexpr NullOpt nullopt{0};
+
+struct InPlace { explicit InPlace() = default; };
+inline constexpr InPlace in_place{};
+
+struct BadOptionalAccess : std::exception { ... };
+```
+
+Write `template <class T> class Optional` storing `T` in an anonymous union without heap allocation. Do not include `<optional>`, and do not use `malloc`, `calloc`, `realloc`, `aligned_alloc`, `delete`, or non-placement `new`.
+
+Requirements:
+
+- Works with non-default-constructible, move-only, immovable, and over-aligned `T`.
+- `Optional<T>` is trivially destructible whenever `T` is; otherwise `~Optional()` destroys any contained `T`.
+- Constructors: `Optional() noexcept`, `Optional(NullOpt) noexcept`, `Optional(const T&)`, `Optional(T&&)`, `explicit Optional(InPlace, Args&&...)`, copy `Optional(const Optional&)`, move `Optional(Optional&&)`. Moving leaves the source engaged with a moved-from `T`.
+- `Optional(T&&)`, `Optional(Optional&&)`, move `operator=`, and `swap` are `noexcept` whenever `T`'s corresponding operations are.
+- `operator=(NullOpt) noexcept`, copy and move `operator=` handle all four engaged/empty combinations (including self-assignment): when both are engaged, assign directly to the stored `T` (do not destroy and reconstruct); when `*this` is empty and the source is engaged, construct `T` in place; when `*this` is engaged and the source is empty, destroy `T`.
+- `emplace(Args&&...)` resets if engaged, constructs `T` in place, and returns `T&`. If constructing `T` throws (in `emplace` or empty-to-engaged assignment), the `Optional` is left empty.
+- `reset() noexcept` destroys the stored `T` if engaged; `swap(Optional&)` and `friend swap(Optional&, Optional&)` handle self-swap, swap values if both engaged, or move-construct then reset if one is engaged.
+- `explicit operator bool() const noexcept`, `operator*` (`&`, `const&`, `&&`, `const&&`) and `operator->` (noexcept), `value()` (`&`, `const&`, `&&`, `const&&`) throwing `BadOptionalAccess` when empty, and `value_or(U&&)` (`const&`, `&&`).
+- `==`, `!=`, `<`, `<=`, `>`, `>=` between `Optional<T>` (empty is less than engaged; two empties are equal), and `==`, `!=` with `NullOpt` in either order.
+=== header optional.hpp
+#ifndef OPTIONAL_HPP
+#define OPTIONAL_HPP
+
+#include <cstddef>
+#include <exception>
+#include <memory>
+#include <new>
+#include <type_traits>
+#include <utility>
+
+struct NullOpt {
+    explicit constexpr NullOpt(int) {}
+};
+inline constexpr NullOpt nullopt{0};
+
+struct InPlace {
+    explicit InPlace() = default;
+};
+inline constexpr InPlace in_place{};
+
+struct BadOptionalAccess : std::exception {
+    const char *what() const noexcept override { return "bad optional access"; }
+};
+
+#endif
+=== starter cpp
+#include "optional.hpp"
+
+template <class T>
+class Optional {
+    union {
+        char dummy_;
+        T value_;
+    };
+    bool has_;
+
+public:
+    Optional() noexcept {
+        
+    }
+
+    Optional(NullOpt) noexcept {
+        
+    }
+
+    Optional(const T& v) {
+        
+    }
+
+    Optional(T&& v) noexcept(std::is_nothrow_move_constructible_v<T>) {
+        
+    }
+
+    template <class... Args>
+    explicit Optional(InPlace, Args&&... args) {
+        
+    }
+
+    Optional(const Optional& other) {
+        
+    }
+
+    Optional(Optional&& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
+        
+    }
+
+    ~Optional() {
+        
+    }
+
+    Optional& operator=(NullOpt) noexcept {
+        
+    }
+
+    Optional& operator=(const Optional& other) {
+        
+    }
+
+    Optional& operator=(Optional&& other)
+        noexcept(std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>) {
+        
+    }
+
+    template <class... Args>
+    T& emplace(Args&&... args) {
+        
+    }
+
+    void reset() noexcept {
+        
+    }
+
+    void swap(Optional& other)
+        noexcept(std::is_nothrow_move_constructible_v<T> && std::is_nothrow_swappable_v<T>) {
+        
+    }
+
+    explicit operator bool() const noexcept {
+        
+    }
+
+    T& operator*() & noexcept {
+        
+    }
+
+    const T& operator*() const& noexcept {
+        
+    }
+
+    T&& operator*() && noexcept {
+        
+    }
+
+    const T&& operator*() const&& noexcept {
+        
+    }
+
+    T* operator->() noexcept {
+        
+    }
+
+    const T* operator->() const noexcept {
+        
+    }
+
+    T& value() & {
+        
+    }
+
+    const T& value() const& {
+        
+    }
+
+    T&& value() && {
+        
+    }
+
+    const T&& value() const&& {
+        
+    }
+
+    template <class U>
+    T value_or(U&& fallback) const& {
+        
+    }
+
+    template <class U>
+    T value_or(U&& fallback) && {
+        
+    }
+
+    friend void swap(Optional& a, Optional& b) noexcept(noexcept(a.swap(b))) {
+        
+    }
+
+    friend bool operator==(const Optional& a, NullOpt) noexcept {
+        
+    }
+
+    friend bool operator!=(const Optional& a, NullOpt) noexcept {
+        
+    }
+
+    friend bool operator==(NullOpt, const Optional& a) noexcept {
+        
+    }
+
+    friend bool operator!=(NullOpt, const Optional& a) noexcept {
+        
+    }
+};
+
+template <class T>
+bool operator==(const Optional<T>& a, const Optional<T>& b) {
+    
+}
+
+template <class T>
+bool operator!=(const Optional<T>& a, const Optional<T>& b) {
+    
+}
+
+template <class T>
+bool operator<(const Optional<T>& a, const Optional<T>& b) {
+    
+}
+
+template <class T>
+bool operator<=(const Optional<T>& a, const Optional<T>& b) {
+    
+}
+
+template <class T>
+bool operator>(const Optional<T>& a, const Optional<T>& b) {
+    
+}
+
+template <class T>
+bool operator>=(const Optional<T>& a, const Optional<T>& b) {
+    
+}
+=== grader
+#include "optional.hpp"
+#include "solution.cpp"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <memory>
+#include <type_traits>
+#include <utility>
+
+namespace {
+
+struct TestThrow {};
+
+struct Stats {
+    long ctor_val = 0;
+    long ctor_copy = 0;
+    long ctor_move = 0;
+    long assign_copy = 0;
+    long assign_move = 0;
+    long dtor = 0;
+    long alive = 0;
+    int throw_countdown = -1;
+
+    void tick_throw() {
+        if (throw_countdown == 0) {
+            throw_countdown = -1;
+            throw TestThrow{};
+        }
+        if (throw_countdown > 0) {
+            --throw_countdown;
+        }
+    }
+} g_stats;
+
+struct Tracked {
+    static constexpr std::uint32_t ALIVE_MAGIC = 0x5A3C961Bu;
+    static constexpr std::uint32_t DEAD_MAGIC  = 0xDEADDEADu;
+
+    std::uint32_t magic;
+    int val;
+    int tag;
+
+    Tracked() = delete;
+
+    Tracked(int v, int t = 0) : magic(0), val(v), tag(t) {
+        g_stats.tick_throw();
+        magic = ALIVE_MAGIC;
+        ++g_stats.ctor_val;
+        ++g_stats.alive;
+    }
+
+    Tracked(const Tracked& other) : magic(0), val(other.val), tag(other.tag) {
+        if (other.magic != ALIVE_MAGIC) std::abort();
+        g_stats.tick_throw();
+        magic = ALIVE_MAGIC;
+        ++g_stats.ctor_copy;
+        ++g_stats.alive;
+    }
+
+    Tracked(Tracked&& other) : magic(0), val(other.val), tag(other.tag) {
+        if (other.magic != ALIVE_MAGIC) std::abort();
+        g_stats.tick_throw();
+        magic = ALIVE_MAGIC;
+        other.tag = -1;
+        ++g_stats.ctor_move;
+        ++g_stats.alive;
+    }
+
+    Tracked& operator=(const Tracked& other) {
+        if (magic != ALIVE_MAGIC || other.magic != ALIVE_MAGIC) std::abort();
+        g_stats.tick_throw();
+        val = other.val;
+        tag = other.tag;
+        ++g_stats.assign_copy;
+        return *this;
+    }
+
+    Tracked& operator=(Tracked&& other) {
+        if (magic != ALIVE_MAGIC || other.magic != ALIVE_MAGIC) std::abort();
+        g_stats.tick_throw();
+        if (this != &other) {
+            val = other.val;
+            tag = other.tag;
+            other.tag = -1;
+        }
+        ++g_stats.assign_move;
+        return *this;
+    }
+
+    ~Tracked() {
+        if (magic != ALIVE_MAGIC) std::abort();
+        magic = DEAD_MAGIC;
+        ++g_stats.dtor;
+        --g_stats.alive;
+    }
+
+    bool operator==(const Tracked& o) const {
+        if (magic != ALIVE_MAGIC || o.magic != ALIVE_MAGIC) std::abort();
+        return val == o.val;
+    }
+
+    bool operator<(const Tracked& o) const {
+        if (magic != ALIVE_MAGIC || o.magic != ALIVE_MAGIC) std::abort();
+        return val < o.val;
+    }
+};
+
+struct Triv {
+    int x;
+    double y;
+};
+
+struct NothrowMov {
+    int x;
+    explicit NothrowMov(int v) : x(v) {}
+    NothrowMov(const NothrowMov&) = delete;
+    NothrowMov& operator=(const NothrowMov&) = delete;
+    NothrowMov(NothrowMov&& o) noexcept : x(o.x) { o.x = -1; }
+    NothrowMov& operator=(NothrowMov&& o) noexcept {
+        if (this != &o) {
+            x = o.x;
+            o.x = -1;
+        }
+        return *this;
+    }
+};
+
+struct ThrowMov {
+    int x;
+    explicit ThrowMov(int v) : x(v) {}
+    ThrowMov(const ThrowMov&) = delete;
+    ThrowMov& operator=(const ThrowMov&) = delete;
+    ThrowMov(ThrowMov&& o) noexcept(false) : x(o.x) { o.x = -1; }
+    ThrowMov& operator=(ThrowMov&& o) noexcept(false) {
+        if (this != &o) {
+            x = o.x;
+            o.x = -1;
+        }
+        return *this;
+    }
+};
+
+struct alignas(64) OverAligned {
+    int v;
+    OverAligned() = delete;
+    explicit OverAligned(int x) : v(x) {}
+    ~OverAligned() {}
+};
+
+struct MisalignedWrapper {
+    char pad;
+    Optional<OverAligned> opt;
+    MisalignedWrapper() : pad('x'), opt(in_place, 77) {}
+};
+
+struct Immovable {
+    int v;
+    Immovable() = delete;
+    explicit Immovable(int x) : v(x) {}
+    Immovable(const Immovable&) = delete;
+    Immovable(Immovable&&) = delete;
+    Immovable& operator=(const Immovable&) = delete;
+    Immovable& operator=(Immovable&&) = delete;
+};
+
+static std::uint64_t mix(std::uint64_t h, std::uint64_t x) {
+    return h * 1315423911ULL + x + 0x9e3779b97f4a7c15ULL;
+}
+
+static void run_special_tests() {
+    int t0 = std::is_trivially_destructible_v<Optional<int>> ? 1 : 0;
+    int t1 = std::is_trivially_destructible_v<Optional<Triv>> ? 1 : 0;
+    int t2 = std::is_trivially_destructible_v<Optional<Tracked>> ? 1 : 0;
+    int n0 = std::is_nothrow_move_constructible_v<Optional<int>> ? 1 : 0;
+    int n1 = std::is_nothrow_move_constructible_v<Optional<NothrowMov>> ? 1 : 0;
+    int n2 = std::is_nothrow_move_assignable_v<Optional<NothrowMov>> ? 1 : 0;
+    int n3 = std::is_nothrow_swappable_v<Optional<NothrowMov>> ? 1 : 0;
+    int n4 = std::is_nothrow_move_constructible_v<Optional<ThrowMov>> ? 1 : 0;
+    int n5 = std::is_nothrow_move_assignable_v<Optional<ThrowMov>> ? 1 : 0;
+    int n6 = std::is_nothrow_swappable_v<Optional<ThrowMov>> ? 1 : 0;
+    int c0 = std::is_copy_constructible_v<Optional<NothrowMov>> ? 1 : 0;
+    int c1 = std::is_copy_assignable_v<Optional<NothrowMov>> ? 1 : 0;
+    int m0 = std::is_move_constructible_v<Optional<Immovable>> ? 1 : 0;
+
+    int ne0 = noexcept(Optional<ThrowMov>()) ? 1 : 0;
+    int ne1 = noexcept(Optional<ThrowMov>(nullopt)) ? 1 : 0;
+    int ne2 = noexcept(std::declval<Optional<ThrowMov>&>() = nullopt) ? 1 : 0;
+    int ne3 = noexcept(std::declval<Optional<ThrowMov>&>().reset()) ? 1 : 0;
+    int ne4 = noexcept(static_cast<bool>(std::declval<const Optional<ThrowMov>&>())) ? 1 : 0;
+    int ne5 = noexcept(Optional<NothrowMov>(std::declval<NothrowMov&&>())) ? 1 : 0;
+    int ne6 = noexcept(Optional<ThrowMov>(std::declval<ThrowMov&&>())) ? 1 : 0;
+
+    std::printf("traits %d%d%d %d%d%d%d%d%d%d %d%d%d %d%d%d%d%d%d%d\n",
+                t0, t1, t2, n0, n1, n2, n3, n4, n5, n6, c0, c1, m0,
+                ne0, ne1, ne2, ne3, ne4, ne5, ne6);
+
+    int ok_align = alignof(Optional<OverAligned>) >= 64 ? 1 : 0;
+    MisalignedWrapper w;
+    std::uintptr_t base = reinterpret_cast<std::uintptr_t>(&w.opt);
+    std::uintptr_t end  = reinterpret_cast<std::uintptr_t>(&w.opt + 1);
+    std::uintptr_t ptr  = reinterpret_cast<std::uintptr_t>(std::addressof(*w.opt));
+    int ok_ptr = (ptr % 64 == 0 && ptr >= base && ptr + sizeof(OverAligned) <= end) ? 1 : 0;
+    int v1 = w.opt->v;
+    w.opt.emplace(88);
+    int v2 = (*w.opt).v;
+    w.opt.reset();
+    std::printf("align %d %d %d %d %d\n", ok_align, ok_ptr, v1, v2, static_cast<bool>(w.opt) ? 1 : 0);
+
+    Optional<NothrowMov> mo1(in_place, 10);
+    Optional<NothrowMov> mo2(std::move(mo1));
+    Optional<NothrowMov> mo3;
+    mo3 = std::move(mo2);
+    NothrowMov r1 = *std::move(mo3);
+    mo3.emplace(20);
+    NothrowMov r2 = std::move(mo3).value();
+    Optional<NothrowMov> mo4;
+    NothrowMov r3 = std::move(mo4).value_or(NothrowMov(30));
+    mo4.emplace(40);
+    NothrowMov r4 = std::move(mo4).value_or(NothrowMov(99));
+    mo3.emplace(50);
+    mo4.emplace(60);
+    mo3.swap(mo4);
+    std::printf("moveonly %d %d %d %d %d %d %d %d\n",
+                static_cast<bool>(mo1) ? 1 : 0,
+                static_cast<bool>(mo2) ? 1 : 0,
+                r1.x, r2.x, r3.x, r4.x, mo3->x, mo4->x);
+
+    Optional<Immovable> im1;
+    Optional<Immovable> im2(in_place, 11);
+    int im_v1 = im2.value().v;
+    im2.emplace(22);
+    int im_v2 = im2->v;
+    im2.reset();
+    std::printf("immov %d %d %d %d\n",
+                static_cast<bool>(im1) ? 1 : 0, im_v1, im_v2,
+                static_cast<bool>(im2) ? 1 : 0);
+}
+
+static void test_self_ops(Optional<Tracked>& a, Optional<Tracked>& b) {
+    a = b;
+    a = std::move(b);
+    a.swap(b);
+}
+
+static void print_state(const Optional<Tracked>* const slots[8], std::uint64_t acc) {
+    std::printf("stats %ld %ld %ld %ld %ld %ld %ld acc %llu\n",
+                g_stats.ctor_val, g_stats.ctor_copy, g_stats.ctor_move,
+                g_stats.assign_copy, g_stats.assign_move, g_stats.dtor,
+                g_stats.alive, static_cast<unsigned long long>(acc));
+    for (int i = 0; i < 8; ++i) {
+        if (*slots[i]) {
+            std::printf(" %d:%d:%d", i, (*slots[i])->val, (*slots[i])->tag);
+        } else {
+            std::printf(" %d:-", i);
+        }
+    }
+    std::printf("\n");
+}
+
+} // namespace
+
+int main() {
+    run_special_tests();
+
+    Optional<Tracked>* slots[8];
+    for (int i = 0; i < 8; ++i) {
+        slots[i] = new Optional<Tracked>();
+    }
+
+    std::uint64_t acc = 0;
+    int q = 0;
+    if (std::scanf("%d", &q) != 1) {
+        for (int i = 0; i < 8; ++i) delete slots[i];
+        return 1;
+    }
+
+    while (q--) {
+        char op = 0;
+        if (std::scanf(" %c", &op) != 1) break;
+        if (op == 'P') {
+            print_state(slots, acc);
+            continue;
+        }
+        int i = 0, j = 0, v = 0, k = 0, xop = 0;
+        if (op == 'D' || op == 'N' || op == 'n' || op == 'r' || op == 'g' || op == 'Z') {
+            if (std::scanf("%d", &i) != 1) break;
+        } else if (op == 'V' || op == 'M' || op == 'I' || op == 'e') {
+            if (std::scanf("%d %d", &i, &v) != 2) break;
+        } else if (op == 'C' || op == 'W' || op == 'a' || op == 'm' || op == 's' || op == 'S' || op == 'q') {
+            if (std::scanf("%d %d", &i, &j) != 2) break;
+        } else if (op == 'X') {
+            if (std::scanf("%d %d %d %d", &k, &xop, &i, &v) != 4) break;
+        } else {
+            continue;
+        }
+        if (i < 0 || i >= 8 || j < 0 || j >= 8) continue;
+
+        switch (op) {
+        case 'D':
+            delete slots[i];
+            slots[i] = new Optional<Tracked>();
+            break;
+        case 'N':
+            delete slots[i];
+            slots[i] = new Optional<Tracked>(nullopt);
+            break;
+        case 'V': {
+            Tracked tmp(v, i);
+            delete slots[i];
+            slots[i] = new Optional<Tracked>(tmp);
+            break;
+        }
+        case 'M':
+            delete slots[i];
+            slots[i] = new Optional<Tracked>(Tracked(v, i));
+            break;
+        case 'I':
+            delete slots[i];
+            slots[i] = new Optional<Tracked>(in_place, v, i);
+            break;
+        case 'C': {
+            Optional<Tracked>* p = new Optional<Tracked>(*slots[j]);
+            delete slots[i];
+            slots[i] = p;
+            break;
+        }
+        case 'W': {
+            Optional<Tracked>* p = new Optional<Tracked>(std::move(*slots[j]));
+            delete slots[i];
+            slots[i] = p;
+            break;
+        }
+        case 'n':
+            *slots[i] = nullopt;
+            break;
+        case 'a':
+            *slots[i] = *slots[j];
+            break;
+        case 'm':
+            *slots[i] = std::move(*slots[j]);
+            break;
+        case 'e':
+            acc = mix(acc, static_cast<std::uint64_t>(slots[i]->emplace(v, i).val));
+            break;
+        case 'r':
+            slots[i]->reset();
+            break;
+        case 's':
+            slots[i]->swap(*slots[j]);
+            break;
+        case 'S': {
+            using std::swap;
+            swap(*slots[i], *slots[j]);
+            break;
+        }
+        case 'Z': {
+            Stats saved = g_stats;
+            bool was = static_cast<bool>(*slots[i]);
+            int old_v = was ? (*slots[i])->val : 0;
+            test_self_ops(*slots[i], *slots[i]);
+            bool now = static_cast<bool>(*slots[i]);
+            int new_v = now ? (*slots[i])->val : 0;
+            acc = mix(acc, (was == now && old_v == new_v && g_stats.alive == saved.alive) ? 1ULL : 0ULL);
+            g_stats = saved;
+            break;
+        }
+        case 'g': {
+            const Optional<Tracked>& c = *slots[i];
+            if (c) {
+                std::uintptr_t base = reinterpret_cast<std::uintptr_t>(slots[i]);
+                std::uintptr_t end  = reinterpret_cast<std::uintptr_t>(slots[i] + 1);
+                std::uintptr_t ptr  = reinterpret_cast<std::uintptr_t>(std::addressof(*c));
+                int inside = (ptr >= base && ptr + sizeof(Tracked) <= end) ? 1 : 0;
+                acc = mix(acc, static_cast<std::uint64_t>(inside));
+                acc = mix(acc, static_cast<std::uint64_t>(static_cast<unsigned>((*c).val)));
+                acc = mix(acc, static_cast<std::uint64_t>(static_cast<unsigned>(c->val)));
+                acc = mix(acc, static_cast<std::uint64_t>(static_cast<unsigned>(c.value().val)));
+                acc = mix(acc, static_cast<std::uint64_t>(static_cast<unsigned>((*std::move(c)).val)));
+                acc = mix(acc, static_cast<std::uint64_t>(static_cast<unsigned>(std::move(c).value().val)));
+                acc = mix(acc, static_cast<std::uint64_t>(static_cast<unsigned>((*(*slots[i])).val)));
+                acc = mix(acc, static_cast<std::uint64_t>(static_cast<unsigned>((*slots[i])->val)));
+                acc = mix(acc, static_cast<std::uint64_t>(static_cast<unsigned>(slots[i]->value().val)));
+                acc = mix(acc, static_cast<std::uint64_t>(static_cast<unsigned>(c.value_or(999).val)));
+            } else {
+                acc = mix(acc, 0xA1ULL);
+                try {
+                    (void)slots[i]->value();
+                    acc = mix(acc, 77ULL);
+                } catch (const BadOptionalAccess& e) {
+                    (void)e.what();
+                    acc = mix(acc, 11ULL);
+                } catch (const std::exception&) {
+                    acc = mix(acc, 22ULL);
+                }
+                try {
+                    (void)c.value();
+                    acc = mix(acc, 78ULL);
+                } catch (const BadOptionalAccess&) {
+                    acc = mix(acc, 12ULL);
+                }
+                try {
+                    (void)std::move(*slots[i]).value();
+                    acc = mix(acc, 79ULL);
+                } catch (const BadOptionalAccess&) {
+                    acc = mix(acc, 13ULL);
+                }
+                try {
+                    (void)std::move(c).value();
+                    acc = mix(acc, 80ULL);
+                } catch (const BadOptionalAccess&) {
+                    acc = mix(acc, 14ULL);
+                }
+                acc = mix(acc, static_cast<std::uint64_t>(static_cast<unsigned>(c.value_or(999).val)));
+            }
+            Optional<Tracked> tmp(c);
+            acc = mix(acc, static_cast<std::uint64_t>(static_cast<unsigned>(std::move(tmp).value_or(888).val)));
+            break;
+        }
+        case 'q': {
+            const Optional<Tracked>& a = *slots[i];
+            const Optional<Tracked>& b = *slots[j];
+            std::uint64_t mask = 0;
+            if (a == b) mask |= 1ULL << 0;
+            if (a != b) mask |= 1ULL << 1;
+            if (a <  b) mask |= 1ULL << 2;
+            if (a <= b) mask |= 1ULL << 3;
+            if (a >  b) mask |= 1ULL << 4;
+            if (a >= b) mask |= 1ULL << 5;
+            if (a == nullopt) mask |= 1ULL << 6;
+            if (a != nullopt) mask |= 1ULL << 7;
+            if (nullopt == a) mask |= 1ULL << 8;
+            if (nullopt != a) mask |= 1ULL << 9;
+            acc = mix(acc, mask);
+            break;
+        }
+        case 'X': {
+            g_stats.throw_countdown = k;
+            int jj = (v >= 0 && v < 8) ? v : 0;
+            try {
+                if (xop == 0) {
+                    slots[i]->emplace(v, i);
+                } else if (xop == 1) {
+                    *slots[i] = *slots[jj];
+                } else if (xop == 2) {
+                    *slots[i] = std::move(*slots[jj]);
+                } else if (xop == 3) {
+                    Optional<Tracked>* p = new Optional<Tracked>(*slots[jj]);
+                    delete slots[i];
+                    slots[i] = p;
+                } else if (xop == 4) {
+                    slots[i]->swap(*slots[jj]);
+                }
+                acc = mix(acc, 100ULL + static_cast<std::uint64_t>(static_cast<bool>(*slots[i]) ? 1 : 0));
+            } catch (const TestThrow&) {
+                acc = mix(acc, 200ULL + static_cast<std::uint64_t>(static_cast<bool>(*slots[i]) ? 1 : 0));
+            }
+            g_stats.throw_countdown = -1;
+            break;
+        }
+        }
+    }
+
+    print_state(slots, acc);
+    for (int i = 0; i < 8; ++i) {
+        delete slots[i];
+    }
+    std::printf("final_alive %ld\n", g_stats.alive);
+    return 0;
+}
+=== solution cpp
+#include "optional.hpp"
+
+template <class T>
+class Optional {
+    union {
+        char dummy_;
+        T value_;
+    };
+    bool has_;
+
+public:
+    Optional() noexcept : dummy_{}, has_(false) {}
+    Optional(NullOpt) noexcept : dummy_{}, has_(false) {}
+
+    Optional(const T& v)
+        requires std::is_copy_constructible_v<T>
+        : value_(v), has_(true) {}
+
+    Optional(T&& v) noexcept(std::is_nothrow_move_constructible_v<T>)
+        requires std::is_move_constructible_v<T>
+        : value_(std::move(v)), has_(true) {}
+
+    template <class... Args>
+        requires std::is_constructible_v<T, Args...>
+    explicit Optional(InPlace, Args&&... args)
+        : value_(std::forward<Args>(args)...), has_(true) {}
+
+    Optional(const Optional& other)
+        requires std::is_copy_constructible_v<T>
+        : dummy_{}, has_(false) {
+        if (other.has_) {
+            std::construct_at(std::addressof(value_), other.value_);
+            has_ = true;
+        }
+    }
+
+    Optional(Optional&& other) noexcept(std::is_nothrow_move_constructible_v<T>)
+        requires std::is_move_constructible_v<T>
+        : dummy_{}, has_(false) {
+        if (other.has_) {
+            std::construct_at(std::addressof(value_), std::move(other.value_));
+            has_ = true;
+        }
+    }
+
+    ~Optional() requires std::is_trivially_destructible_v<T> = default;
+    ~Optional() requires (!std::is_trivially_destructible_v<T>) { reset(); }
+
+    Optional& operator=(NullOpt) noexcept {
+        reset();
+        return *this;
+    }
+
+    Optional& operator=(const Optional& other)
+        requires (std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>) {
+        if (this == &other) return *this;
+        if (other.has_) {
+            if (has_) {
+                value_ = other.value_;
+            } else {
+                std::construct_at(std::addressof(value_), other.value_);
+                has_ = true;
+            }
+        } else {
+            reset();
+        }
+        return *this;
+    }
+
+    Optional& operator=(Optional&& other)
+        noexcept(std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>)
+        requires (std::is_move_constructible_v<T> && std::is_move_assignable_v<T>) {
+        if (this == &other) return *this;
+        if (other.has_) {
+            if (has_) {
+                value_ = std::move(other.value_);
+            } else {
+                std::construct_at(std::addressof(value_), std::move(other.value_));
+                has_ = true;
+            }
+        } else {
+            reset();
+        }
+        return *this;
+    }
+
+    template <class... Args>
+        requires std::is_constructible_v<T, Args...>
+    T& emplace(Args&&... args) {
+        reset();
+        std::construct_at(std::addressof(value_), std::forward<Args>(args)...);
+        has_ = true;
+        return value_;
+    }
+
+    void reset() noexcept {
+        if (has_) {
+            std::destroy_at(std::addressof(value_));
+            has_ = false;
+        }
+    }
+
+    void swap(Optional& other)
+        noexcept(std::is_nothrow_move_constructible_v<T> && std::is_nothrow_swappable_v<T>)
+        requires (std::is_move_constructible_v<T> && std::is_swappable_v<T>) {
+        if (this == &other) return;
+        if (has_ && other.has_) {
+            using std::swap;
+            swap(value_, other.value_);
+        } else if (has_) {
+            std::construct_at(std::addressof(other.value_), std::move(value_));
+            other.has_ = true;
+            reset();
+        } else if (other.has_) {
+            other.swap(*this);
+        }
+    }
+
+    explicit operator bool() const noexcept { return has_; }
+
+    T& operator*() & noexcept { return value_; }
+    const T& operator*() const& noexcept { return value_; }
+    T&& operator*() && noexcept { return std::move(value_); }
+    const T&& operator*() const&& noexcept { return std::move(value_); }
+
+    T* operator->() noexcept { return std::addressof(value_); }
+    const T* operator->() const noexcept { return std::addressof(value_); }
+
+    T& value() & {
+        if (!has_) throw BadOptionalAccess{};
+        return value_;
+    }
+    const T& value() const& {
+        if (!has_) throw BadOptionalAccess{};
+        return value_;
+    }
+    T&& value() && {
+        if (!has_) throw BadOptionalAccess{};
+        return std::move(value_);
+    }
+    const T&& value() const&& {
+        if (!has_) throw BadOptionalAccess{};
+        return std::move(value_);
+    }
+
+    template <class U>
+    T value_or(U&& fallback) const& {
+        return has_ ? value_ : static_cast<T>(std::forward<U>(fallback));
+    }
+
+    template <class U>
+    T value_or(U&& fallback) && {
+        return has_ ? std::move(value_) : static_cast<T>(std::forward<U>(fallback));
+    }
+
+    friend void swap(Optional& a, Optional& b)
+        noexcept(noexcept(a.swap(b)))
+        requires (std::is_move_constructible_v<T> && std::is_swappable_v<T>) {
+        a.swap(b);
+    }
+
+    friend bool operator==(const Optional& a, NullOpt) noexcept { return !a.has_; }
+    friend bool operator!=(const Optional& a, NullOpt) noexcept { return a.has_; }
+    friend bool operator==(NullOpt, const Optional& a) noexcept { return !a.has_; }
+    friend bool operator!=(NullOpt, const Optional& a) noexcept { return a.has_; }
+};
+
+template <class T>
+    requires requires(const T& x, const T& y) { static_cast<bool>(x == y); }
+bool operator==(const Optional<T>& a, const Optional<T>& b) {
+    if (bool(a) != bool(b)) return false;
+    return !a || static_cast<bool>(*a == *b);
+}
+
+template <class T>
+    requires requires(const T& x, const T& y) { static_cast<bool>(x == y); }
+bool operator!=(const Optional<T>& a, const Optional<T>& b) {
+    return !(a == b);
+}
+
+template <class T>
+    requires requires(const T& x, const T& y) { static_cast<bool>(x < y); }
+bool operator<(const Optional<T>& a, const Optional<T>& b) {
+    if (!b) return false;
+    if (!a) return true;
+    return static_cast<bool>(*a < *b);
+}
+
+template <class T>
+    requires requires(const T& x, const T& y) { static_cast<bool>(x < y); }
+bool operator<=(const Optional<T>& a, const Optional<T>& b) {
+    return !(b < a);
+}
+
+template <class T>
+    requires requires(const T& x, const T& y) { static_cast<bool>(x < y); }
+bool operator>(const Optional<T>& a, const Optional<T>& b) {
+    return b < a;
+}
+
+template <class T>
+    requires requires(const T& x, const T& y) { static_cast<bool>(x < y); }
+bool operator>=(const Optional<T>& a, const Optional<T>& b) {
+    return !(a < b);
+}
+=== wrong WA cpp
+#include "optional.hpp"
+
+template <class T>
+class Optional {
+    union {
+        char dummy_;
+        T value_;
+    };
+    bool has_;
+
+public:
+    Optional() noexcept : dummy_{}, has_(false) {}
+    Optional(NullOpt) noexcept : dummy_{}, has_(false) {}
+    Optional(const T& v) requires std::is_copy_constructible_v<T> : value_(v), has_(true) {}
+    Optional(T&& v) noexcept(std::is_nothrow_move_constructible_v<T>) requires std::is_move_constructible_v<T> : value_(std::move(v)), has_(true) {}
+    template <class... Args> requires std::is_constructible_v<T, Args...>
+    explicit Optional(InPlace, Args&&... args) : value_(std::forward<Args>(args)...), has_(true) {}
+    Optional(const Optional& o) requires std::is_copy_constructible_v<T> : dummy_{}, has_(false) {
+        if (o.has_) { std::construct_at(std::addressof(value_), o.value_); has_ = true; }
+    }
+    Optional(Optional&& o) noexcept(std::is_nothrow_move_constructible_v<T>) requires std::is_move_constructible_v<T> : dummy_{}, has_(false) {
+        if (o.has_) { std::construct_at(std::addressof(value_), std::move(o.value_)); has_ = true; }
+    }
+    ~Optional() { reset(); }
+
+    Optional& operator=(NullOpt) noexcept { reset(); return *this; }
+    Optional& operator=(const Optional& o) requires (std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>) {
+        if (this == &o) return *this;
+        reset();
+        if (o.has_) { std::construct_at(std::addressof(value_), o.value_); has_ = true; }
+        return *this;
+    }
+    Optional& operator=(Optional&& o) noexcept(std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>)
+        requires (std::is_move_constructible_v<T> && std::is_move_assignable_v<T>) {
+        if (this == &o) return *this;
+        reset();
+        if (o.has_) { std::construct_at(std::addressof(value_), std::move(o.value_)); has_ = true; }
+        return *this;
+    }
+
+    template <class... Args> requires std::is_constructible_v<T, Args...>
+    T& emplace(Args&&... args) {
+        reset();
+        std::construct_at(std::addressof(value_), std::forward<Args>(args)...);
+        has_ = true;
+        return value_;
+    }
+    void reset() noexcept { if (has_) { std::destroy_at(std::addressof(value_)); has_ = false; } }
+    void swap(Optional& o) noexcept(std::is_nothrow_move_constructible_v<T> && std::is_nothrow_swappable_v<T>)
+        requires (std::is_move_constructible_v<T> && std::is_swappable_v<T>) {
+        if (this == &o) return;
+        if (has_ && o.has_) { using std::swap; swap(value_, o.value_); }
+        else if (has_) { std::construct_at(std::addressof(o.value_), std::move(value_)); o.has_ = true; reset(); }
+        else if (o.has_) o.swap(*this);
+    }
+
+    explicit operator bool() const noexcept { return has_; }
+    T& operator*() & noexcept { return value_; }
+    const T& operator*() const& noexcept { return value_; }
+    T&& operator*() && noexcept { return std::move(value_); }
+    const T&& operator*() const&& noexcept { return std::move(value_); }
+    T* operator->() noexcept { return std::addressof(value_); }
+    const T* operator->() const noexcept { return std::addressof(value_); }
+    T& value() & { if (!has_) throw BadOptionalAccess{}; return value_; }
+    const T& value() const& { if (!has_) throw BadOptionalAccess{}; return value_; }
+    T&& value() && { if (!has_) throw BadOptionalAccess{}; return std::move(value_); }
+    const T&& value() const&& { if (!has_) throw BadOptionalAccess{}; return std::move(value_); }
+    template <class U> T value_or(U&& fb) const& { return has_ ? value_ : static_cast<T>(std::forward<U>(fb)); }
+    template <class U> T value_or(U&& fb) && { return has_ ? std::move(value_) : static_cast<T>(std::forward<U>(fb)); }
+
+    friend void swap(Optional& a, Optional& b) noexcept(noexcept(a.swap(b))) requires (std::is_move_constructible_v<T> && std::is_swappable_v<T>) { a.swap(b); }
+    friend bool operator==(const Optional& a, NullOpt) noexcept { return !a.has_; }
+    friend bool operator!=(const Optional& a, NullOpt) noexcept { return a.has_; }
+    friend bool operator==(NullOpt, const Optional& a) noexcept { return !a.has_; }
+    friend bool operator!=(NullOpt, const Optional& a) noexcept { return a.has_; }
+};
+
+template <class T> bool operator==(const Optional<T>& a, const Optional<T>& b) { return bool(a) == bool(b) && (!a || *a == *b); }
+template <class T> bool operator!=(const Optional<T>& a, const Optional<T>& b) { return !(a == b); }
+template <class T> bool operator<(const Optional<T>& a, const Optional<T>& b) { return b && (!a || *a < *b); }
+template <class T> bool operator<=(const Optional<T>& a, const Optional<T>& b) { return !(b < a); }
+template <class T> bool operator>(const Optional<T>& a, const Optional<T>& b) { return b < a; }
+template <class T> bool operator>=(const Optional<T>& a, const Optional<T>& b) { return !(a < b); }
+=== wrong WA cpp
+#include "optional.hpp"
+
+template <class T>
+class Optional {
+    union {
+        char dummy_;
+        T value_;
+    };
+    bool has_;
+
+public:
+    Optional() noexcept : dummy_{}, has_(false) {}
+    Optional(NullOpt) noexcept : dummy_{}, has_(false) {}
+    Optional(const T& v) requires std::is_copy_constructible_v<T> : value_(v), has_(true) {}
+    Optional(T&& v) requires std::is_move_constructible_v<T> : value_(std::move(v)), has_(true) {}
+    template <class... Args> requires std::is_constructible_v<T, Args...>
+    explicit Optional(InPlace, Args&&... args) : value_(std::forward<Args>(args)...), has_(true) {}
+    Optional(const Optional& o) requires std::is_copy_constructible_v<T> : dummy_{}, has_(false) {
+        if (o.has_) { std::construct_at(std::addressof(value_), o.value_); has_ = true; }
+    }
+    Optional(Optional&& o) requires std::is_move_constructible_v<T> : dummy_{}, has_(false) {
+        if (o.has_) { std::construct_at(std::addressof(value_), std::move(o.value_)); has_ = true; o.reset(); }
+    }
+    ~Optional() requires std::is_trivially_destructible_v<T> = default;
+    ~Optional() requires (!std::is_trivially_destructible_v<T>) { reset(); }
+
+    Optional& operator=(NullOpt) noexcept { reset(); return *this; }
+    Optional& operator=(const Optional& o) requires (std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>) {
+        if (this == &o) return *this;
+        if (o.has_) { if (has_) value_ = o.value_; else { std::construct_at(std::addressof(value_), o.value_); has_ = true; } }
+        else reset();
+        return *this;
+    }
+    Optional& operator=(Optional&& o) requires (std::is_move_constructible_v<T> && std::is_move_assignable_v<T>) {
+        if (this == &o) return *this;
+        if (o.has_) { if (has_) value_ = std::move(o.value_); else { std::construct_at(std::addressof(value_), std::move(o.value_)); has_ = true; } o.reset(); }
+        else reset();
+        return *this;
+    }
+
+    template <class... Args> requires std::is_constructible_v<T, Args...>
+    T& emplace(Args&&... args) {
+        reset();
+        std::construct_at(std::addressof(value_), std::forward<Args>(args)...);
+        has_ = true;
+        return value_;
+    }
+    void reset() noexcept { if (has_) { std::destroy_at(std::addressof(value_)); has_ = false; } }
+    void swap(Optional& o) requires (std::is_move_constructible_v<T> && std::is_swappable_v<T>) {
+        if (this == &o) return;
+        if (has_ && o.has_) { using std::swap; swap(value_, o.value_); }
+        else if (has_) { std::construct_at(std::addressof(o.value_), std::move(value_)); o.has_ = true; reset(); }
+        else if (o.has_) o.swap(*this);
+    }
+
+    explicit operator bool() const noexcept { return has_; }
+    T& operator*() & noexcept { return value_; }
+    const T& operator*() const& noexcept { return value_; }
+    T&& operator*() && noexcept { return std::move(value_); }
+    const T&& operator*() const&& noexcept { return std::move(value_); }
+    T* operator->() noexcept { return std::addressof(value_); }
+    const T* operator->() const noexcept { return std::addressof(value_); }
+    T& value() & { if (!has_) throw BadOptionalAccess{}; return value_; }
+    const T& value() const& { if (!has_) throw BadOptionalAccess{}; return value_; }
+    T&& value() && { if (!has_) throw BadOptionalAccess{}; return std::move(value_); }
+    const T&& value() const&& { if (!has_) throw BadOptionalAccess{}; return std::move(value_); }
+    template <class U> T value_or(U&& fb) const& { return has_ ? value_ : static_cast<T>(std::forward<U>(fb)); }
+    template <class U> T value_or(U&& fb) && { return has_ ? std::move(value_) : static_cast<T>(std::forward<U>(fb)); }
+
+    friend void swap(Optional& a, Optional& b) requires (std::is_move_constructible_v<T> && std::is_swappable_v<T>) { a.swap(b); }
+    friend bool operator==(const Optional& a, NullOpt) noexcept { return !a.has_; }
+    friend bool operator!=(const Optional& a, NullOpt) noexcept { return a.has_; }
+    friend bool operator==(NullOpt, const Optional& a) noexcept { return !a.has_; }
+    friend bool operator!=(NullOpt, const Optional& a) noexcept { return a.has_; }
+};
+
+template <class T> bool operator==(const Optional<T>& a, const Optional<T>& b) { return bool(a) == bool(b) && (!a || *a == *b); }
+template <class T> bool operator!=(const Optional<T>& a, const Optional<T>& b) { return !(a == b); }
+template <class T> bool operator<(const Optional<T>& a, const Optional<T>& b) { return a && b && *a < *b; }
+template <class T> bool operator<=(const Optional<T>& a, const Optional<T>& b) { return !(b < a); }
+template <class T> bool operator>(const Optional<T>& a, const Optional<T>& b) { return b < a; }
+template <class T> bool operator>=(const Optional<T>& a, const Optional<T>& b) { return !(a < b); }
+=== wrong RE cpp
+#include "optional.hpp"
+
+template <class T>
+class Optional {
+    union {
+        char dummy_;
+        T value_;
+    };
+    bool has_;
+
+public:
+    Optional() noexcept : dummy_{}, has_(false) {}
+    Optional(NullOpt) noexcept : dummy_{}, has_(false) {}
+    Optional(const T& v) requires std::is_copy_constructible_v<T> : value_(v), has_(true) {}
+    Optional(T&& v) noexcept(std::is_nothrow_move_constructible_v<T>) requires std::is_move_constructible_v<T> : value_(std::move(v)), has_(true) {}
+    template <class... Args> requires std::is_constructible_v<T, Args...>
+    explicit Optional(InPlace, Args&&... args) : value_(std::forward<Args>(args)...), has_(true) {}
+    Optional(const Optional& o) requires std::is_copy_constructible_v<T> : dummy_{}, has_(false) {
+        if (o.has_) { std::construct_at(std::addressof(value_), o.value_); has_ = true; }
+    }
+    Optional(Optional&& o) noexcept(std::is_nothrow_move_constructible_v<T>) requires std::is_move_constructible_v<T> : dummy_{}, has_(false) {
+        if (o.has_) { std::construct_at(std::addressof(value_), std::move(o.value_)); has_ = true; }
+    }
+    ~Optional() requires std::is_trivially_destructible_v<T> = default;
+    ~Optional() requires (!std::is_trivially_destructible_v<T>) { reset(); }
+
+    Optional& operator=(NullOpt) noexcept { reset(); return *this; }
+    Optional& operator=(const Optional& o) requires (std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>) {
+        if (this == &o) return *this;
+        if (o.has_) { if (has_) value_ = o.value_; else { std::construct_at(std::addressof(value_), o.value_); has_ = true; } }
+        else reset();
+        return *this;
+    }
+    Optional& operator=(Optional&& o) noexcept(std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>)
+        requires (std::is_move_constructible_v<T> && std::is_move_assignable_v<T>) {
+        if (this == &o) return *this;
+        if (o.has_) { if (has_) value_ = std::move(o.value_); else { std::construct_at(std::addressof(value_), std::move(o.value_)); has_ = true; } }
+        else reset();
+        return *this;
+    }
+
+    template <class... Args> requires std::is_constructible_v<T, Args...>
+    T& emplace(Args&&... args) {
+        reset();
+        std::construct_at(std::addressof(value_), std::forward<Args>(args)...);
+        has_ = true;
+        return value_;
+    }
+    void reset() noexcept {
+        std::destroy_at(std::addressof(value_));
+        has_ = false;
+    }
+    void swap(Optional& o) noexcept(std::is_nothrow_move_constructible_v<T> && std::is_nothrow_swappable_v<T>)
+        requires (std::is_move_constructible_v<T> && std::is_swappable_v<T>) {
+        if (this == &o) return;
+        if (has_ && o.has_) { using std::swap; swap(value_, o.value_); }
+        else if (has_) { std::construct_at(std::addressof(o.value_), std::move(value_)); o.has_ = true; reset(); }
+        else if (o.has_) o.swap(*this);
+    }
+
+    explicit operator bool() const noexcept { return has_; }
+    T& operator*() & noexcept { return value_; }
+    const T& operator*() const& noexcept { return value_; }
+    T&& operator*() && noexcept { return std::move(value_); }
+    const T&& operator*() const&& noexcept { return std::move(value_); }
+    T* operator->() noexcept { return std::addressof(value_); }
+    const T* operator->() const noexcept { return std::addressof(value_); }
+    T& value() & { if (!has_) throw BadOptionalAccess{}; return value_; }
+    const T& value() const& { if (!has_) throw BadOptionalAccess{}; return value_; }
+    T&& value() && { if (!has_) throw BadOptionalAccess{}; return std::move(value_); }
+    const T&& value() const&& { if (!has_) throw BadOptionalAccess{}; return std::move(value_); }
+    template <class U> T value_or(U&& fb) const& { return has_ ? value_ : static_cast<T>(std::forward<U>(fb)); }
+    template <class U> T value_or(U&& fb) && { return has_ ? std::move(value_) : static_cast<T>(std::forward<U>(fb)); }
+
+    friend void swap(Optional& a, Optional& b) noexcept(noexcept(a.swap(b))) requires (std::is_move_constructible_v<T> && std::is_swappable_v<T>) { a.swap(b); }
+    friend bool operator==(const Optional& a, NullOpt) noexcept { return !a.has_; }
+    friend bool operator!=(const Optional& a, NullOpt) noexcept { return a.has_; }
+    friend bool operator==(NullOpt, const Optional& a) noexcept { return !a.has_; }
+    friend bool operator!=(NullOpt, const Optional& a) noexcept { return a.has_; }
+};
+
+template <class T> bool operator==(const Optional<T>& a, const Optional<T>& b) { return bool(a) == bool(b) && (!a || *a == *b); }
+template <class T> bool operator!=(const Optional<T>& a, const Optional<T>& b) { return !(a == b); }
+template <class T> bool operator<(const Optional<T>& a, const Optional<T>& b) { return b && (!a || *a < *b); }
+template <class T> bool operator<=(const Optional<T>& a, const Optional<T>& b) { return !(b < a); }
+template <class T> bool operator>(const Optional<T>& a, const Optional<T>& b) { return b < a; }
+template <class T> bool operator>=(const Optional<T>& a, const Optional<T>& b) { return !(a < b); }
+=== mutants
+[["            if (has_) {\n                value_ = other.value_;\n            } else {\n                std::construct_at(std::addressof(value_), other.value_);\n                has_ = true;\n            }","            if (has_) {\n                value_ = other.value_;\n            } else {\n                value_ = other.value_;\n                has_ = true;\n            }"],["            if (has_) {\n                value_ = other.value_;","            if (has_) {\n                reset();\n                std::construct_at(std::addressof(value_), other.value_);\n                has_ = true;"],["        } else {\n            reset();\n        }\n        return *this;\n    }\n\n    template <class... Args>","        }\n        return *this;\n    }\n\n    template <class... Args>"],["        reset();\n        std::construct_at(std::addressof(value_), std::forward<Args>(args)...);\n        has_ = true;","        reset();\n        has_ = true;\n        std::construct_at(std::addressof(value_), std::forward<Args>(args)...);"],["    ~Optional() requires std::is_trivially_destructible_v<T> = default;\n    ~Optional() requires (!std::is_trivially_destructible_v<T>) { reset(); }","    ~Optional() requires std::is_trivially_destructible_v<T> = default;\n    ~Optional() requires (!std::is_trivially_destructible_v<T>) {}"],["    ~Optional() requires std::is_trivially_destructible_v<T> = default;\n    ~Optional() requires (!std::is_trivially_destructible_v<T>) { reset(); }","    ~Optional() { reset(); }"],["    void reset() noexcept {\n        if (has_) {\n            std::destroy_at(std::addressof(value_));\n            has_ = false;\n        }\n    }","    void reset() noexcept {\n        std::destroy_at(std::addressof(value_));\n        has_ = false;\n    }"],["    Optional(Optional&& other) noexcept(std::is_nothrow_move_constructible_v<T>)\n        requires std::is_move_constructible_v<T>","    Optional(Optional&& other)\n        requires std::is_move_constructible_v<T>"]]
+=== hints
+Keep `union { char dummy_; T value_; };` and `bool has_`, and initialize `dummy_` in empty constructors so `T`'s default constructor is never required.
+---
+Use C++20 constrained destructors (`~Optional() requires std::is_trivially_destructible_v<T> = default;` and a second `~Optional()` for `!std::is_trivially_destructible_v<T>`) to preserve trivial destructibility.
+---
+In `emplace` and `operator=`, call `reset()` before `std::construct_at` and set `has_ = true` only after construction succeeds so throwing constructors leave the `Optional` empty.
+=== editorial
+Store the contained `T` inside an anonymous union `union { char dummy_; T value_; };` alongside `bool has_`. Initializing `dummy_` in empty constructors avoids calling `T`'s default constructor, so non-default-constructible types work, and the union inherits `T`'s alignment, so over-aligned types work without heap allocation.
+
+In C++20, two constrained destructors let `Optional<T>` remain trivially destructible whenever `T` is:
+`~Optional() requires std::is_trivially_destructible_v<T> = default;`
+`~Optional() requires (!std::is_trivially_destructible_v<T>) { reset(); }`
+
+Copy and move assignment must distinguish four engaged/empty cases: when both objects are engaged, assign directly to `value_` rather than destroying and reconstructing; when only the source is engaged, construct `value_` in place with `std::construct_at` (or placement `new`) and set `has_ = true` only after construction returns so an exception leaves the target empty. Similarly, `emplace` calls `reset()` first and sets `has_ = true` only after `std::construct_at` succeeds.
+=== gen
+const cmd = (i, j, op, v) => {
+  switch (op) {
+    case 'D': case 'N': case 'n': case 'r': case 'g': case 'Z': return `${op} ${i}`;
+    case 'V': case 'M': case 'I': case 'e': return `${op} ${i} ${v}`;
+    default: return `${op} ${i} ${j}`;
+  }
+};
+const randSeq = (count, withThrow) => {
+  const ops = ['D','N','V','M','I','C','W','n','a','m','e','r','s','S','g','q','Z'];
+  const lines = [];
+  for (let t = 0; t < count; t++) {
+    if (withThrow && t % 17 === 5) {
+      const i = r.int(0, 7);
+      let j = r.int(0, 7); if (j === i) j = (i + 1) % 8;
+      const xop = r.int(0, 4);
+      lines.push(`X 0 ${xop} ${i} ${xop === 0 ? r.int(-1000, 1000) : j}`);
+      continue;
+    }
+    const op = r.pick(ops);
+    const i = r.int(0, 7);
+    let j = r.int(0, 7); if (j === i) j = (i + 1) % 8;
+    const v = r.int(-100000, 100000);
+    lines.push(cmd(i, j, op, v));
+    if (t % 25 === 0) lines.push('P');
+  }
+  lines.push('P');
+  return `${lines.length}\n${lines.join('\n')}\n`;
+};
+const sample = [
+  '14',
+  'I 0 10', 'V 1 20', 'M 2 30', 'N 3',
+  'a 4 0', 'm 5 2', 'e 0 99', 'r 1',
+  's 0 4', 'g 0', 'g 3', 'q 0 4', 'q 3 1', 'P'
+].join('\n') + '\n';
+const emptyOps = [
+  '20',
+  'D 0', 'N 1', 'C 2 0', 'W 3 1', 'a 0 1', 'm 1 2', 'n 0',
+  'r 0', 's 0 1', 'S 2 3', 'g 0', 'g 1', 'q 0 1', 'q 2 3',
+  'Z 0', 'g 2', 'g 3', 'q 0 2', 'q 1 3', 'P'
+].join('\n') + '\n';
+const fourCasesAndExtremes = [
+  '32',
+  'I 0 -2147483648', 'I 1 2147483647', 'D 2', 'N 3',
+  'a 2 3', 'a 2 0', 'a 2 1', 'a 2 3',
+  'm 4 3', 'm 4 0', 'm 4 1', 'm 4 3',
+  'I 5 0', 'Z 5', 'Z 3', 'g 5', 'g 3',
+  'e 5 -2147483648', 'e 5 2147483647', 'e 3 42',
+  'C 6 5', 'W 7 1', 'q 5 6', 'q 6 7', 'q 5 7',
+  's 5 3', 'S 3 5', 'g 3', 'g 5', 'n 5', 'r 3', 'P'
+].join('\n') + '\n';
+const exceptions = [
+  '26',
+  'I 0 10', 'I 1 20', 'D 2', 'D 3',
+  'X 0 0 0 77', 'g 0',
+  'X 0 0 2 88', 'g 2',
+  'X 0 1 2 1', 'g 2',
+  'X 0 2 3 1', 'g 3',
+  'X 0 3 2 1', 'g 2',
+  'X 0 4 2 1', 'g 1', 'g 2',
+  'I 4 55', 'X 1 0 4 66', 'g 4',
+  'X 0 1 4 1', 'g 4',
+  'X 0 2 4 1', 'g 4',
+  'q 0 4', 'P'
+].join('\n') + '\n';
+const nullAndInPlace = [
+  '24',
+  'I 0 5', 'I 1 5', 'I 2 6', 'D 3', 'N 4',
+  'q 0 1', 'q 0 2', 'q 0 3', 'q 3 4', 'q 3 0',
+  'n 0', 'q 0 3', 'e 0 -1', 'q 0 1',
+  'C 5 0', 'W 6 2', 'g 0', 'g 5', 'g 6',
+  'S 0 4', 'q 0 4', 'Z 4', 'g 4', 'P'
+].join('\n') + '\n';
+return [
+  sample,
+  '0\n',
+  emptyOps,
+  fourCasesAndExtremes,
+  exceptions,
+  nullAndInPlace,
+  randSeq(200, false),
+  randSeq(1000, true),
+  randSeq(5000, true),
+  randSeq(30000, true)
+];

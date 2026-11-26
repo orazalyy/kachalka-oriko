@@ -1,0 +1,125 @@
+=== meta
+{"id":"rpn","title":"Table-driven calculator","kg":15,"ch":"11","langs":["c","cpp"],"samples":1,
+"forbid":[{"re":"\\bswitch\\b","msg":"switch is forbidden: use a table of function pointers."}]}
+=== text
+Evaluate expressions in reverse Polish notation. Operations are dispatched through a **table of function pointers**; `switch` is forbidden.
+
+Each input line is an expression made of tokens separated by one or more spaces.
+
+| Token | Action |
+|---|---|
+| an integer, possibly with a `-` sign | push it on the stack |
+| `+ - * / %` | pop `b`, pop `a`, push `a op b` (division as in C) |
+| `max min` | binary |
+| `neg abs` | unary |
+| `dup` | duplicate the top |
+| `swap` | swap the top two |
+
+For each line print the result, or:
+
+- `BAD` if a token is unknown, there are not enough operands, or the stack does not hold exactly one number at the end (an empty line is `BAD` too);
+- `DIV0` on division or remainder by zero.
+
+The first error from left to right is printed. Tokens and intermediate values fit into `long long`. A line has up to 100 000 characters, and the stack may be up to 50 000 deep. Up to 1 000 000 bytes in total.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Think about which signature suits every operation at once.
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { OK, BAD, DIV0 };
+struct st { long long *d; size_t n, cap; };
+typedef int (*op_fn)(struct st *);           // the operation pops and pushes by itself
+
+static int push(struct st *s, long long v) {
+    if (s->n == s->cap) {
+        size_t c = s->cap ? s->cap * 2 : 64;
+        long long *t = realloc(s->d, c * sizeof *t);
+        if (!t) return BAD;
+        s->d = t; s->cap = c;
+    }
+    s->d[s->n++] = v;
+    return OK;
+}
+static int add(struct st *s)  { s->n--; s->d[s->n - 1] += s->d[s->n]; return OK; }
+static int sub(struct st *s)  { s->n--; s->d[s->n - 1] -= s->d[s->n]; return OK; }
+static int mul(struct st *s)  { s->n--; s->d[s->n - 1] *= s->d[s->n]; return OK; }
+static int dvd(struct st *s)  { s->n--; if (!s->d[s->n]) return DIV0; s->d[s->n - 1] /= s->d[s->n]; return OK; }
+static int mod(struct st *s)  { s->n--; if (!s->d[s->n]) return DIV0; s->d[s->n - 1] %= s->d[s->n]; return OK; }
+static int mx(struct st *s)   { s->n--; if (s->d[s->n] > s->d[s->n - 1]) s->d[s->n - 1] = s->d[s->n]; return OK; }
+static int mn(struct st *s)   { s->n--; if (s->d[s->n] < s->d[s->n - 1]) s->d[s->n - 1] = s->d[s->n]; return OK; }
+static int neg(struct st *s)  { s->d[s->n - 1] = -s->d[s->n - 1]; return OK; }
+static int ab(struct st *s)   { if (s->d[s->n - 1] < 0) s->d[s->n - 1] = -s->d[s->n - 1]; return OK; }
+static int dup_(struct st *s) { return push(s, s->d[s->n - 1]); }
+static int swp(struct st *s)  { long long t = s->d[s->n - 1]; s->d[s->n - 1] = s->d[s->n - 2]; s->d[s->n - 2] = t; return OK; }
+
+static const struct { const char *name; size_t need; op_fn f; } ops[] = {
+    {"+", 2, add}, {"-", 2, sub}, {"*", 2, mul}, {"/", 2, dvd}, {"%", 2, mod},
+    {"max", 2, mx}, {"min", 2, mn}, {"neg", 1, neg}, {"abs", 1, ab}, {"dup", 1, dup_}, {"swap", 2, swp},
+};
+
+static int token(struct st *s, const char *t) {
+    for (size_t i = 0; i < sizeof ops / sizeof ops[0]; i++)
+        if (strcmp(t, ops[i].name) == 0)
+            return s->n < ops[i].need ? BAD : ops[i].f(s);
+    char *end;
+    long long v = strtoll(t, &end, 10);
+    if (*end || end == t) return BAD;
+    return push(s, v);
+}
+
+int main(void) {
+    char *buf = NULL; size_t len = 0, cap = 0;
+    struct st s = {0};
+    int c;
+    do {
+        c = getchar();
+        if (c == EOF && len == 0) break;
+        if (len == cap) { cap = cap ? cap * 2 : 256; char *t = realloc(buf, cap); if (!t) return 1; buf = t; }
+        if (c != '\n' && c != EOF) { buf[len++] = (char)c; continue; }
+        buf[len] = '\0';
+        len = 0; s.n = 0;
+        int rc = OK;
+        for (char *t = strtok(buf, " "); t && rc == OK; t = strtok(NULL, " ")) rc = token(&s, t);
+        if (rc == OK && s.n != 1) rc = BAD;
+        if (rc == OK) printf("%lld\n", s.d[0]);
+        else puts(rc == BAD ? "BAD" : "DIV0");
+    } while (c != EOF);
+    free(s.d); free(buf);
+}
+=== wrong WA c
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+int main(void) { static char b[200000]; while (fgets(b, sizeof b, stdin)) { long long s[60000]; int n = 0; for (char *t = strtok(b, " \n"); t; t = strtok(NULL, " \n")) { if (!strcmp(t, "+")) { if (n > 1) { s[n - 2] += s[n - 1]; n--; } } else s[n++] = atoll(t); } if (n == 1) printf("%lld\n", s[0]); else puts("BAD"); } }
+=== hints
+The signature `int (*)(struct st *)` suits unary and binary operations as well as `dup`: an operation works directly with the stack and returns an error code.
+---
+Put into the table not only the name and the function but also the number of operands needed. The depth check becomes shared.
+---
+A number or garbage? `strtoll` returns through its second parameter where it stopped. A token is valid if it stopped at `'\0'` and something was read. Look up the token `-` in the table before trying a number.
+=== editorial
+The table `{name, operands needed, function}` turns code into data. Adding an operation means adding a row. A shared depth check spares each function its own. `strtoll(t, &end, 10)` is a model example of a `char **` output parameter.
+=== gen
+const ex = k => { let t = [String(r.int(-9, 9))], d = 1; for (let i = 0; i < k; i++) { const c = r.int(0, 9); if (c < 4 || d < 2) { t.push(String(r.int(-20, 20))); d++; } else { const o = r.pick(['+', '-', 'max', 'min', 'swap', 'neg', 'abs', '/', '%']); t.push(o); if (!['swap', 'neg', 'abs'].includes(o)) d--; } } while (d-- > 1) t.push(r.pick(['+', '-', 'max'])); return t.join(' '); };
+const deep = k => Array(k).fill('1').join(' ') + ' ' + Array(k - 1).fill('+').join(' ');
+return ['3 4 + 2 *\n1 0 /\n+\n\n5 dup * neg\n', '7\n', '-5 abs\n- 5\n-\n--5\n', '1 2\n1 2 swap -\n  3   4 max  \n', '1 x +\n10 3 %\n-7 2 /\n5 0 %\n', '9223372036854775807 1 min\n1 dup dup + +\nswap\n1 swap\n5a\n', Array.from({ length: 300 }, () => ex(r.int(1, 30))).join('\n') + '\n', deep(24000) + '\n' + deep(3) + '\n', Array.from({ length: 4000 }, () => ex(40)).join('\n')];

@@ -1,0 +1,131 @@
+=== meta
+{"id":"tlv","title":"Parsing a binary format","kg":20,"ch":"12","langs":["c","cpp"],"samples":2}
+=== text
+The input is a single line of hexadecimal digits: a memory dump. Convert it to bytes and parse a sequence of records.
+
+A record: `type` (1 byte), `len` (2 bytes, **little-endian**), then `len` bytes of data.
+
+| type | Data | Output |
+|---|---|---|
+| `01` | an array of `uint32_t` little-endian | `U32 a b c` (numbers separated by spaces; with no numbers just `U32`) |
+| `02` | text, printable ASCII with no terminating zero | `STR text` |
+| `03` | `int16_t` **big-endian**, exactly 2 bytes | `I16 x` |
+| `04` | nested records | `BOX len`, then the contents indented by 2 more spaces |
+| `05` | `float` little-endian, exactly 4 bytes | `F32 x`, format `%.3f` |
+| other | skip | `??? type len` (type as two hex digits) |
+
+Errors:
+
+- the length of `01` is not a multiple of 4, of `03` is not 2, of `05` is not 4: print `BAD type` (two hex digits), skip the data and continue;
+- the header or data does not fit into the current container (or into the whole buffer at the top level): print `TRUNCATED` with this level's indentation and skip the rest of **this** container. Parsing of the outer level continues.
+
+The fields are not aligned. The sanitizer will not forgive casting pointers to `uint32_t *` or `float *`. Up to 200 000 bytes, nesting up to 1000.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+
+typedef const unsigned char *bytes;
+
+static uint32_t le32(bytes p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static void parse(bytes p, bytes end, int indent) {
+    while (p != end) {
+        printf("%*s", indent, "");
+        if (end - p < 3) { puts("TRUNCATED"); return; }
+        unsigned type = p[0], len = p[1] | (unsigned)p[2] << 8;
+        p += 3;
+        if ((size_t)(end - p) < len) { puts("TRUNCATED"); return; }   // compare lengths, not addresses
+        bytes next = p + len;
+        if ((type == 1 && len % 4) || (type == 3 && len != 2) || (type == 5 && len != 4)) printf("BAD %02x\n", type);
+        else if (type == 1) {
+            printf("U32");
+            for (; p != next; p += 4) printf(" %u", (unsigned)le32(p));
+            putchar('\n');
+        } else if (type == 2) printf("STR %.*s\n", (int)len, (const char *)p);
+        else if (type == 3) {
+            int v = p[0] << 8 | p[1];
+            printf("I16 %d\n", v >= 32768 ? v - 65536 : v);
+        } else if (type == 4) {
+            printf("BOX %u\n", len);
+            parse(p, next, indent + 2);
+        } else if (type == 5) {
+            uint32_t bits = le32(p);
+            float f;
+            memcpy(&f, &bits, sizeof f);
+            printf("F32 %.3f\n", (double)f);
+        } else printf("??? %02x %u\n", type, len);
+        p = next;
+    }
+}
+
+static int hex(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+
+int main(void) {
+    unsigned char *b = NULL; size_t n = 0, cap = 0;
+    int c, hi = -1;
+    while ((c = getchar()) != EOF) {
+        int h = hex(c);
+        if (h < 0) continue;
+        if (hi < 0) { hi = h; continue; }
+        if (n == cap) { cap = cap ? cap * 2 : 64; unsigned char *t = realloc(b, cap); if (!t) { free(b); return 1; } b = t; }
+        b[n++] = (unsigned char)(hi << 4 | h);
+        hi = -1;
+    }
+    if (n) parse(b, b + n, 0);
+    free(b);
+}
+=== wrong RE c
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+int main(void) { unsigned char *b = malloc(400000); size_t n = 0; unsigned x; while (scanf("%2x", &x) == 1) b[n++] = (unsigned char)x;
+  unsigned char *p = b, *e = b + n; while (p < e) { unsigned t = p[0], l = *(uint16_t *)(p + 1); p += 3; if (t == 1) { printf("U32"); for (unsigned i = 0; i < l; i += 4) printf(" %u", *(uint32_t *)(p + i)); puts(""); } p += l; } free(b); }
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+int main(void) { unsigned char *b = malloc(400000); size_t n = 0; unsigned x; while (scanf("%2x", &x) == 1) b[n++] = (unsigned char)x;
+  for (size_t i = 0; i + 3 <= n; ) { unsigned l = b[i + 1] | b[i + 2] << 8; printf("??? %02x %u\n", b[i], l); i += 3 + l; } free(b); }
+=== mutants
+[["if ((size_t)(end - p) < len)", "if (0)"], ["v >= 32768 ? v - 65536 : v", "v"], ["type == 5 && len != 4", "0"], ["if (end - p < 3)", "if (end - p < 2)"]]
+=== hints
+The function `parse(p, end, indent)` works on a pair of pointers. A nested container is just a recursive call with a smaller `end`.
+---
+The "data fits" check: `(size_t)(end - p) >= len`. Do not compute `p + len` before the check.
+---
+Assemble numbers with shifts. For `float`: first a `uint32_t`, then `memcpy`.
+=== editorial
+Assembling bytes with shifts solves three problems at once: alignment, strict aliasing and the machine's byte order. The cast `(uint32_t)p[3] << 24` is required: without it the byte is promoted to `int` and the shift reaches the sign bit. The sign of `int16_t` is restored by subtracting 65536.
+=== gen
+const h2 = x => (x & 255).toString(16).padStart(2, '0'), le16 = x => h2(x) + h2(x >> 8), rec = (t, d) => h2(t) + le16(d.length / 2) + d;
+const u32 = v => h2(v) + h2(v >>> 8) + h2(v >>> 16) + h2(v >>> 24), str = s => Buffer.from(s).toString('hex');
+const f32 = x => { const b = Buffer.alloc(4); b.writeFloatLE(x); return b.toString('hex'); };
+const rnd = d => { const t = r.int(1, d > 0 ? 7 : 6); if (t === 1) return rec(1, Array.from({ length: r.int(0, 6) }, () => u32(r.int(0, 4294967295))).join('')); if (t === 2) return rec(2, str(r.str(r.int(0, 12), 'abc XYZ09'))); if (t === 3) return rec(3, h2(r.int(0, 255)) + h2(r.int(0, 255))); if (t === 5) return rec(5, f32(r.int(-5000, 5000) / 8)); if (t === 6) return rec(r.int(6, 255), str(r.str(r.int(0, 5), 'q'))); const k = r.int(0, 4); let s = ''; for (let i = 0; i < k; i++) s += rnd(d - 1); return rec(4, s.length > 100000 ? '' : s); };
+let deep = ''; for (let i = 0; i < 900; i++) deep = rec(4, deep);
+const bulk = k => Array.from({ length: k }, () => rnd(2)).join('');
+return [rec(2, str('gym')) + rec(1, u32(1) + u32(4294967295)) + rec(4, rec(3, 'fffe') + rec(5, f32(1.5))) + '\n', rec(1, '010203') + rec(4, '020500' + str('ab')) + rec(9, 'aabb') + '0105\n', '\n', '01\n', '0300\n', rec(4, '') + rec(1, '') + rec(2, '') + '\n', rec(3, '8000') + rec(3, '7fff') + rec(3, '00') + rec(5, '0000') + '\n', '04ffff0102\n', rec(4, rec(4, '0100') + rec(3, '0001')) + rec(3, '0002') + '\n', bulk(30) + '\n', deep + '\n', bulk(3000) + '0201ff\n'];

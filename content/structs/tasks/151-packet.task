@@ -1,0 +1,712 @@
+=== meta
+{"id":"packet","title":"Flexible packet","kg":15,"ch":"06","langs":["c"],"tl":2000}
+=== text
+`packet.h` declares:
+
+```c
+struct msg {
+    uint32_t id;
+    uint16_t kind;
+    uint16_t len;
+    unsigned char data[];
+};
+```
+
+Write four functions:
+
+```c
+struct msg *msg_new(uint32_t id, uint16_t kind, const void *data, size_t len);
+struct msg *msg_append(struct msg *m, const void *data, size_t add_len);
+struct msg *msg_clone(const struct msg *m);
+bool        msg_equal(const struct msg *a, const struct msg *b);
+```
+
+- `msg_new` allocates a message with header `(id, kind, len)` and copies `len` bytes from `data` into `data[]`. It returns `NULL` if `len > 65535` or if allocation fails. When `len == 0`, `data` may be `NULL`.
+- `msg_append` appends `add_len` bytes from `data` to `m` (possibly using `realloc`) and returns the resulting message pointer. It must still work when `data` points inside `m->data`. If `add_len > 65535 - m->len` or allocation fails, it leaves `m` completely intact and returns `NULL`. When `add_len == 0`, `data` may be `NULL`.
+- `msg_clone` returns an independent copy of `m`, or `NULL` if allocation fails.
+- `msg_equal` returns `true` if and only if `a` and `b` have equal `id`, `kind`, `len`, and identical `len` bytes of `data` (which may contain zero bytes).
+
+Every live message must occupy **exactly one** heap allocation of `sizeof(struct msg) + len` bytes (`malloc`, `calloc`, or `realloc`), so a single `free` releases it. Do not over-allocate extra capacity or store separate buffers. The grader verifies allocation counts and sizes and simulates allocation failures.
+=== header packet.h
+#ifndef PACKET_H
+#define PACKET_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+struct msg {
+    uint32_t id;
+    uint16_t kind;
+    uint16_t len;
+    unsigned char data[];
+};
+#endif
+=== starter c
+#include "packet.h"
+
+struct msg *msg_new(uint32_t id, uint16_t kind, const void *data, size_t len) {
+    
+}
+
+struct msg *msg_append(struct msg *m, const void *data, size_t add_len) {
+    
+}
+
+struct msg *msg_clone(const struct msg *m) {
+    
+}
+
+bool msg_equal(const struct msg *a, const struct msg *b) {
+    
+}
+=== grader
+#include "packet.h"
+#include <inttypes.h>
+#include <limits.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static __attribute__((unused)) void *trk_malloc(size_t sz);
+static __attribute__((unused)) void *trk_calloc(size_t n, size_t sz);
+static __attribute__((unused)) void *trk_realloc(void *p, size_t sz);
+static __attribute__((unused)) void  trk_free(void *p);
+
+#define malloc(sz)     trk_malloc(sz)
+#define calloc(n, sz)  trk_calloc(n, sz)
+#define realloc(p, sz) trk_realloc(p, sz)
+#define free(p)        trk_free(p)
+
+#include "solution.c"
+
+#undef malloc
+#undef calloc
+#undef realloc
+#undef free
+
+struct trk_entry {
+    void *ptr;
+    size_t size;
+};
+
+static struct trk_entry *trk_tab = NULL;
+static size_t trk_len = 0;
+static size_t trk_cap = 0;
+static int trk_oom = 0;
+static int trk_bad = 0;
+
+static ptrdiff_t trk_find(const void *p) {
+    for (size_t i = 0; i < trk_len; i++) {
+        if (trk_tab[i].ptr == p) return (ptrdiff_t)i;
+    }
+    return -1;
+}
+
+static void trk_add(void *p, size_t sz) {
+    if (trk_len == trk_cap) {
+        size_t ncap = trk_cap ? trk_cap * 2 : 64;
+        struct trk_entry *nt = realloc(trk_tab, ncap * sizeof *nt);
+        if (!nt) abort();
+        trk_tab = nt;
+        trk_cap = ncap;
+    }
+    trk_tab[trk_len++] = (struct trk_entry){p, sz};
+}
+
+static void *trk_malloc(size_t sz) {
+    if (trk_oom) { trk_oom = 0; return NULL; }
+    void *p = malloc(sz);
+    if (p) trk_add(p, sz);
+    return p;
+}
+
+static void *trk_calloc(size_t n, size_t sz) {
+    if (trk_oom) { trk_oom = 0; return NULL; }
+    if (n != 0 && sz > SIZE_MAX / n) return NULL;
+    void *p = calloc(n, sz);
+    if (p) trk_add(p, n * sz);
+    return p;
+}
+
+static void *trk_realloc(void *p, size_t sz) {
+    if (!p) return trk_malloc(sz);
+    if (trk_oom) { trk_oom = 0; return NULL; }
+    ptrdiff_t idx = trk_find(p);
+    if (idx < 0) {
+        trk_bad = 1;
+        return NULL;
+    }
+    if (sz == 0) {
+        trk_free(p);
+        return NULL;
+    }
+    size_t old_sz = trk_tab[idx].size;
+    void *np = malloc(sz);
+    if (!np) return NULL;
+    size_t copy_sz = old_sz < sz ? old_sz : sz;
+    if (copy_sz > 0) memcpy(np, p, copy_sz);
+    free(p);
+    trk_tab[idx].ptr = np;
+    trk_tab[idx].size = sz;
+    return np;
+}
+
+static void trk_free(void *p) {
+    if (!p) return;
+    ptrdiff_t idx = trk_find(p);
+    if (idx < 0) {
+        trk_bad = 1;
+        return;
+    }
+    trk_tab[idx] = trk_tab[--trk_len];
+    free(p);
+}
+
+#define MAX_SLOTS 64
+static struct msg *slots[MAX_SLOTS];
+
+static int check_allocs(void) {
+    if (trk_bad) return 0;
+    for (int i = 0; i < MAX_SLOTS; i++) {
+        if (!slots[i]) continue;
+        ptrdiff_t idx = trk_find(slots[i]);
+        if (idx < 0) return 0;
+        if (trk_tab[idx].size != sizeof(struct msg) + slots[i]->len) return 0;
+    }
+    return 1;
+}
+
+static uint64_t hash_msg(const struct msg *m) {
+    uint64_t h = 14695981039346656037ULL;
+    h = (h ^ m->id) * 1099511628211ULL;
+    h = (h ^ m->kind) * 1099511628211ULL;
+    h = (h ^ m->len) * 1099511628211ULL;
+    for (size_t i = 0; i < m->len; i++) {
+        h = (h ^ m->data[i]) * 1099511628211ULL;
+    }
+    return h;
+}
+
+static void fill_bytes(unsigned char *buf, size_t n, uint32_t seed) {
+    if (seed == 0) {
+        memset(buf, 0, n);
+        return;
+    }
+    uint32_t s = seed;
+    for (size_t i = 0; i < n; i++) {
+        s = s * 1664525u + 1013904223u;
+        buf[i] = (unsigned char)(s >> 24);
+    }
+}
+
+int main(void) {
+    char op;
+    unsigned char dummy = 1;
+    while (scanf(" %c", &op) == 1) {
+        if (op == 'O') {
+            trk_oom = 1;
+            continue;
+        }
+        if (op == 'N') {
+            int slot;
+            unsigned long long id_in, kind_in, len_in, seed_in;
+            if (scanf("%d %llu %llu %llu %llu", &slot, &id_in, &kind_in, &len_in, &seed_in) != 5) return 1;
+            if (slot < 0 || slot >= MAX_SLOTS) return 1;
+            trk_free(slots[slot]);
+            slots[slot] = NULL;
+            size_t len = (size_t)len_in;
+            size_t buf_sz = len <= 100000 ? len : 64;
+            unsigned char *buf = buf_sz ? malloc(buf_sz) : NULL;
+            if (buf) fill_bytes(buf, buf_sz, (uint32_t)seed_in);
+            const void *data = (len == 0) ? (seed_in ? (const void *)&dummy : NULL) : (const void *)buf;
+            struct msg *m = msg_new((uint32_t)id_in, (uint16_t)kind_in, data, len);
+            free(buf);
+            slots[slot] = m;
+            int ok = check_allocs();
+            if (!m) {
+                printf("N NULL %d\n", ok);
+            } else {
+                printf("N %" PRIu32 " %" PRIu16 " %" PRIu16 " %016" PRIx64 " %d\n",
+                       m->id, m->kind, m->len, hash_msg(m), ok);
+            }
+        } else if (op == 'Y') {
+            int slot;
+            unsigned long long id_in, kind_in, sub_in;
+            if (scanf("%d %llu %llu %llu", &slot, &id_in, &kind_in, &sub_in) != 4) return 1;
+            if (slot < 0 || slot >= MAX_SLOTS) return 1;
+            trk_free(slots[slot]);
+            slots[slot] = NULL;
+            struct msg *m = msg_new((uint32_t)id_in, (uint16_t)kind_in, &dummy, SIZE_MAX - (size_t)sub_in);
+            slots[slot] = m;
+            int ok = check_allocs();
+            printf("Y %s %d\n", m ? "NONNULL" : "NULL", ok);
+        } else if (op == 'A') {
+            int slot;
+            unsigned long long add_in, seed_in;
+            if (scanf("%d %llu %llu", &slot, &add_in, &seed_in) != 3) return 1;
+            if (slot < 0 || slot >= MAX_SLOTS || !slots[slot]) return 1;
+            size_t add_len = (size_t)add_in;
+            size_t buf_sz = add_len <= 100000 ? add_len : 64;
+            unsigned char *buf = buf_sz ? malloc(buf_sz) : NULL;
+            if (buf) fill_bytes(buf, buf_sz, (uint32_t)seed_in);
+            const void *data = (add_len == 0) ? (seed_in ? (const void *)&dummy : NULL) : (const void *)buf;
+            struct msg *res = msg_append(slots[slot], data, add_len);
+            free(buf);
+            if (!res) {
+                int ok = check_allocs();
+                printf("A NULL %016" PRIx64 " %d\n", hash_msg(slots[slot]), ok);
+            } else {
+                slots[slot] = res;
+                int ok = check_allocs();
+                printf("A %" PRIu16 " %016" PRIx64 " %d\n", res->len, hash_msg(res), ok);
+            }
+        } else if (op == 'X') {
+            int slot;
+            unsigned long long sub_in;
+            if (scanf("%d %llu", &slot, &sub_in) != 2) return 1;
+            if (slot < 0 || slot >= MAX_SLOTS || !slots[slot]) return 1;
+            struct msg *res = msg_append(slots[slot], &dummy, SIZE_MAX - (size_t)sub_in);
+            if (!res) {
+                int ok = check_allocs();
+                printf("X NULL %016" PRIx64 " %d\n", hash_msg(slots[slot]), ok);
+            } else {
+                slots[slot] = res;
+                int ok = check_allocs();
+                printf("X %" PRIu16 " %016" PRIx64 " %d\n", res->len, hash_msg(res), ok);
+            }
+        } else if (op == 'S') {
+            int slot;
+            unsigned long long off_in, add_in;
+            if (scanf("%d %llu %llu", &slot, &off_in, &add_in) != 3) return 1;
+            if (slot < 0 || slot >= MAX_SLOTS || !slots[slot]) return 1;
+            struct msg *res = msg_append(slots[slot], slots[slot]->data + (size_t)off_in, (size_t)add_in);
+            if (!res) {
+                int ok = check_allocs();
+                printf("S NULL %016" PRIx64 " %d\n", hash_msg(slots[slot]), ok);
+            } else {
+                slots[slot] = res;
+                int ok = check_allocs();
+                printf("S %" PRIu16 " %016" PRIx64 " %d\n", res->len, hash_msg(res), ok);
+            }
+        } else if (op == 'C') {
+            int dst, src;
+            if (scanf("%d %d", &dst, &src) != 2) return 1;
+            if (dst < 0 || dst >= MAX_SLOTS || src < 0 || src >= MAX_SLOTS || !slots[src]) return 1;
+            if (dst == src) {
+                struct msg *old = slots[src];
+                struct msg *res = msg_clone(old);
+                if (res && res == old) {
+                    trk_free(old);
+                    slots[dst] = NULL;
+                    printf("C SHALLOW\n");
+                } else {
+                    trk_free(old);
+                    slots[dst] = res;
+                    int ok = check_allocs();
+                    if (!res) printf("C NULL %d\n", ok);
+                    else printf("C %" PRIu16 " %016" PRIx64 " %d\n", res->len, hash_msg(res), ok);
+                }
+            } else {
+                trk_free(slots[dst]);
+                slots[dst] = NULL;
+                struct msg *res = msg_clone(slots[src]);
+                if (res && res == slots[src]) {
+                    printf("C SHALLOW\n");
+                } else {
+                    slots[dst] = res;
+                    int ok = check_allocs();
+                    if (!res) printf("C NULL %d\n", ok);
+                    else printf("C %" PRIu16 " %016" PRIx64 " %d\n", res->len, hash_msg(res), ok);
+                }
+            }
+        } else if (op == 'E') {
+            int a, b;
+            if (scanf("%d %d", &a, &b) != 2) return 1;
+            if (a < 0 || a >= MAX_SLOTS || b < 0 || b >= MAX_SLOTS || !slots[a] || !slots[b]) return 1;
+            bool eq = msg_equal(slots[a], slots[b]);
+            printf("E %d %d\n", eq ? 1 : 0, check_allocs());
+        } else if (op == 'P') {
+            int slot;
+            unsigned long long idx_in, val_in;
+            if (scanf("%d %llu %llu", &slot, &idx_in, &val_in) != 3) return 1;
+            if (slot < 0 || slot >= MAX_SLOTS || !slots[slot]) return 1;
+            if (idx_in >= slots[slot]->len) return 1;
+            slots[slot]->data[idx_in] = (unsigned char)val_in;
+        } else if (op == 'H') {
+            int slot;
+            unsigned long long id_in, kind_in;
+            if (scanf("%d %llu %llu", &slot, &id_in, &kind_in) != 3) return 1;
+            if (slot < 0 || slot >= MAX_SLOTS || !slots[slot]) return 1;
+            slots[slot]->id = (uint32_t)id_in;
+            slots[slot]->kind = (uint16_t)kind_in;
+        } else if (op == 'F') {
+            int slot;
+            if (scanf("%d", &slot) != 1) return 1;
+            if (slot < 0 || slot >= MAX_SLOTS) return 1;
+            trk_free(slots[slot]);
+            slots[slot] = NULL;
+            printf("F %d\n", check_allocs());
+        } else {
+            return 1;
+        }
+        trk_oom = 0;
+    }
+    for (int i = 0; i < MAX_SLOTS; i++) {
+        trk_free(slots[i]);
+        slots[i] = NULL;
+    }
+    printf("END %d\n", trk_bad);
+    free(trk_tab);
+    trk_tab = NULL;
+    trk_len = 0;
+    trk_cap = 0;
+    return 0;
+}
+=== solution c
+#include "packet.h"
+#include <string.h>
+
+struct msg *msg_new(uint32_t id, uint16_t kind, const void *data, size_t len) {
+    if (len > 65535) return NULL;
+    struct msg *m = malloc(sizeof *m + len);
+    if (!m) return NULL;
+    m->id = id;
+    m->kind = kind;
+    m->len = (uint16_t)len;
+    if (len > 0) memcpy(m->data, data, len);
+    return m;
+}
+
+struct msg *msg_append(struct msg *m, const void *data, size_t add_len) {
+    if (add_len > (size_t)(65535 - m->len)) return NULL;
+    if (add_len == 0) return m;
+    size_t nlen = (size_t)m->len + add_len;
+    uintptr_t base = (uintptr_t)m->data;
+    uintptr_t src = (uintptr_t)data;
+    bool overlap = src >= base && src < base + m->len;
+    size_t off = overlap ? (size_t)(src - base) : 0;
+    struct msg *nm = realloc(m, sizeof *nm + nlen);
+    if (!nm) return NULL;
+    if (overlap) data = nm->data + off;
+    memcpy(nm->data + nm->len, data, add_len);
+    nm->len = (uint16_t)nlen;
+    return nm;
+}
+
+struct msg *msg_clone(const struct msg *m) {
+    struct msg *c = malloc(sizeof *c + m->len);
+    if (!c) return NULL;
+    c->id = m->id;
+    c->kind = m->kind;
+    c->len = m->len;
+    if (m->len > 0) memcpy(c->data, m->data, m->len);
+    return c;
+}
+
+bool msg_equal(const struct msg *a, const struct msg *b) {
+    if (a->id != b->id || a->kind != b->kind || a->len != b->len) return false;
+    return a->len == 0 || memcmp(a->data, b->data, a->len) == 0;
+}
+=== wrong RE c
+#include "packet.h"
+#include <string.h>
+
+struct msg *msg_new(uint32_t id, uint16_t kind, const void *data, size_t len) {
+    if (len > 65535) return NULL;
+    struct msg *m = malloc(sizeof *m + len);
+    if (!m) return NULL;
+    m->id = id;
+    m->kind = kind;
+    m->len = (uint16_t)len;
+    if (len > 0) memcpy(m->data, data, len);
+    return m;
+}
+
+struct msg *msg_append(struct msg *m, const void *data, size_t add_len) {
+    if (add_len > (size_t)(65535 - m->len)) return NULL;
+    if (add_len == 0) return m;
+    struct msg *nm = realloc(m, sizeof *nm + m->len + add_len);
+    if (!nm) return NULL;
+    memcpy(nm->data + nm->len, data, add_len);
+    nm->len = (uint16_t)(nm->len + add_len);
+    return nm;
+}
+
+struct msg *msg_clone(const struct msg *m) {
+    struct msg *c = malloc(sizeof *c + m->len);
+    if (!c) return NULL;
+    memcpy(c, m, sizeof *c + m->len);
+    return c;
+}
+
+bool msg_equal(const struct msg *a, const struct msg *b) {
+    return a->id == b->id && a->kind == b->kind && a->len == b->len &&
+           (a->len == 0 || memcmp(a->data, b->data, a->len) == 0);
+}
+=== wrong WA c
+#include "packet.h"
+#include <string.h>
+
+struct msg *msg_new(uint32_t id, uint16_t kind, const void *data, size_t len) {
+    if (len >= 65535) return NULL;
+    struct msg *m = malloc(sizeof *m + len);
+    if (!m) return NULL;
+    m->id = id;
+    m->kind = kind;
+    m->len = (uint16_t)len;
+    if (len > 0) memcpy(m->data, data, len);
+    return m;
+}
+
+struct msg *msg_append(struct msg *m, const void *data, size_t add_len) {
+    if (add_len > (size_t)(65535 - m->len)) return NULL;
+    if (add_len == 0) return m;
+    size_t nlen = (size_t)m->len + add_len;
+    struct msg *nm = malloc(sizeof *nm + nlen);
+    if (!nm) return NULL;
+    memcpy(nm, m, sizeof *nm + m->len);
+    memcpy(nm->data + m->len, data, add_len);
+    nm->len = (uint16_t)nlen;
+    free(m);
+    return nm;
+}
+
+struct msg *msg_clone(const struct msg *m) {
+    struct msg *c = malloc(sizeof *c + m->len);
+    if (!c) return NULL;
+    memcpy(c, m, sizeof *c + m->len);
+    return c;
+}
+
+bool msg_equal(const struct msg *a, const struct msg *b) {
+    return a->id == b->id && a->len == b->len &&
+           (a->len == 0 || memcmp(a->data, b->data, a->len) == 0);
+}
+=== wrong LEAK c
+#include "packet.h"
+#include <string.h>
+
+struct msg *msg_new(uint32_t id, uint16_t kind, const void *data, size_t len) {
+    if (len > 65535) return NULL;
+    struct msg *m = malloc(sizeof *m + len);
+    if (!m) return NULL;
+    m->id = id;
+    m->kind = kind;
+    m->len = (uint16_t)len;
+    if (len > 0) memcpy(m->data, data, len);
+    return m;
+}
+
+struct msg *msg_append(struct msg *m, const void *data, size_t add_len) {
+    if (add_len > (size_t)(65535 - m->len)) return NULL;
+    if (add_len == 0) return m;
+    size_t nlen = (size_t)m->len + add_len;
+    struct msg *nm = malloc(sizeof *nm + nlen);
+    if (!nm) return NULL;
+    memcpy(nm, m, sizeof *nm + m->len);
+    memcpy(nm->data + m->len, data, add_len);
+    nm->len = (uint16_t)nlen;
+    return nm;
+}
+
+struct msg *msg_clone(const struct msg *m) {
+    struct msg *c = malloc(sizeof *c + m->len);
+    if (!c) return NULL;
+    memcpy(c, m, sizeof *c + m->len);
+    return c;
+}
+
+bool msg_equal(const struct msg *a, const struct msg *b) {
+    return a->id == b->id && a->kind == b->kind && a->len == b->len &&
+           (a->len == 0 || memcmp(a->data, b->data, a->len) == 0);
+}
+=== mutants
+[["struct msg *m = malloc(sizeof *m + len);","struct msg *m = malloc(sizeof *m);"],["if (len > 65535) return NULL;","if (len >= 65535) return NULL;"],["if (len > 0) memcpy(m->data, data, len);","memcpy(m->data, data, len);"],["if (add_len > (size_t)(65535 - m->len)) return NULL;","if (add_len > 65535) return NULL;"],["bool overlap = src >= base && src < base + m->len;","bool overlap = false;"],["if (!nm) return NULL;","if (!nm) { free(m); return NULL; }"],["c->kind = m->kind;","c->kind = 0;"],["if (a->id != b->id || a->kind != b->kind || a->len != b->len) return false;","if (a->id != b->id || a->len != b->len) return false;"]]
+=== hints
+A flexible array member sits at the end of the struct, so a single allocation of `sizeof(struct msg) + len` bytes holds both header and payload.
+---
+Calling `memcpy` with a `NULL` source is undefined behavior in C even when the byte count is `0`, so guard `memcpy` with `len > 0`.
+---
+Check `add_len > (size_t)(65535 - m->len)` before adding, so a huge `add_len` cannot wrap around `size_t`.
+---
+If `msg_append` uses `realloc`, the old block may move and be freed before `data` is read. Either save the byte offset into `m->data` before `realloc` and rebase `data` onto the new pointer, or allocate a fresh block with `malloc` and `free(m)` only after copying.
+=== editorial
+A flexible array member (`unsigned char data[]`) contributes zero bytes to `sizeof(struct msg)`, so one `malloc(sizeof *m + len)` (or `realloc`) keeps the metadata and payload contiguous without a second pointer or allocation. Two traps matter here: first, `add_len` is a `size_t`, so `m->len + add_len > 65535` can wrap around when `add_len` is near `SIZE_MAX`; checking `add_len > (size_t)(65535 - m->len)` prevents overflow. Second, `realloc` invalidates pointers into the old block, so if `data` points inside `m->data`, save its byte offset beforehand and reconstruct `nm->data + off` after `realloc` succeeds (leaving `m` untouched on `NULL`). Finally, guard `memcpy` on `len > 0` so a `NULL` pointer with zero length never triggers undefined behavior.
+=== gen
+const out = [];
+out.push([
+  'N 0 1 2 5 42',
+  'A 0 3 99',
+  'S 0 2 4',
+  'C 1 0',
+  'E 0 1',
+  'P 1 0 255',
+  'E 0 1',
+  'F 0',
+  'F 1'
+].join('\n') + '\n');
+
+out.push([
+  'N 0 10 20 0 0',
+  'N 1 10 20 0 1',
+  'E 0 1',
+  'H 1 10 21',
+  'E 0 1',
+  'H 1 11 20',
+  'E 0 1',
+  'A 0 0 0',
+  'A 0 0 1',
+  'S 0 0 0',
+  'C 2 0',
+  'E 0 2',
+  'A 2 1 0',
+  'E 0 2'
+].join('\n') + '\n');
+
+out.push([
+  'N 0 4294967295 65535 65535 7',
+  'A 0 0 0',
+  'A 0 1 5',
+  'X 0 0',
+  'X 0 10',
+  'C 1 0',
+  'E 0 1',
+  'P 1 65534 1',
+  'E 0 1',
+  'P 1 65534 2',
+  'E 0 1',
+  'N 2 1 1 65536 3',
+  'N 2 1 1 100000 3',
+  'Y 2 1 1 0',
+  'Y 2 1 1 5'
+].join('\n') + '\n');
+
+out.push([
+  'N 0 7 9 32 0',
+  'N 1 7 9 32 0',
+  'E 0 1',
+  'E 0 0',
+  'P 1 0 1',
+  'E 0 1',
+  'P 1 0 0',
+  'P 1 31 42',
+  'E 0 1',
+  'P 1 31 0',
+  'A 1 1 0',
+  'E 0 1',
+  'A 0 1 0',
+  'E 0 1',
+  'C 0 0',
+  'E 0 1'
+].join('\n') + '\n');
+
+const t5 = ['N 0 5 3 10 11'];
+let curLen = 10;
+while (curLen * 2 <= 65535) {
+  t5.push(`S 0 0 ${curLen}`);
+  curLen *= 2;
+}
+t5.push(`S 0 100 ${65535 - curLen}`);
+t5.push('S 0 0 1');
+t5.push('S 0 65534 1');
+t5.push('N 1 8 8 5 77');
+t5.push('S 1 1 4');
+t5.push('S 1 8 1');
+out.push(t5.join('\n') + '\n');
+
+out.push([
+  'O',
+  'N 0 1 1 100 5',
+  'N 0 1 1 100 5',
+  'O',
+  'A 0 50 9',
+  'O',
+  'S 0 10 20',
+  'O',
+  'C 1 0',
+  'C 1 0',
+  'E 0 1',
+  'O',
+  'C 1 1'
+].join('\n') + '\n');
+
+const genRand = (opsCount, numSlots, maxInit, maxAdd, withOom) => {
+  const lines = [];
+  const lens = new Array(numSlots).fill(-1);
+  for (let i = 0; i < opsCount; i++) {
+    const live = [];
+    for (let s = 0; s < numSlots; s++) if (lens[s] >= 0) live.push(s);
+    const kind = live.length === 0 ? 'N' : r.pick(['N', 'A', 'A', 'S', 'C', 'E', 'P', 'H', 'F', 'X']);
+    if (kind === 'N') {
+      const s = r.int(0, numSlots - 1);
+      const len = r.int(0, 10) === 0 ? 0 : r.int(1, maxInit);
+      const id = r.int(0, 1000000);
+      const k = r.int(0, 65535);
+      const seed = len === 0 ? r.int(0, 1) : r.int(0, 100000);
+      const fail = withOom && r.int(0, 25) === 0;
+      if (fail) lines.push('O');
+      lines.push(`N ${s} ${id} ${k} ${len} ${seed}`);
+      lens[s] = fail ? -1 : len;
+    } else if (kind === 'A') {
+      const s = r.pick(live);
+      const over = r.int(0, 12) === 0;
+      const add = over ? (65535 - lens[s] + r.int(1, 500)) : (r.int(0, 10) === 0 ? 0 : r.int(1, maxAdd));
+      const seed = add === 0 ? r.int(0, 1) : r.int(0, 100000);
+      const canAlloc = add > 0 && lens[s] + add <= 65535;
+      const fail = withOom && canAlloc && r.int(0, 20) === 0;
+      if (fail) lines.push('O');
+      lines.push(`A ${s} ${add} ${seed}`);
+      if (!fail && lens[s] + add <= 65535) lens[s] += add;
+    } else if (kind === 'S') {
+      const s = r.pick(live);
+      if (lens[s] === 0) {
+        lines.push(`S ${s} 0 0`);
+      } else {
+        const off = r.int(0, lens[s] - 1);
+        const add = r.int(1, lens[s] - off);
+        const canAlloc = lens[s] + add <= 65535;
+        const fail = withOom && canAlloc && r.int(0, 20) === 0;
+        if (fail) lines.push('O');
+        lines.push(`S ${s} ${off} ${add}`);
+        if (!fail && lens[s] + add <= 65535) lens[s] += add;
+      }
+    } else if (kind === 'C') {
+      const src = r.pick(live);
+      const dst = r.int(0, numSlots - 1);
+      const fail = withOom && r.int(0, 20) === 0;
+      if (fail) lines.push('O');
+      lines.push(`C ${dst} ${src}`);
+      lens[dst] = fail ? -1 : lens[src];
+    } else if (kind === 'E') {
+      const a = r.pick(live);
+      const b = r.pick(live);
+      lines.push(`E ${a} ${b}`);
+    } else if (kind === 'P') {
+      const s = r.pick(live);
+      if (lens[s] > 0) {
+        lines.push(`P ${s} ${r.int(0, lens[s] - 1)} ${r.int(0, 255)}`);
+      }
+    } else if (kind === 'H') {
+      const s = r.pick(live);
+      lines.push(`H ${s} ${r.int(0, 1000000)} ${r.int(0, 65535)}`);
+    } else if (kind === 'F') {
+      const s = r.pick(live);
+      lines.push(`F ${s}`);
+      lens[s] = -1;
+    } else if (kind === 'X') {
+      const s = r.pick(live);
+      lines.push(`X ${s} ${r.int(0, 20)}`);
+    }
+  }
+  return lines.join('\n') + '\n';
+};
+
+out.push(genRand(250, 8, 200, 150, true));
+out.push(genRand(1200, 24, 1500, 1200, true));
+out.push(genRand(1800, 16, 20000, 12000, false));
+out.push(genRand(5000, 64, 4096, 4096, true));
+return out;

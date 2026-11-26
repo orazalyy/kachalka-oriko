@@ -1,0 +1,776 @@
+=== meta
+{"id":"ipv4","title":"IPv4 header","kg":15,"ch":"12","langs":["c"],"tl":2000,"forbid":[{"msg":"Bit-fields are not allowed in this problem.","re":"\\b(int|short|long|char|signed|unsigned|_Bool|bool|u?int(?:8|16|32|64)_t)\\s*(?:[A-Za-z_]\\w*\\s*)?:\\s*\\d+\\s*[;,]"},{"msg":"Packed structs are not allowed in this problem.","re":"__attribute__\\s*\\(\\s*\\([^)]*\\bpacked\\b"},{"msg":"Packed structs (#pragma pack) are not allowed in this problem.","raw":true,"re":"#\\s*pragma\\s+pack\\b"}]}
+=== text
+`ipv4.h` declares:
+
+```c
+enum {
+    IPV4_OK = 0,
+    IPV4_ERR_TRUNCATED = -1,
+    IPV4_ERR_VERSION = -2,
+    IPV4_ERR_IHL = -3,
+    IPV4_ERR_TOTAL_LEN = -4,
+    IPV4_ERR_CHECKSUM = -5
+};
+
+struct ipv4 {
+    uint8_t version, ihl, dscp, ecn;
+    uint16_t total_length, id;
+    uint8_t flags;
+    uint16_t frag_offset;
+    uint8_t ttl, proto;
+    uint16_t checksum;
+    uint32_t src, dst;
+    const unsigned char *options;
+    size_t options_len;
+};
+
+int ipv4_parse(const unsigned char *buf, size_t n, struct ipv4 *out);
+size_t ipv4_build(const struct ipv4 *hdr, unsigned char *buf, size_t cap);
+```
+
+An IPv4 header on the wire is `ihl * 4` bytes (`20` to `60`) in big-endian byte order:
+- Byte 0: `version` (upper 4 bits), `ihl` (lower 4 bits, `5..15`).
+- Byte 1: `dscp` (upper 6 bits), `ecn` (lower 2 bits).
+- Bytes 2–3: `total_length`; bytes 4–5: `id`.
+- Bytes 6–7: `flags` (upper 3 bits), `frag_offset` (lower 13 bits).
+- Byte 8: `ttl`; byte 9: `proto`; bytes 10–11: `checksum`.
+- Bytes 12–15: `src`; bytes 16–19: `dst`.
+- Bytes `20 .. ihl * 4 - 1`: options (`(ihl - 5) * 4` bytes).
+
+Multi-byte integers in `struct ipv4` are stored in host byte order.
+
+`ipv4_parse` reads a header from `buf[0..n-1]` (note `buf` may hold only the header, so `n` need not be `>= total_length`). Check errors in this order:
+1. `!buf || !out || n < 20` -> `IPV4_ERR_TRUNCATED`
+2. `version != 4` -> `IPV4_ERR_VERSION`
+3. `ihl < 5` -> `IPV4_ERR_IHL`
+4. `n < (size_t)ihl * 4` -> `IPV4_ERR_TRUNCATED`
+5. `total_length < (uint16_t)(ihl * 4)` -> `IPV4_ERR_TOTAL_LEN`
+6. Invalid checksum -> `IPV4_ERR_CHECKSUM`
+
+To verify the checksum, sum all `ihl * 4` bytes as big-endian 16-bit words into a `uint32_t`, fold carries (`while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16)`), and require `(~sum & 0xFFFF) == 0`. If `ihl == 5`, set `out->options = NULL` and `out->options_len = 0`; otherwise point `out->options` to `buf + 20` with `out->options_len = (size_t)(ihl - 5) * 4`.
+
+`ipv4_build` writes a version-4 header (`ihl = 5 + hdr->options_len / 4`) into `buf`, computes the checksum with bytes 10–11 zeroed (ignoring `hdr->checksum`), and returns `20 + hdr->options_len`. Return `0` without writing past `cap` if `!hdr || !buf`, `hdr->options_len > 40`, `hdr->options_len % 4 != 0`, `(hdr->options_len > 0 && !hdr->options)`, or `cap < 20 + hdr->options_len`.
+
+Buffers may be unaligned. Do not allocate memory, and do not use bit-fields or packed structs (`__attribute__((packed))`, `#pragma pack`).
+=== header ipv4.h
+#ifndef IPV4_H
+#define IPV4_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+    IPV4_OK = 0,
+    IPV4_ERR_TRUNCATED = -1,
+    IPV4_ERR_VERSION = -2,
+    IPV4_ERR_IHL = -3,
+    IPV4_ERR_TOTAL_LEN = -4,
+    IPV4_ERR_CHECKSUM = -5
+};
+
+struct ipv4 {
+    uint8_t version;
+    uint8_t ihl;
+    uint8_t dscp;
+    uint8_t ecn;
+    uint16_t total_length;
+    uint16_t id;
+    uint8_t flags;
+    uint16_t frag_offset;
+    uint8_t ttl;
+    uint8_t proto;
+    uint16_t checksum;
+    uint32_t src;
+    uint32_t dst;
+    const unsigned char *options;
+    size_t options_len;
+};
+
+int ipv4_parse(const unsigned char *buf, size_t n, struct ipv4 *out);
+size_t ipv4_build(const struct ipv4 *hdr, unsigned char *buf, size_t cap);
+
+#endif
+=== starter c
+#include "ipv4.h"
+
+int ipv4_parse(const unsigned char *buf, size_t n, struct ipv4 *out) {
+    
+}
+
+size_t ipv4_build(const struct ipv4 *hdr, unsigned char *buf, size_t cap) {
+    
+}
+=== grader
+#include "ipv4.h"
+#include "solution.c"
+#include <stdio.h>
+#include <stdlib.h>
+
+static int hex_val(int c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static int read_hex(unsigned char *dst, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        int c1, c2;
+        do {
+            c1 = getchar();
+        } while (c1 == ' ' || c1 == '\n' || c1 == '\r' || c1 == '\t');
+        c2 = getchar();
+        int v1 = hex_val(c1);
+        int v2 = hex_val(c2);
+        if (v1 < 0 || v2 < 0) return -1;
+        dst[i] = (unsigned char)((v1 << 4) | v2);
+    }
+    return 0;
+}
+
+static int run_parse(void) {
+    unsigned long align, n;
+    char tag;
+    if (scanf("%lu %lu %c", &align, &n, &tag) != 3) return -1;
+
+    unsigned char *raw = NULL;
+    unsigned char *buf = NULL;
+    if (tag == '-') {
+        buf = NULL;
+    } else if (tag == 'E') {
+        raw = malloc(1);
+        if (!raw) return -1;
+        buf = raw + 1;
+    } else if (tag == 'H') {
+        raw = malloc(align + n);
+        if (!raw) return -1;
+        buf = raw + align;
+        if (read_hex(buf, n) != 0) {
+            free(raw);
+            return -1;
+        }
+    } else {
+        return -1;
+    }
+
+    static const unsigned char dummy_sentinel = 0;
+    struct ipv4 out = {
+        0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFFFu, 0xFFFFu, 0xFFu, 0xFFFFu,
+        0xFFu, 0xFFu, 0xFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, &dummy_sentinel, 999u
+    };
+
+    int rc = ipv4_parse(buf, (size_t)n, &out);
+    printf("P %d", rc);
+    if (rc == IPV4_OK) {
+        int opt_ok = 0;
+        if (out.ihl == 5) {
+            opt_ok = (out.options == NULL && out.options_len == 0);
+        } else if (out.ihl > 5 && out.ihl <= 15) {
+            opt_ok = (out.options == buf + 20 &&
+                      out.options_len == (size_t)(out.ihl - 5) * 4u);
+        }
+        printf(" %u %u %u %u %u %u %u %u %u %u %u %lu %lu %zu %d",
+               (unsigned)out.version, (unsigned)out.ihl,
+               (unsigned)out.dscp, (unsigned)out.ecn,
+               (unsigned)out.total_length, (unsigned)out.id,
+               (unsigned)out.flags, (unsigned)out.frag_offset,
+               (unsigned)out.ttl, (unsigned)out.proto,
+               (unsigned)out.checksum,
+               (unsigned long)out.src, (unsigned long)out.dst,
+               out.options_len, opt_ok);
+        if (opt_ok && out.options_len > 0) {
+            printf(" ");
+            for (size_t i = 0; i < out.options_len; i++) {
+                printf("%02x", out.options[i]);
+            }
+        }
+    }
+    printf("\n");
+    free(raw);
+    return 0;
+}
+
+static int run_build(void) {
+    unsigned long align, cap, dscp, ecn, total_len, id, flags, frag_off;
+    unsigned long ttl, proto, src, dst, olen;
+    char tag;
+    if (scanf("%lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %c",
+              &align, &cap, &dscp, &ecn, &total_len, &id, &flags,
+              &frag_off, &ttl, &proto, &src, &dst, &olen, &tag) != 14) {
+        return -1;
+    }
+
+    unsigned char *opt_raw = NULL;
+    const unsigned char *opts = NULL;
+    if (tag == 'H') {
+        opt_raw = malloc(3 + olen);
+        if (!opt_raw) return -1;
+        unsigned char *opt_buf = opt_raw + 3;
+        if (read_hex(opt_buf, olen) != 0) {
+            free(opt_raw);
+            return -1;
+        }
+        opts = opt_buf;
+    } else if (tag != '-' && tag != 'N') {
+        return -1;
+    }
+
+    struct ipv4 hdr;
+    hdr.version = 4u;
+    hdr.ihl = (uint8_t)(5u + olen / 4u);
+    hdr.dscp = (uint8_t)dscp;
+    hdr.ecn = (uint8_t)ecn;
+    hdr.total_length = (uint16_t)total_len;
+    hdr.id = (uint16_t)id;
+    hdr.flags = (uint8_t)flags;
+    hdr.frag_offset = (uint16_t)frag_off;
+    hdr.ttl = (uint8_t)ttl;
+    hdr.proto = (uint8_t)proto;
+    hdr.checksum = 0xBEEFu;
+    hdr.src = (uint32_t)src;
+    hdr.dst = (uint32_t)dst;
+    hdr.options = opts;
+    hdr.options_len = (size_t)olen;
+
+    unsigned char *buf_raw = NULL;
+    unsigned char *buf = NULL;
+    if (cap == 0) {
+        if (align > 0) {
+            buf_raw = malloc(1);
+            if (!buf_raw) {
+                free(opt_raw);
+                return -1;
+            }
+            buf = buf_raw + 1;
+        }
+    } else {
+        buf_raw = malloc(align + cap);
+        if (!buf_raw) {
+            free(opt_raw);
+            return -1;
+        }
+        buf = buf_raw + align;
+        for (size_t i = 0; i < cap; i++) {
+            buf[i] = 0xAAu;
+        }
+    }
+
+    size_t w = ipv4_build(&hdr, buf, (size_t)cap);
+    printf("B %zu", w);
+    if (w > 0 && w <= (size_t)cap) {
+        printf(" ");
+        for (size_t i = 0; i < w; i++) {
+            printf("%02x", buf[i]);
+        }
+        struct ipv4 rt;
+        int rc = ipv4_parse(buf, w, &rt);
+        printf(" rt=%d", rc);
+    }
+    printf("\n");
+
+    free(buf_raw);
+    free(opt_raw);
+    return 0;
+}
+
+int main(void) {
+    int t;
+    if (scanf("%d", &t) != 1) return 1;
+    for (int i = 0; i < t; i++) {
+        char kind;
+        if (scanf(" %c", &kind) != 1) return 1;
+        if (kind == 'P') {
+            if (run_parse() != 0) return 1;
+        } else if (kind == 'B') {
+            if (run_build() != 0) return 1;
+        } else {
+            return 1;
+        }
+    }
+    return 0;
+}
+=== solution c
+#include "ipv4.h"
+#include <string.h>
+
+static uint16_t read_be16(const unsigned char *p) {
+    return (uint16_t)(((uint32_t)p[0] << 8) | (uint32_t)p[1]);
+}
+
+static uint32_t read_be32(const unsigned char *p) {
+    return ((uint32_t)p[0] << 24) |
+           ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) |
+           (uint32_t)p[3];
+}
+
+static void write_be16(unsigned char *p, uint16_t v) {
+    p[0] = (unsigned char)(v >> 8);
+    p[1] = (unsigned char)(v & 0xFFu);
+}
+
+static void write_be32(unsigned char *p, uint32_t v) {
+    p[0] = (unsigned char)(v >> 24);
+    p[1] = (unsigned char)((v >> 16) & 0xFFu);
+    p[2] = (unsigned char)((v >> 8) & 0xFFu);
+    p[3] = (unsigned char)(v & 0xFFu);
+}
+
+static uint16_t ipv4_checksum(const unsigned char *buf, size_t len) {
+    uint32_t sum = 0;
+    for (size_t i = 0; i < len; i += 2) {
+        sum += read_be16(buf + i);
+    }
+    while (sum >> 16) {
+        sum = (sum & 0xFFFFu) + (sum >> 16);
+    }
+    return (uint16_t)(~sum & 0xFFFFu);
+}
+
+int ipv4_parse(const unsigned char *buf, size_t n, struct ipv4 *out) {
+    if (!buf || !out || n < 20) {
+        return IPV4_ERR_TRUNCATED;
+    }
+
+    uint8_t version = (uint8_t)(buf[0] >> 4);
+    if (version != 4) {
+        return IPV4_ERR_VERSION;
+    }
+
+    uint8_t ihl = (uint8_t)(buf[0] & 0x0Fu);
+    if (ihl < 5) {
+        return IPV4_ERR_IHL;
+    }
+
+    size_t hdr_len = (size_t)ihl * 4u;
+    if (n < hdr_len) {
+        return IPV4_ERR_TRUNCATED;
+    }
+
+    uint16_t total_length = read_be16(buf + 2);
+    if (total_length < hdr_len) {
+        return IPV4_ERR_TOTAL_LEN;
+    }
+
+    if (ipv4_checksum(buf, hdr_len) != 0) {
+        return IPV4_ERR_CHECKSUM;
+    }
+
+    uint16_t flags_frag = read_be16(buf + 6);
+
+    out->version = version;
+    out->ihl = ihl;
+    out->dscp = (uint8_t)(buf[1] >> 2);
+    out->ecn = (uint8_t)(buf[1] & 0x03u);
+    out->total_length = total_length;
+    out->id = read_be16(buf + 4);
+    out->flags = (uint8_t)(flags_frag >> 13);
+    out->frag_offset = (uint16_t)(flags_frag & 0x1FFFu);
+    out->ttl = buf[8];
+    out->proto = buf[9];
+    out->checksum = read_be16(buf + 10);
+    out->src = read_be32(buf + 12);
+    out->dst = read_be32(buf + 16);
+    if (ihl == 5) {
+        out->options = NULL;
+        out->options_len = 0;
+    } else {
+        out->options = buf + 20;
+        out->options_len = hdr_len - 20u;
+    }
+    return IPV4_OK;
+}
+
+size_t ipv4_build(const struct ipv4 *hdr, unsigned char *buf, size_t cap) {
+    if (!hdr || !buf) {
+        return 0;
+    }
+    if (hdr->options_len > 40u || hdr->options_len % 4u != 0u) {
+        return 0;
+    }
+    if (hdr->options_len > 0u && !hdr->options) {
+        return 0;
+    }
+
+    size_t hdr_len = 20u + hdr->options_len;
+    if (cap < hdr_len) {
+        return 0;
+    }
+
+    uint8_t ihl = (uint8_t)(5u + hdr->options_len / 4u);
+    buf[0] = (uint8_t)((4u << 4) | (ihl & 0x0Fu));
+    buf[1] = (uint8_t)(((hdr->dscp & 0x3Fu) << 2) | (hdr->ecn & 0x03u));
+    write_be16(buf + 2, hdr->total_length);
+    write_be16(buf + 4, hdr->id);
+    uint16_t flags_frag = (uint16_t)(((uint32_t)(hdr->flags & 0x07u) << 13) |
+                                     (uint32_t)(hdr->frag_offset & 0x1FFFu));
+    write_be16(buf + 6, flags_frag);
+    buf[8] = hdr->ttl;
+    buf[9] = hdr->proto;
+    buf[10] = 0;
+    buf[11] = 0;
+    write_be32(buf + 12, hdr->src);
+    write_be32(buf + 16, hdr->dst);
+    if (hdr->options_len > 0u) {
+        memcpy(buf + 20, hdr->options, hdr->options_len);
+    }
+
+    uint16_t csum = ipv4_checksum(buf, hdr_len);
+    write_be16(buf + 10, csum);
+    return hdr_len;
+}
+=== wrong RE c
+#include "ipv4.h"
+#include <string.h>
+
+static uint16_t bswap16(uint16_t x) { return (uint16_t)((x >> 8) | (x << 8)); }
+static uint32_t bswap32(uint32_t x) {
+    return ((x >> 24) & 0xFFu) | ((x >> 8) & 0xFF00u) |
+           ((x << 8) & 0xFF0000u) | ((x << 24) & 0xFF000000u);
+}
+
+static uint16_t csum16(const unsigned char *buf, size_t len) {
+    uint32_t sum = 0;
+    const uint16_t *w = (const uint16_t *)buf;
+    for (size_t i = 0; i < len / 2; i++) sum += bswap16(w[i]);
+    while (sum >> 16) sum = (sum & 0xFFFFu) + (sum >> 16);
+    return (uint16_t)(~sum & 0xFFFFu);
+}
+
+int ipv4_parse(const unsigned char *buf, size_t n, struct ipv4 *out) {
+    uint8_t ver = buf[0] >> 4;
+    if (n < 20) return IPV4_ERR_TRUNCATED;
+    if (ver != 4) return IPV4_ERR_VERSION;
+    uint8_t ihl = buf[0] & 0x0Fu;
+    if (ihl < 5) return IPV4_ERR_IHL;
+    size_t hlen = (size_t)ihl * 4u;
+    if (n < hlen) return IPV4_ERR_TRUNCATED;
+    uint16_t tlen = bswap16(*(const uint16_t *)(buf + 2));
+    if (tlen < hlen) return IPV4_ERR_TOTAL_LEN;
+    if (csum16(buf, hlen) != 0) return IPV4_ERR_CHECKSUM;
+    uint16_t ff = bswap16(*(const uint16_t *)(buf + 6));
+    out->version = ver;
+    out->ihl = ihl;
+    out->dscp = buf[1] >> 2;
+    out->ecn = buf[1] & 3u;
+    out->total_length = tlen;
+    out->id = bswap16(*(const uint16_t *)(buf + 4));
+    out->flags = (uint8_t)(ff >> 13);
+    out->frag_offset = ff & 0x1FFFu;
+    out->ttl = buf[8];
+    out->proto = buf[9];
+    out->checksum = bswap16(*(const uint16_t *)(buf + 10));
+    out->src = bswap32(*(const uint32_t *)(buf + 12));
+    out->dst = bswap32(*(const uint32_t *)(buf + 16));
+    out->options = (ihl == 5) ? NULL : buf + 20;
+    out->options_len = hlen - 20u;
+    return IPV4_OK;
+}
+
+size_t ipv4_build(const struct ipv4 *hdr, unsigned char *buf, size_t cap) {
+    if (!hdr || !buf || hdr->options_len > 40 || hdr->options_len % 4) return 0;
+    if (hdr->options_len && !hdr->options) return 0;
+    size_t hlen = 20u + hdr->options_len;
+    if (cap < hlen) return 0;
+    buf[0] = (uint8_t)(0x40u | (5u + hdr->options_len / 4u));
+    buf[1] = (uint8_t)(((hdr->dscp & 0x3Fu) << 2) | (hdr->ecn & 3u));
+    *(uint16_t *)(buf + 2) = bswap16(hdr->total_length);
+    *(uint16_t *)(buf + 4) = bswap16(hdr->id);
+    *(uint16_t *)(buf + 6) = bswap16((uint16_t)(((hdr->flags & 7u) << 13) | (hdr->frag_offset & 0x1FFFu)));
+    buf[8] = hdr->ttl;
+    buf[9] = hdr->proto;
+    *(uint16_t *)(buf + 10) = 0;
+    *(uint32_t *)(buf + 12) = bswap32(hdr->src);
+    *(uint32_t *)(buf + 16) = bswap32(hdr->dst);
+    if (hdr->options_len) memcpy(buf + 20, hdr->options, hdr->options_len);
+    *(uint16_t *)(buf + 10) = bswap16(csum16(buf, hlen));
+    return hlen;
+}
+=== wrong WA c
+#include "ipv4.h"
+#include <string.h>
+
+static uint16_t rd16(const unsigned char *p) { return (uint16_t)(((uint32_t)p[0] << 8) | p[1]); }
+static uint32_t rd32(const unsigned char *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+static void wr16(unsigned char *p, uint16_t v) { p[0] = (unsigned char)(v >> 8); p[1] = (unsigned char)v; }
+static void wr32(unsigned char *p, uint32_t v) {
+    p[0] = (unsigned char)(v >> 24); p[1] = (unsigned char)(v >> 16);
+    p[2] = (unsigned char)(v >> 8); p[3] = (unsigned char)v;
+}
+static uint16_t csum(const unsigned char *b, size_t n) {
+    uint32_t s = 0;
+    for (size_t i = 0; i < n; i += 2) s += rd16(b + i);
+    while (s >> 16) s = (s & 0xFFFFu) + (s >> 16);
+    return (uint16_t)(~s & 0xFFFFu);
+}
+
+int ipv4_parse(const unsigned char *buf, size_t n, struct ipv4 *out) {
+    if (!buf || !out || n < 20) return IPV4_ERR_TRUNCATED;
+    uint8_t ver = buf[0] >> 4, ihl = buf[0] & 0x0Fu;
+    if (ver != 4) return IPV4_ERR_VERSION;
+    if (ihl < 5) return IPV4_ERR_IHL;
+    size_t hlen = (size_t)ihl * 4u;
+    if (n < hlen) return IPV4_ERR_TRUNCATED;
+    uint16_t tlen = rd16(buf + 2);
+    if (tlen < 20) return IPV4_ERR_TOTAL_LEN;
+    if (csum(buf, hlen) != 0) return IPV4_ERR_CHECKSUM;
+    uint16_t ff = rd16(buf + 6);
+    out->version = ver;
+    out->ihl = ihl;
+    out->dscp = buf[1] & 0x3Fu;
+    out->ecn = buf[1] >> 6;
+    out->total_length = tlen;
+    out->id = rd16(buf + 4);
+    out->flags = (uint8_t)(ff >> 13);
+    out->frag_offset = ff & 0x1FFFu;
+    out->ttl = buf[8];
+    out->proto = buf[9];
+    out->checksum = rd16(buf + 10);
+    out->src = rd32(buf + 12);
+    out->dst = rd32(buf + 16);
+    out->options = buf + 20;
+    out->options_len = hlen - 20u;
+    return IPV4_OK;
+}
+
+size_t ipv4_build(const struct ipv4 *hdr, unsigned char *buf, size_t cap) {
+    if (!hdr || !buf || hdr->options_len > 40 || hdr->options_len % 4) return 0;
+    if (hdr->options_len && !hdr->options) return 0;
+    size_t hlen = 20u + hdr->options_len;
+    if (cap < hlen) return 0;
+    buf[0] = (uint8_t)(0x40u | (5u + hdr->options_len / 4u));
+    buf[1] = (uint8_t)(((hdr->dscp & 0x3Fu) << 2) | (hdr->ecn & 3u));
+    wr16(buf + 2, hdr->total_length);
+    wr16(buf + 4, hdr->id);
+    wr16(buf + 6, (uint16_t)(((uint32_t)(hdr->flags & 7u) << 13) | (hdr->frag_offset & 0x1FFFu)));
+    buf[8] = hdr->ttl;
+    buf[9] = hdr->proto;
+    buf[10] = 0; buf[11] = 0;
+    wr32(buf + 12, hdr->src);
+    wr32(buf + 16, hdr->dst);
+    if (hdr->options_len) memcpy(buf + 20, hdr->options, hdr->options_len);
+    wr16(buf + 10, csum(buf, hlen));
+    return hlen;
+}
+=== wrong WA c
+#include "ipv4.h"
+#include <string.h>
+
+static uint16_t rd16(const unsigned char *p) { return (uint16_t)(((uint32_t)p[0] << 8) | p[1]); }
+static uint32_t rd32(const unsigned char *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+static void wr16(unsigned char *p, uint16_t v) { p[0] = (unsigned char)(v >> 8); p[1] = (unsigned char)v; }
+static void wr32(unsigned char *p, uint32_t v) {
+    p[0] = (unsigned char)(v >> 24); p[1] = (unsigned char)(v >> 16);
+    p[2] = (unsigned char)(v >> 8); p[3] = (unsigned char)v;
+}
+static uint16_t csum(const unsigned char *b, size_t n) {
+    uint32_t s = 0;
+    for (size_t i = 0; i < n; i += 2) s += rd16(b + i);
+    while (s >> 16) s = (s & 0xFFFFu) + (s >> 16);
+    return (uint16_t)(~s & 0xFFFFu);
+}
+
+int ipv4_parse(const unsigned char *buf, size_t n, struct ipv4 *out) {
+    if (!buf || !out || n < 20) return IPV4_ERR_TRUNCATED;
+    uint8_t ver = buf[0] >> 4, ihl = buf[0] & 0x0Fu;
+    if (ihl < 5) return IPV4_ERR_IHL;
+    if (ver != 4) return IPV4_ERR_VERSION;
+    size_t hlen = (size_t)ihl * 4u;
+    if (n < hlen) return IPV4_ERR_TRUNCATED;
+    uint16_t tlen = rd16(buf + 2);
+    if (tlen < hlen) return IPV4_ERR_TOTAL_LEN;
+    if (csum(buf, hlen) != 0) return IPV4_ERR_CHECKSUM;
+    uint16_t ff = rd16(buf + 6);
+    out->version = ver;
+    out->ihl = ihl;
+    out->dscp = buf[1] >> 2;
+    out->ecn = buf[1] & 3u;
+    out->total_length = tlen;
+    out->id = rd16(buf + 4);
+    out->flags = (uint8_t)(ff >> 13);
+    out->frag_offset = ff & 0x1FFFu;
+    out->ttl = buf[8];
+    out->proto = buf[9];
+    out->checksum = rd16(buf + 10);
+    out->src = rd32(buf + 12);
+    out->dst = rd32(buf + 16);
+    out->options = (ihl == 5) ? NULL : buf + 20;
+    out->options_len = hlen - 20u;
+    return IPV4_OK;
+}
+
+size_t ipv4_build(const struct ipv4 *hdr, unsigned char *buf, size_t cap) {
+    if (!hdr || !buf || hdr->options_len > 40 || hdr->options_len % 4) return 0;
+    if (hdr->options_len && !hdr->options) return 0;
+    size_t hlen = 20u + hdr->options_len;
+    if (cap < hlen) return 0;
+    buf[0] = (uint8_t)(0x40u | (5u + hdr->options_len / 4u));
+    buf[1] = (uint8_t)(((hdr->dscp & 0x3Fu) << 2) | (hdr->ecn & 3u));
+    wr16(buf + 2, hdr->total_length);
+    wr16(buf + 4, hdr->id);
+    wr16(buf + 6, (uint16_t)(((uint32_t)(hdr->flags & 7u) << 13) | (hdr->frag_offset & 0x1FFFu)));
+    buf[8] = hdr->ttl;
+    buf[9] = hdr->proto;
+    wr32(buf + 12, hdr->src);
+    wr32(buf + 16, hdr->dst);
+    if (hdr->options_len) memcpy(buf + 20, hdr->options, hdr->options_len);
+    wr16(buf + 10, csum(buf, hlen));
+    return hlen;
+}
+=== mutants
+[["if (version != 4) {\n        return IPV4_ERR_VERSION;\n    }","if (version != 4) {\n        return IPV4_ERR_IHL;\n    }"],["if (ihl < 5) {\n        return IPV4_ERR_IHL;\n    }","if (ihl < 4) {\n        return IPV4_ERR_IHL;\n    }"],["if (n < hdr_len) {\n        return IPV4_ERR_TRUNCATED;\n    }","if (n < 20) {\n        return IPV4_ERR_TRUNCATED;\n    }"],["if (total_length < hdr_len) {\n        return IPV4_ERR_TOTAL_LEN;\n    }","if (total_length < 20) {\n        return IPV4_ERR_TOTAL_LEN;\n    }"],["while (sum >> 16) {\n        sum = (sum & 0xFFFFu) + (sum >> 16);\n    }","sum = (sum & 0xFFFFu) + (sum >> 16);"],["buf[10] = 0;\n    buf[11] = 0;",""],["if (ihl == 5) {\n        out->options = NULL;\n        out->options_len = 0;\n    }","if (ihl == 5) {\n        out->options = buf + 20;\n        out->options_len = 0;\n    }"],["if (cap < hdr_len) {\n        return 0;\n    }","if (cap < 20u) {\n        return 0;\n    }"]]
+=== hints
+An unaligned `unsigned char *` cannot be safely cast to `uint16_t *` or `uint32_t *` in C: read and write big-endian integers byte by byte using shifts and masks.
+---
+Validate in stages: check `n < 20` first, then `version` and `ihl`, then `n < (size_t)ihl * 4` before reading `total_length`, options, or the header checksum.
+---
+The IPv4 checksum sums `ihl * 4` bytes as big-endian 16-bit words into a `uint32_t`, folds carries in a `while (sum >> 16)` loop, and takes `~sum & 0xFFFF`. In `ipv4_build`, zero bytes 10 and 11 before computing the sum.
+=== editorial
+An IPv4 header uses big-endian byte order and bit-packed fields, neither of which maps portably to C structs or bit-fields, and network buffers are often unaligned. Reading and writing bytes directly with shifts and masks (`read_be16`, `read_be32`, `write_be16`, `write_be32`) avoids both alignment undefined behaviour and endianness bugs.
+
+In `ipv4_parse`, validation must follow the structure of the header: first ensure at least 20 bytes exist, then check `version` and `ihl`, then check `n >= ihl * 4` before reading `total_length`, options, or the checksum. Checking `total_length >= ihl * 4` (not `>= 20`) rejects headers whose declared packet length is smaller than the header itself.
+
+The RFC 1071 checksum sums all `ihl * 4` bytes as 16-bit big-endian words into a `uint32_t`, folds carries in a `while (sum >> 16)` loop (since one fold is not always enough when carries wrap again), and takes `~sum & 0xFFFF`. In `ipv4_build`, bytes 10–11 must be zeroed before computing the checksum.
+=== gen
+const be16 = (v) => [(v >>> 8) & 255, v & 255];
+const be32 = (v) => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+const csum = (b, len) => {
+  let s = 0;
+  for (let i = 0; i < len; i += 2) s += (b[i] << 8) | b[i + 1];
+  while (s >>> 16) s = (s & 0xffff) + (s >>> 16);
+  return (~s) & 0xffff;
+};
+const hex = (arr) => arr.map((x) => x.toString(16).padStart(2, '0')).join('');
+const mkPkt = ({ ver = 4, ihl, dscp = 0, ecn = 0, totalLen, id = 0, flags = 0, frag = 0, ttl = 64, proto = 6, src = 0x7f000001, dst = 0x08080808, opts = [], badCsum = 0 }) => {
+  if (ihl === undefined) ihl = 5 + (opts.length >> 2);
+  const hdrLen = Math.max(20, ihl * 4);
+  if (totalLen === undefined) totalLen = hdrLen;
+  const b = [
+    ((ver & 15) << 4) | (ihl & 15),
+    ((dscp & 63) << 2) | (ecn & 3),
+    ...be16(totalLen),
+    ...be16(id),
+    ...be16(((flags & 7) << 13) | (frag & 0x1fff)),
+    ttl & 255,
+    proto & 255,
+    0, 0,
+    ...be32(src),
+    ...be32(dst),
+    ...opts
+  ];
+  while (b.length < hdrLen) b.push(0);
+  const sum = csum(b, hdrLen) ^ badCsum;
+  b[10] = (sum >>> 8) & 255;
+  b[11] = sum & 255;
+  return b;
+};
+const cmdP = (align, bytes, tag = 'H') => {
+  if (bytes.length === 0) return `P ${align} 0 ${tag}`;
+  return `P ${align} ${bytes.length} H ${hex(bytes)}`;
+};
+const cmdB = (align, cap, { dscp = 0, ecn = 0, totalLen = 20, id = 0, flags = 0, frag = 0, ttl = 64, proto = 6, src = 0x7f000001, dst = 0x08080808, olen = 0, opts = [], tag }) => {
+  if (tag === undefined) tag = olen > 0 ? 'H' : '-';
+  const tail = tag === 'H' ? ` ${hex(opts)}` : '';
+  return `B ${align} ${cap} ${dscp} ${ecn} ${totalLen} ${id} ${flags} ${frag} ${ttl} ${proto} ${src >>> 0} ${dst >>> 0} ${olen} ${tag}${tail}`;
+};
+const pack = (ops) => `${ops.length}\n${ops.join('\n')}\n`;
+
+const t1 = pack([
+  cmdP(0, mkPkt({ id: 0x1c46, totalLen: 60, flags: 2, ttl: 64, proto: 6, src: 0xac100a63, dst: 0xac100a0c })),
+  cmdP(1, mkPkt({ id: 0x1c46, totalLen: 60, flags: 2, ttl: 64, proto: 6, src: 0xac100a63, dst: 0xac100a0c, badCsum: 1 })),
+  cmdB(3, 20, { totalLen: 60, id: 0x1c46, flags: 2, ttl: 64, proto: 6, src: 0xac100a63, dst: 0xac100a0c })
+]);
+
+const t2 = pack([
+  cmdP(0, [], '-'),
+  cmdP(1, [], 'E'),
+  cmdP(1, mkPkt({}).slice(0, 1)),
+  cmdP(3, mkPkt({}).slice(0, 19)),
+  cmdP(2, mkPkt({ opts: [1, 2, 3, 4, 5, 6, 7, 8] }).slice(0, 20)),
+  cmdP(1, mkPkt({ opts: Array(8).fill(0x55) }).slice(0, 27)),
+  cmdB(0, 0, { totalLen: 20 }),
+  cmdB(1, 0, { totalLen: 20 }),
+  cmdB(1, 19, { totalLen: 20 }),
+  cmdB(3, 23, { totalLen: 24, olen: 4, opts: [1, 2, 3, 4] }),
+  cmdB(0, 60, { totalLen: 24, olen: 4, tag: 'N' }),
+  cmdB(2, 60, { totalLen: 24, olen: 3, opts: [1, 2, 3], tag: 'H' }),
+  cmdB(1, 64, { totalLen: 64, olen: 44, opts: Array(44).fill(7), tag: 'H' })
+]);
+
+const t3 = pack([
+  cmdP(0, mkPkt({ ver: 0, ihl: 2, totalLen: 0, badCsum: 1 })),
+  cmdP(1, mkPkt({ ver: 5, ihl: 5, totalLen: 20 })),
+  cmdP(2, mkPkt({ ver: 6, ihl: 0, totalLen: 0, badCsum: 1 })),
+  cmdP(3, mkPkt({ ver: 15, ihl: 15, totalLen: 60 })),
+  cmdP(0, mkPkt({ ver: 4, ihl: 0, totalLen: 0, badCsum: 1 })),
+  cmdP(1, mkPkt({ ver: 4, ihl: 4, totalLen: 20 })),
+  cmdP(2, mkPkt({ ver: 4, ihl: 6, totalLen: 0, badCsum: 1 }).slice(0, 20)),
+  cmdP(3, mkPkt({ ver: 4, ihl: 5, totalLen: 19, badCsum: 1 })),
+  cmdP(1, mkPkt({ ver: 4, ihl: 6, totalLen: 23, opts: [1, 2, 3, 4] })),
+  cmdP(2, mkPkt({ ver: 4, ihl: 5, totalLen: 20, badCsum: 1 })),
+  cmdP(3, mkPkt({ ver: 4, ihl: 7, totalLen: 28, opts: [1, 2, 3, 4, 5, 6, 7, 8], badCsum: 1 }))
+]);
+
+const t4 = pack([
+  cmdP(1, mkPkt({ dscp: 0, ecn: 0, totalLen: 20, id: 0, flags: 0, frag: 0, ttl: 0, proto: 0, src: 0, dst: 0 })),
+  cmdP(3, mkPkt({ dscp: 63, ecn: 3, totalLen: 65535, id: 65535, flags: 7, frag: 8191, ttl: 255, proto: 255, src: 0xffffffff, dst: 0xffffffff, opts: Array(40).fill(0xff) })),
+  cmdB(1, 20, { dscp: 0, ecn: 0, totalLen: 0xbfff, id: 0xfb00, flags: 0, frag: 0, ttl: 0, proto: 0, src: 0, dst: 0 }),
+  cmdP(2, mkPkt({ dscp: 0, ecn: 0, totalLen: 0xbaff, id: 0, flags: 0, frag: 0, ttl: 0, proto: 0, src: 0, dst: 0 })),
+  cmdP(5, mkPkt({ dscp: 46, ecn: 2, totalLen: 1500, id: 42, flags: 1, frag: 123, ttl: 128, proto: 17, src: 0x0a000001, dst: 0x0a000002 }).concat(Array(80).fill(0xab))),
+  cmdP(7, mkPkt({ dscp: 1, ecn: 3, totalLen: 60000, id: 9, flags: 4, frag: 4096, ttl: 1, proto: 1, src: 1, dst: 2 })),
+  ...[0, 1, 2, 3, 4, 5, 6, 7].map((a) => cmdB(a, 60, { dscp: 63, ecn: 1, totalLen: 60, id: 65535, flags: 7, frag: 8191, ttl: 255, proto: 254, src: 0x12345678, dst: 0x9abcdef0, olen: 40, opts: Array.from({ length: 40 }, (_, i) => (i * 17) & 255) }))
+]);
+
+const optTests = [];
+for (let k = 0; k <= 10; k++) {
+  const olen = k * 4;
+  const opts = Array.from({ length: olen }, (_, i) => (i * 31 + k) & 255);
+  optTests.push(cmdP(k % 8, mkPkt({ dscp: k, ecn: k % 4, totalLen: 20 + olen + 100, id: k * 100, flags: k % 8, frag: k * 700, ttl: 64 + k, proto: 17, src: 0xc0a80001 + k, dst: 0xc0a80002 + k, opts })));
+  optTests.push(cmdB((k + 3) % 8, 20 + olen, { dscp: k, ecn: k % 4, totalLen: 20 + olen + 100, id: k * 100, flags: k % 8, frag: k * 700, ttl: 64 + k, proto: 17, src: 0xc0a80001 + k, dst: 0xc0a80002 + k, olen, opts }));
+}
+const t5 = pack(optTests);
+
+const randOp = () => {
+  const align = r.int(0, 7);
+  const kind = r.int(0, 9);
+  const k = r.int(0, 10);
+  const olen = k * 4;
+  const opts = r.ints(olen, 0, 255);
+  const dscp = r.int(0, 63), ecn = r.int(0, 3), flags = r.int(0, 7), frag = r.int(0, 8191);
+  const ttl = r.int(0, 255), proto = r.int(0, 255), id = r.int(0, 65535);
+  const src = r.int(0, 0xffffffff), dst = r.int(0, 0xffffffff);
+  const totalLen = r.int(20 + olen, 65535);
+  if (kind < 4) {
+    const extra = r.int(0, 16);
+    const pkt = mkPkt({ dscp, ecn, totalLen, id, flags, frag, ttl, proto, src, dst, opts });
+    if (extra > 0) pkt.push(...r.ints(extra, 0, 255));
+    return cmdP(align, pkt);
+  }
+  if (kind < 7) {
+    const err = r.int(0, 4);
+    if (err === 0) {
+      const lim = r.int(0, 19 + olen);
+      if (lim === 0) return cmdP(align, [], align === 0 ? '-' : 'E');
+      return cmdP(align, mkPkt({ dscp, ecn, totalLen, id, flags, frag, ttl, proto, src, dst, opts }).slice(0, lim));
+    }
+    if (err === 1) return cmdP(align, mkPkt({ ver: r.pick([0, 1, 3, 5, 6, 15]), ihl: r.int(0, 15), dscp, ecn, totalLen, id, flags, frag, ttl, proto, src, dst, opts }));
+    if (err === 2) return cmdP(align, mkPkt({ ver: 4, ihl: r.int(0, 4), dscp, ecn, totalLen, id, flags, frag, ttl, proto, src, dst }));
+    if (err === 3) return cmdP(align, mkPkt({ dscp, ecn, totalLen: r.int(0, 19 + olen), id, flags, frag, ttl, proto, src, dst, opts }));
+    return cmdP(align, mkPkt({ dscp, ecn, totalLen, id, flags, frag, ttl, proto, src, dst, opts, badCsum: r.pick([1, 2, 256, 0x4000]) }));
+  }
+  const cap = kind === 9 ? r.int(0, 19 + olen) : 20 + olen + r.int(0, 8);
+  return cmdB(align, cap, { dscp, ecn, totalLen, id, flags, frag, ttl, proto, src, dst, olen, opts });
+};
+
+const mkBatch = (n) => {
+  const ops = new Array(n);
+  for (let i = 0; i < n; i++) ops[i] = randOp();
+  return pack(ops);
+};
+
+return [t1, t2, t3, t4, t5, mkBatch(200), mkBatch(1000), mkBatch(3000), mkBatch(6000), mkBatch(25000)];

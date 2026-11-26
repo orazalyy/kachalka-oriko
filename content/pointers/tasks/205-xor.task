@@ -1,0 +1,196 @@
+=== meta
+{"id":"xor","title":"XOR deque","kg":20,"ch":"16","langs":["c"]}
+=== text
+A doubly linked list that stores the XOR of two pointers instead of the pointers. In `xdeque.h`:
+
+```c
+struct xnode  { int val; uintptr_t link; };          // link = (uintptr_t)prev ^ (uintptr_t)next
+struct xdeque { struct xnode *head, *tail; size_t size; };
+```
+
+For the end nodes a missing neighbour counts as zero. An empty deque: `head == tail == NULL`, `size == 0`.
+
+```c
+int  xd_push_front(struct xdeque *d, int v);   // 0, or -1 when out of memory
+int  xd_push_back (struct xdeque *d, int v);
+int  xd_pop_front (struct xdeque *d, int *out); // 0, or -1 if empty; out may be NULL
+int  xd_pop_back  (struct xdeque *d, int *out);
+void xd_reverse   (struct xdeque *d);           // O(1)
+int  xd_get       (const struct xdeque *d, size_t i, int *out); // i-th from the head, 0 or -1
+void xd_splice    (struct xdeque *a, struct xdeque *b); // moves b to the end of a in O(1), b becomes empty
+void xd_clear     (struct xdeque *d);
+```
+
+Allocate nodes with `malloc`, free them with `free`. The grader walks the list itself by `link` in both directions. `xd_get` must go from the nearer end. The arguments `a` and `b` of `xd_splice` are distinct.
+=== header xdeque.h
+#ifndef XDEQUE_H
+#define XDEQUE_H
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+struct xnode { int val; uintptr_t link; };
+struct xdeque { struct xnode *head, *tail; size_t size; };
+#endif
+=== starter c
+#include "xdeque.h"
+
+int xd_push_front(struct xdeque *d, int v) {
+    
+}
+
+int xd_push_back(struct xdeque *d, int v) {
+    
+}
+
+int xd_pop_front(struct xdeque *d, int *out) {
+    
+}
+
+int xd_pop_back(struct xdeque *d, int *out) {
+    
+}
+
+void xd_reverse(struct xdeque *d) {
+    
+}
+
+int xd_get(const struct xdeque *d, size_t i, int *out) {
+    
+}
+
+void xd_splice(struct xdeque *a, struct xdeque *b) {
+    
+}
+
+void xd_clear(struct xdeque *d) {
+    
+}
+=== grader
+#include "xdeque.h"
+#include "solution.c"
+#include <stdio.h>
+static void dump(const struct xdeque *d) {
+    unsigned long h = 0, g = 0; size_t n = 0; const struct xnode *p = d->head, *prev = NULL;
+    while (p && n <= d->size) { h = h * 31 + (unsigned)p->val; n++; const struct xnode *t = (const struct xnode *)(p->link ^ (uintptr_t)prev); prev = p; p = t; }
+    size_t m = 0; const struct xnode *last = prev; p = d->tail; prev = NULL;
+    while (p && m <= d->size) { g = g * 31 + (unsigned)p->val; m++; const struct xnode *t = (const struct xnode *)(p->link ^ (uintptr_t)prev); prev = p; p = t; }
+    printf("size %zu forward %zu:%lu backward %zu:%lu ends %d%d\n", d->size, n, h, m, g, last == d->tail, prev == d->head);
+}
+int main(void) {
+    struct xdeque d[2] = {{NULL, NULL, 0}, {NULL, NULL, 0}};
+    int q; if (scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        char op; int k, v = 0; if (scanf(" %c %d", &op, &k) != 2) return 1;
+        struct xdeque *x = &d[k];
+        if (op == 'F' || op == 'B' || op == 'G') if (scanf("%d", &v) != 1) return 1;
+        int out = -777, rc;
+        switch (op) {
+        case 'F': if (xd_push_front(x, v)) printf("push -1\n"); break;
+        case 'B': if (xd_push_back(x, v)) printf("push -1\n"); break;
+        case 'f': rc = xd_pop_front(x, &out); printf("%d %d\n", rc, out); break;
+        case 'b': rc = xd_pop_back(x, &out); printf("%d %d\n", rc, out); break;
+        case 'n': rc = xd_pop_back(x, NULL); printf("%d\n", rc); break;
+        case 'G': rc = xd_get(x, (size_t)v, &out); printf("%d %d\n", rc, out); break;
+        case 'R': xd_reverse(x); break;
+        case 'S': xd_splice(x, &d[!k]); break;
+        case 'C': xd_clear(x); break;
+        case 'D': dump(x); break;
+        }
+    }
+    dump(&d[0]); dump(&d[1]);
+    xd_clear(&d[0]); xd_clear(&d[1]); xd_clear(&d[0]);
+    dump(&d[0]);
+}
+=== solution c
+#include "xdeque.h"
+
+// The list is symmetric, so one piece of code serves both sides: near is our end, far is the opposite one.
+static int push(struct xnode **near, struct xnode **far, size_t *size, int v) {
+    struct xnode *n = malloc(sizeof *n);
+    if (!n) return -1;
+    n->val = v;
+    n->link = (uintptr_t)*near;                 // NULL ^ old end
+    if (*near) (*near)->link ^= (uintptr_t)n;   // replace its missing neighbour 0 with n
+    else *far = n;
+    *near = n;
+    ++*size;
+    return 0;
+}
+
+static int pop(struct xnode **near, struct xnode **far, size_t *size, int *out) {
+    struct xnode *n = *near;
+    if (!n) return -1;
+    struct xnode *next = (struct xnode *)n->link;
+    if (next) next->link ^= (uintptr_t)n;
+    else *far = NULL;
+    *near = next;
+    if (out) *out = n->val;
+    free(n);
+    --*size;
+    return 0;
+}
+
+int xd_push_front(struct xdeque *d, int v) { return push(&d->head, &d->tail, &d->size, v); }
+int xd_push_back(struct xdeque *d, int v) { return push(&d->tail, &d->head, &d->size, v); }
+int xd_pop_front(struct xdeque *d, int *out) { return pop(&d->head, &d->tail, &d->size, out); }
+int xd_pop_back(struct xdeque *d, int *out) { return pop(&d->tail, &d->head, &d->size, out); }
+
+void xd_reverse(struct xdeque *d) {
+    struct xnode *t = d->head;
+    d->head = d->tail;
+    d->tail = t;
+}
+
+int xd_get(const struct xdeque *d, size_t i, int *out) {
+    if (i >= d->size) return -1;
+    const struct xnode *p = d->head;
+    if (i >= d->size / 2) { p = d->tail; i = d->size - 1 - i; }
+    uintptr_t prev = 0;
+    while (i--) {
+        uintptr_t next = p->link ^ prev;
+        prev = (uintptr_t)p;
+        p = (const struct xnode *)next;
+    }
+    *out = p->val;
+    return 0;
+}
+
+void xd_splice(struct xdeque *a, struct xdeque *b) {
+    if (!b->head) return;
+    if (a->tail) {
+        a->tail->link ^= (uintptr_t)b->head;
+        b->head->link ^= (uintptr_t)a->tail;
+    } else {
+        a->head = b->head;
+    }
+    a->tail = b->tail;
+    a->size += b->size;
+    *b = (struct xdeque){NULL, NULL, 0};
+}
+
+void xd_clear(struct xdeque *d) {
+    while (xd_pop_front(d, NULL) == 0) ;
+}
+=== wrong RE c
+#include "xdeque.h"
+int xd_push_front(struct xdeque *d, int v) { struct xnode *n = malloc(sizeof *n); n->val = v; n->link = (uintptr_t)d->head; if (d->head) d->head->link ^= (uintptr_t)n; else d->tail = n; d->head = n; d->size++; return 0; }
+void xd_reverse(struct xdeque *d) { struct xnode *t = d->head; d->head = d->tail; d->tail = t; }
+int xd_push_back(struct xdeque *d, int v) { xd_reverse(d); xd_push_front(d, v); xd_reverse(d); return 0; }
+int xd_pop_front(struct xdeque *d, int *out) { struct xnode *n = d->head; if (!n) return -1; d->head = (struct xnode *)n->link; if (d->head) d->head->link ^= (uintptr_t)n; if (out) *out = n->val; free(n); d->size--; return 0; }
+int xd_pop_back(struct xdeque *d, int *out) { xd_reverse(d); int r = xd_pop_front(d, out); xd_reverse(d); return r; }
+int xd_get(const struct xdeque *d, size_t i, int *out) { if (i >= d->size) return -1; struct xnode *p = d->head; uintptr_t q = 0; while (i--) { uintptr_t n = p->link ^ q; q = (uintptr_t)p; p = (struct xnode *)n; } *out = p->val; return 0; }
+void xd_splice(struct xdeque *a, struct xdeque *b) { if (!b->head) return; if (a->tail) { a->tail->link ^= (uintptr_t)b->head; b->head->link ^= (uintptr_t)a->tail; } else a->head = b->head; a->tail = b->tail; a->size += b->size; b->head = b->tail = NULL; b->size = 0; }
+void xd_clear(struct xdeque *d) { while (!xd_pop_front(d, NULL)) ; }
+=== mutants
+[["else *far = NULL;", ""], ["else *far = n;", ""], ["    --*size;", ""], ["if (out) *out = n->val;", "*out = n->val;"], ["*b = (struct xdeque){NULL, NULL, 0};", ""], ["if (!b->head) return;", ""], ["if (next) next->link ^= (uintptr_t)n;", "if (next) next->link ^= 0;"]]
+=== hints
+An end node has one zero neighbour, so its `link` is simply the address of the other neighbour.
+---
+To add a neighbour to an end node: `link ^= (uintptr_t)new_node`. To remove it: the same once more.
+---
+The list is symmetric, so reversing is swapping `head` and `tail`. Both sides can be served by one function, passing `&d->head` and `&d->tail` in a different order.
+=== editorial
+The operation `x ^= a` both adds and removes an address. Symmetry lets you write one pair of functions, `push` and `pop`, taking addresses of fields: a pointer to pointer comes in handy. Forgetting the "removed the last node" case leaves `tail` dangling, which is the most common crash here.
+=== gen
+const ops = (n, w) => { const o = []; for (let i = 0; i < n; i++) { const c = r.pick(w); const k = r.int(0, 1); o.push('FBG'.includes(c) ? `${c} ${k} ${c === 'G' ? r.int(0, 30) : r.int(-1e9, 1e9)}` : `${c} ${k}`); } return `${o.length}\n${o.join('\n')}\n`; };
+return ['8\nB 0 1\nB 0 2\nF 0 0\nD 0\nR 0\nD 0\nf 0\nb 0\n', '5\nf 0\nb 0\nn 1\nG 0 0\nR 0\n', '6\nF 0 5\nb 0\nD 0\nB 0 6\nf 0\nD 0\n', '7\nB 1 1\nB 1 2\nS 0\nD 0\nD 1\nB 1 9\nS 1\n', ops(60, 'FBFBfbRGD'), ops(300, 'FBFBfbnRGSD'), ops(3000, 'FBFBFBfbnRGSDC'), ops(5000, 'FBfbfbRD'), ops(100000, 'FBFBFBfbR'), `1001\n${Array.from({ length: 1000 }, (_, i) => `F 0 ${i}`).join('\n')}\nG 0 999\n`];

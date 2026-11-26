@@ -1,0 +1,918 @@
+=== meta
+{"id":"varint","title":"Varint cursor","kg":20,"ch":"12","langs":["c"],"tl":2000,"forbid":[{"msg":"Do not allocate heap memory.","raw":false,"re":"\\b(malloc|calloc|realloc|aligned_alloc)\\b"}]}
+=== text
+`varint.h` declares:
+
+```c
+struct writer {
+    unsigned char *buf;
+    size_t cap, len;
+    bool fail;
+};
+
+struct reader {
+    const unsigned char *buf;
+    size_t len, pos;
+    bool fail;
+};
+```
+
+Implement a bounds-checked cursor serializer and deserializer:
+
+- `wr_u64` / `rd_u64`: unsigned 64-bit integer in canonical LEB128 (7 bits per byte, least-significant group first, `0x80` set on every byte except the last). `rd_u64` must reject truncated inputs, overlong encodings (multi-byte encodings ending in `0x00`), and encodings that overflow `uint64_t` (more than 10 bytes, or 10th byte `> 1`).
+- `wr_i64` / `rd_i64`: signed 64-bit integer using ZigZag mapping (`0 -> 0`, `-1 -> 1`, `1 -> 2`, `-2 -> 3`, ...) encoded as LEB128.
+- `wr_f64` / `rd_f64`: IEEE 754 `double` stored as 8 raw bytes in little-endian order, preserving all bit patterns without alignment assumptions.
+- `wr_bytes` / `rd_bytes`: length-prefixed byte slice (`wr_u64` of `n`, then `n` bytes; `n` may be `0` with `p == NULL`). `rd_bytes` validates bounds without integer overflow, advances `pos`, and sets `*out` to point into `r->buf` (zero-copy) and `*out_len` to `n`.
+- `wr_begin` / `wr_end`: one-pass nested length-delimited blocks. `wr_begin` returns a `size_t` mark; `wr_end` back-patches the minimal-size LEB128 length of the bytes written since `wr_begin`, shifting the block body if needed. Blocks may nest arbitrarily, and any write or block must succeed whenever the final encoded bytes fit in `cap`.
+
+If a write would exceed `cap` or a read fails, set `fail = true` (`rd_*` returns `false`; on success `rd_*` returns `true`). Once `fail` is `true`, all further operations are no-ops and `fail` remains `true`. Do not allocate heap memory, and never read or write outside the buffer.
+=== header varint.h
+#ifndef VARINT_H
+#define VARINT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+struct writer {
+    unsigned char *buf;
+    size_t cap, len;
+    bool fail;
+};
+
+struct reader {
+    const unsigned char *buf;
+    size_t len, pos;
+    bool fail;
+};
+
+void   wr_u64(struct writer *w, uint64_t v);
+bool   rd_u64(struct reader *r, uint64_t *out);
+
+void   wr_i64(struct writer *w, int64_t v);
+bool   rd_i64(struct reader *r, int64_t *out);
+
+void   wr_f64(struct writer *w, double v);
+bool   rd_f64(struct reader *r, double *out);
+
+void   wr_bytes(struct writer *w, const unsigned char *p, size_t n);
+bool   rd_bytes(struct reader *r, const unsigned char **out, size_t *out_len);
+
+size_t wr_begin(struct writer *w);
+void   wr_end(struct writer *w, size_t mark);
+
+#endif
+=== starter c
+#include "varint.h"
+
+void wr_u64(struct writer *w, uint64_t v) {
+
+}
+
+bool rd_u64(struct reader *r, uint64_t *out) {
+
+}
+
+void wr_i64(struct writer *w, int64_t v) {
+
+}
+
+bool rd_i64(struct reader *r, int64_t *out) {
+
+}
+
+void wr_f64(struct writer *w, double v) {
+
+}
+
+bool rd_f64(struct reader *r, double *out) {
+
+}
+
+void wr_bytes(struct writer *w, const unsigned char *p, size_t n) {
+
+}
+
+bool rd_bytes(struct reader *r, const unsigned char **out, size_t *out_len) {
+
+}
+
+size_t wr_begin(struct writer *w) {
+
+}
+
+void wr_end(struct writer *w, size_t mark) {
+
+}
+=== grader
+#include "varint.h"
+#include "solution.c"
+#include <stdio.h>
+#include <stdlib.h>
+
+static uint64_t fnv1a(const unsigned char *p, size_t n) {
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static int hexval(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static unsigned char *decode_hex(const char *s, size_t *out_n) {
+    if (s[0] == '-' && s[1] == '\0') {
+        *out_n = 0;
+        return NULL;
+    }
+    size_t slen = strlen(s);
+    if (slen % 2 != 0) exit(1);
+    size_t n = slen / 2;
+    *out_n = n;
+    if (n == 0) return NULL;
+    unsigned char *buf = malloc(n);
+    if (!buf) exit(1);
+    for (size_t i = 0; i < n; i++) {
+        int hi = hexval(s[2 * i]), lo = hexval(s[2 * i + 1]);
+        if (hi < 0 || lo < 0) { free(buf); exit(1); }
+        buf[i] = (unsigned char)((hi << 4) | lo);
+    }
+    return buf;
+}
+
+int main(void) {
+    unsigned char *wbuf = NULL, *rbuf = NULL;
+    size_t wcap = 0, rlen = 0;
+    struct writer w = {NULL, 0, 0, false};
+    struct reader r = {NULL, 0, 0, false};
+    size_t marks[64];
+    int sp = 0;
+    struct reader rstack[64];
+    int rsp = 0;
+    char cmd;
+    while (scanf(" %c", &cmd) == 1) {
+        if (cmd == 'W') {
+            unsigned long long cap;
+            if (scanf("%llu", &cap) != 1) return 1;
+            free(wbuf);
+            wcap = (size_t)cap;
+            wbuf = wcap ? malloc(wcap) : NULL;
+            if (wcap && !wbuf) return 1;
+            w = (struct writer){wbuf, wcap, 0, false};
+            sp = 0;
+        } else if (cmd == 'u') {
+            unsigned long long v;
+            if (scanf("%llu", &v) != 1) return 1;
+            wr_u64(&w, (uint64_t)v);
+        } else if (cmd == 'i') {
+            long long v;
+            if (scanf("%lld", &v) != 1) return 1;
+            wr_i64(&w, (int64_t)v);
+        } else if (cmd == 'f') {
+            unsigned long long bits;
+            if (scanf("%llx", &bits) != 1) return 1;
+            uint64_t u = (uint64_t)bits;
+            double d = 0.0;
+            memcpy(&d, &u, sizeof d);
+            wr_f64(&w, d);
+        } else if (cmd == 'B') {
+            char hex[8192];
+            if (scanf("%8191s", hex) != 1) return 1;
+            size_t n = 0;
+            unsigned char *tmp = decode_hex(hex, &n);
+            wr_bytes(&w, tmp, n);
+            free(tmp);
+        } else if (cmd == 'P') {
+            unsigned long long n_in, seed;
+            if (scanf("%llu %llu", &n_in, &seed) != 2) return 1;
+            size_t n = (size_t)n_in;
+            unsigned char *tmp = n ? malloc(n) : NULL;
+            if (n && !tmp) return 1;
+            for (size_t j = 0; j < n; j++) {
+                tmp[j] = (unsigned char)((seed * 131ULL + (unsigned long long)j) ^ ((unsigned long long)j >> 8));
+            }
+            wr_bytes(&w, tmp, n);
+            free(tmp);
+        } else if (cmd == '[') {
+            if (sp >= 64) return 1;
+            marks[sp++] = wr_begin(&w);
+        } else if (cmd == ']') {
+            if (sp <= 0) return 1;
+            wr_end(&w, marks[--sp]);
+        } else if (cmd == 'E') {
+            if (w.len > w.cap) printf("WLEN_OOB\n");
+            if (w.fail) printf("W FAIL\n");
+            else printf("W OK %zu %016llx\n", w.len, (unsigned long long)fnv1a(w.buf, w.len));
+        } else if (cmd == 'S') {
+            free(rbuf);
+            rbuf = NULL;
+            rlen = 0;
+            if (!w.fail) {
+                rlen = w.len;
+                if (rlen > 0) {
+                    rbuf = malloc(rlen);
+                    if (!rbuf) return 1;
+                    memcpy(rbuf, w.buf, rlen);
+                }
+            }
+            r = (struct reader){rbuf, rlen, 0, false};
+            rsp = 0;
+        } else if (cmd == 'R') {
+            char hex[8192];
+            if (scanf("%8191s", hex) != 1) return 1;
+            free(rbuf);
+            rbuf = decode_hex(hex, &rlen);
+            r = (struct reader){rbuf, rlen, 0, false};
+            rsp = 0;
+        } else if (cmd == 'r') {
+            uint64_t v = 0;
+            bool ok = rd_u64(&r, &v);
+            if (r.pos > r.len) printf("RPOS_OOB\n");
+            if (ok) printf("ru 1 %llu %d\n", (unsigned long long)v, (int)r.fail);
+            else printf("ru 0 %d\n", (int)r.fail);
+        } else if (cmd == 'j') {
+            int64_t v = 0;
+            bool ok = rd_i64(&r, &v);
+            if (r.pos > r.len) printf("RPOS_OOB\n");
+            if (ok) printf("ri 1 %lld %d\n", (long long)v, (int)r.fail);
+            else printf("ri 0 %d\n", (int)r.fail);
+        } else if (cmd == 'd') {
+            double v = 0.0;
+            bool ok = rd_f64(&r, &v);
+            if (r.pos > r.len) printf("RPOS_OOB\n");
+            if (ok) {
+                uint64_t bits = 0;
+                memcpy(&bits, &v, sizeof bits);
+                printf("rf 1 %016llx %d\n", (unsigned long long)bits, (int)r.fail);
+            } else {
+                printf("rf 0 %d\n", (int)r.fail);
+            }
+        } else if (cmd == 'b') {
+            const unsigned char *p = NULL;
+            size_t n = 0;
+            bool ok = rd_bytes(&r, &p, &n);
+            if (r.pos > r.len) printf("RPOS_OOB\n");
+            if (ok) {
+                int same = (n == 0) ? 1 : (r.buf != NULL && n <= r.pos && p == r.buf + (r.pos - n));
+                printf("rb 1 %zu %016llx %d %d\n", n, (unsigned long long)fnv1a(p, n), same, (int)r.fail);
+            } else {
+                printf("rb 0 %d\n", (int)r.fail);
+            }
+        } else if (cmd == '{') {
+            const unsigned char *p = NULL;
+            size_t n = 0;
+            bool ok = rd_bytes(&r, &p, &n);
+            if (r.pos > r.len) printf("RPOS_OOB\n");
+            if (ok) {
+                if (rsp >= 64) return 1;
+                int same = (n == 0) ? 1 : (r.buf != NULL && n <= r.pos && p == r.buf + (r.pos - n));
+                rstack[rsp++] = r;
+                r = (struct reader){p, n, 0, false};
+                printf("r{ 1 %zu %d\n", n, same);
+            } else {
+                printf("r{ 0 %d\n", (int)r.fail);
+            }
+        } else if (cmd == '}') {
+            if (rsp <= 0) return 1;
+            if (r.pos > r.len) printf("RPOS_OOB\n");
+            printf("r} %d %d\n", (int)(r.pos == r.len), (int)r.fail);
+            r = rstack[--rsp];
+        } else if (cmd == 'q') {
+            if (r.pos > r.len) printf("RPOS_OOB\n");
+            if (r.fail) printf("rq FAIL\n");
+            else printf("rq OK %zu\n", r.pos);
+        } else {
+            return 1;
+        }
+    }
+    free(wbuf);
+    free(rbuf);
+    return 0;
+}
+=== solution c
+#include "varint.h"
+
+static size_t u64_varint_len(uint64_t v) {
+    size_t k = 1;
+    while (v >= 0x80) {
+        v >>= 7;
+        k++;
+    }
+    return k;
+}
+
+static void write_varint(unsigned char *dst, uint64_t v) {
+    while (v >= 0x80) {
+        *dst++ = (unsigned char)((v & 0x7f) | 0x80);
+        v >>= 7;
+    }
+    *dst = (unsigned char)v;
+}
+
+void wr_u64(struct writer *w, uint64_t v) {
+    if (w->fail) return;
+    size_t k = u64_varint_len(v);
+    if (w->len > w->cap || k > w->cap - w->len) {
+        w->fail = true;
+        return;
+    }
+    write_varint(w->buf + w->len, v);
+    w->len += k;
+}
+
+bool rd_u64(struct reader *r, uint64_t *out) {
+    if (r->fail) return false;
+    uint64_t acc = 0;
+    for (unsigned i = 0; i < 10; i++) {
+        if (r->pos >= r->len) {
+            r->fail = true;
+            return false;
+        }
+        unsigned char b = r->buf[r->pos++];
+        if (i == 9) {
+            if (b != 1) {
+                r->fail = true;
+                return false;
+            }
+            acc |= (uint64_t)1 << 63;
+            *out = acc;
+            return true;
+        }
+        acc |= (uint64_t)(b & 0x7f) << (i * 7);
+        if ((b & 0x80) == 0) {
+            if (i > 0 && b == 0) {
+                r->fail = true;
+                return false;
+            }
+            *out = acc;
+            return true;
+        }
+    }
+    r->fail = true;
+    return false;
+}
+
+void wr_i64(struct writer *w, int64_t v) {
+    uint64_t u = (uint64_t)v;
+    uint64_t zz = (u << 1) ^ (0ULL - (u >> 63));
+    wr_u64(w, zz);
+}
+
+bool rd_i64(struct reader *r, int64_t *out) {
+    uint64_t zz = 0;
+    if (!rd_u64(r, &zz)) return false;
+    uint64_t u = (zz >> 1) ^ (0ULL - (zz & 1));
+    if (u <= (uint64_t)INT64_MAX) *out = (int64_t)u;
+    else *out = -(int64_t)(~u) - 1;
+    return true;
+}
+
+void wr_f64(struct writer *w, double v) {
+    if (w->fail) return;
+    if (w->len > w->cap || w->cap - w->len < 8) {
+        w->fail = true;
+        return;
+    }
+    uint64_t bits = 0;
+    memcpy(&bits, &v, sizeof bits);
+    for (size_t i = 0; i < 8; i++) {
+        w->buf[w->len + i] = (unsigned char)(bits >> (i * 8));
+    }
+    w->len += 8;
+}
+
+bool rd_f64(struct reader *r, double *out) {
+    if (r->fail || r->pos > r->len || r->len - r->pos < 8) {
+        r->fail = true;
+        return false;
+    }
+    uint64_t bits = 0;
+    for (size_t i = 0; i < 8; i++) {
+        bits |= (uint64_t)r->buf[r->pos + i] << (i * 8);
+    }
+    r->pos += 8;
+    memcpy(out, &bits, sizeof *out);
+    return true;
+}
+
+void wr_bytes(struct writer *w, const unsigned char *p, size_t n) {
+    if (w->fail) return;
+    size_t k = u64_varint_len((uint64_t)n);
+    if (w->len > w->cap || k > w->cap - w->len || n > w->cap - w->len - k) {
+        w->fail = true;
+        return;
+    }
+    write_varint(w->buf + w->len, (uint64_t)n);
+    w->len += k;
+    if (n > 0) {
+        memmove(w->buf + w->len, p, n);
+        w->len += n;
+    }
+}
+
+bool rd_bytes(struct reader *r, const unsigned char **out, size_t *out_len) {
+    uint64_t n = 0;
+    if (!rd_u64(r, &n)) return false;
+    if (r->pos > r->len || n > (uint64_t)(r->len - r->pos)) {
+        r->fail = true;
+        return false;
+    }
+    size_t sz = (size_t)n;
+    *out = r->buf ? r->buf + r->pos : NULL;
+    *out_len = sz;
+    r->pos += sz;
+    return true;
+}
+
+size_t wr_begin(struct writer *w) {
+    if (w->fail || w->len >= w->cap) {
+        w->fail = true;
+        return 0;
+    }
+    return w->len++;
+}
+
+void wr_end(struct writer *w, size_t mark) {
+    if (w->fail) return;
+    if (mark >= w->len || w->len > w->cap) {
+        w->fail = true;
+        return;
+    }
+    size_t body = w->len - (mark + 1);
+    size_t k = u64_varint_len((uint64_t)body);
+    size_t extra = k - 1;
+    if (extra > w->cap - w->len) {
+        w->fail = true;
+        return;
+    }
+    if (extra > 0 && body > 0) {
+        memmove(w->buf + mark + k, w->buf + mark + 1, body);
+    }
+    write_varint(w->buf + mark, (uint64_t)body);
+    w->len += extra;
+}
+=== wrong WA c
+#include "varint.h"
+
+void wr_u64(struct writer *w, uint64_t v) {
+    if (w->fail) return;
+    unsigned char tmp[10];
+    size_t k = 0;
+    do {
+        unsigned char b = (unsigned char)(v & 0x7f);
+        v >>= 7;
+        if (v) b |= 0x80;
+        tmp[k++] = b;
+    } while (v);
+    if (w->cap - w->len < k) { w->fail = true; return; }
+    memcpy(w->buf + w->len, tmp, k);
+    w->len += k;
+}
+
+bool rd_u64(struct reader *r, uint64_t *out) {
+    uint64_t acc = 0;
+    for (unsigned i = 0; i < 10; i++) {
+        if (r->pos >= r->len) { r->fail = true; return false; }
+        unsigned char b = r->buf[r->pos++];
+        if (i < 9) acc |= (uint64_t)(b & 0x7f) << (i * 7);
+        else acc |= (uint64_t)(b & 0x7f) << 63;
+        if ((b & 0x80) == 0) { *out = acc; return true; }
+    }
+    r->fail = true;
+    return false;
+}
+
+void wr_i64(struct writer *w, int64_t v) {
+    uint64_t u = (uint64_t)v;
+    wr_u64(w, (u << 1) ^ (0ULL - (u >> 63)));
+}
+
+bool rd_i64(struct reader *r, int64_t *out) {
+    uint64_t zz = 0;
+    if (!rd_u64(r, &zz)) return false;
+    uint64_t u = (zz >> 1) ^ (0ULL - (zz & 1));
+    if (u <= (uint64_t)INT64_MAX) *out = (int64_t)u;
+    else *out = -(int64_t)(~u) - 1;
+    return true;
+}
+
+void wr_f64(struct writer *w, double v) {
+    if (w->fail || w->cap - w->len < 8) { w->fail = true; return; }
+    uint64_t bits = 0;
+    memcpy(&bits, &v, 8);
+    for (size_t i = 0; i < 8; i++) w->buf[w->len + i] = (unsigned char)(bits >> (i * 8));
+    w->len += 8;
+}
+
+bool rd_f64(struct reader *r, double *out) {
+    if (r->fail || r->len - r->pos < 8) { r->fail = true; return false; }
+    uint64_t bits = 0;
+    for (size_t i = 0; i < 8; i++) bits |= (uint64_t)r->buf[r->pos + i] << (i * 8);
+    r->pos += 8;
+    memcpy(out, &bits, 8);
+    return true;
+}
+
+void wr_bytes(struct writer *w, const unsigned char *p, size_t n) {
+    if (w->fail) return;
+    wr_u64(w, (uint64_t)n);
+    if (w->fail || w->cap - w->len < n) { w->fail = true; return; }
+    if (n > 0) memmove(w->buf + w->len, p, n);
+    w->len += n;
+}
+
+bool rd_bytes(struct reader *r, const unsigned char **out, size_t *out_len) {
+    uint64_t n = 0;
+    if (!rd_u64(r, &n)) return false;
+    if (n > (uint64_t)(r->len - r->pos)) { r->fail = true; return false; }
+    *out = r->buf ? r->buf + r->pos : NULL;
+    *out_len = (size_t)n;
+    r->pos += (size_t)n;
+    return true;
+}
+
+size_t wr_begin(struct writer *w) {
+    if (w->fail || w->len >= w->cap) { w->fail = true; return 0; }
+    return w->len++;
+}
+
+void wr_end(struct writer *w, size_t mark) {
+    if (w->fail) return;
+    size_t body = w->len - (mark + 1);
+    size_t k = 1;
+    for (size_t x = body; x >= 0x80; x >>= 7) k++;
+    if (k - 1 > w->cap - w->len) { w->fail = true; return; }
+    if (k > 1 && body > 0) memmove(w->buf + mark + k, w->buf + mark + 1, body);
+    w->len += k - 1;
+    for (size_t i = 0; i < k; i++) {
+        w->buf[mark + i] = (unsigned char)((body & 0x7f) | (i + 1 < k ? 0x80 : 0));
+        body >>= 7;
+    }
+}
+=== wrong RE c
+#include "varint.h"
+
+static size_t vlen(uint64_t v) {
+    size_t k = 1;
+    while (v >= 0x80) { v >>= 7; k++; }
+    return k;
+}
+
+void wr_u64(struct writer *w, uint64_t v) {
+    if (w->fail) return;
+    size_t k = vlen(v);
+    if (k > w->cap - w->len) { w->fail = true; return; }
+    while (v >= 0x80) { w->buf[w->len++] = (unsigned char)((v & 0x7f) | 0x80); v >>= 7; }
+    w->buf[w->len++] = (unsigned char)v;
+}
+
+bool rd_u64(struct reader *r, uint64_t *out) {
+    if (r->fail) return false;
+    uint64_t acc = 0;
+    for (unsigned i = 0; i < 10; i++) {
+        if (r->pos >= r->len) { r->fail = true; return false; }
+        unsigned char b = r->buf[r->pos++];
+        if (i == 9) {
+            if (b != 1) { r->fail = true; return false; }
+            acc |= (uint64_t)1 << 63;
+            *out = acc;
+            return true;
+        }
+        acc |= (uint64_t)(b & 0x7f) << (i * 7);
+        if ((b & 0x80) == 0) {
+            if (i > 0 && b == 0) { r->fail = true; return false; }
+            *out = acc;
+            return true;
+        }
+    }
+    r->fail = true;
+    return false;
+}
+
+void wr_i64(struct writer *w, int64_t v) {
+    uint64_t u = (uint64_t)v;
+    wr_u64(w, (u << 1) ^ (0ULL - (u >> 63)));
+}
+
+bool rd_i64(struct reader *r, int64_t *out) {
+    uint64_t zz = 0;
+    if (!rd_u64(r, &zz)) return false;
+    uint64_t u = (zz >> 1) ^ (0ULL - (zz & 1));
+    if (u <= (uint64_t)INT64_MAX) *out = (int64_t)u;
+    else *out = -(int64_t)(~u) - 1;
+    return true;
+}
+
+void wr_f64(struct writer *w, double v) {
+    if (w->fail || w->cap - w->len < 8) { w->fail = true; return; }
+    uint64_t bits = 0;
+    memcpy(&bits, &v, 8);
+    for (size_t i = 0; i < 8; i++) w->buf[w->len + i] = (unsigned char)(bits >> (i * 8));
+    w->len += 8;
+}
+
+bool rd_f64(struct reader *r, double *out) {
+    if (r->fail || r->len - r->pos < 8) { r->fail = true; return false; }
+    *out = *(const double *)(r->buf + r->pos);
+    r->pos += 8;
+    return true;
+}
+
+void wr_bytes(struct writer *w, const unsigned char *p, size_t n) {
+    if (w->fail) return;
+    size_t k = vlen((uint64_t)n);
+    if (k > w->cap - w->len || n > w->cap - w->len - k) { w->fail = true; return; }
+    wr_u64(w, (uint64_t)n);
+    if (n > 0) memmove(w->buf + w->len, p, n);
+    w->len += n;
+}
+
+bool rd_bytes(struct reader *r, const unsigned char **out, size_t *out_len) {
+    uint64_t n = 0;
+    if (!rd_u64(r, &n)) return false;
+    if (r->pos + n > r->len) { r->fail = true; return false; }
+    *out = r->buf ? r->buf + r->pos : NULL;
+    *out_len = (size_t)n;
+    r->pos += (size_t)n;
+    return true;
+}
+
+size_t wr_begin(struct writer *w) {
+    if (w->fail || w->len >= w->cap) { w->fail = true; return 0; }
+    return w->len++;
+}
+
+void wr_end(struct writer *w, size_t mark) {
+    if (w->fail) return;
+    size_t body = w->len - (mark + 1);
+    size_t k = vlen((uint64_t)body);
+    if (k - 1 > w->cap - w->len) { w->fail = true; return; }
+    if (k > 1 && body > 0) memmove(w->buf + mark + k, w->buf + mark + 1, body);
+    w->len += k - 1;
+    for (size_t i = 0; i < k; i++) {
+        w->buf[mark + i] = (unsigned char)((body & 0x7f) | (i + 1 < k ? 0x80 : 0));
+        body >>= 7;
+    }
+}
+=== wrong WA c
+#include "varint.h"
+
+static size_t vlen(uint64_t v) {
+    size_t k = 1;
+    while (v >= 0x80) { v >>= 7; k++; }
+    return k;
+}
+
+void wr_u64(struct writer *w, uint64_t v) {
+    if (w->fail) return;
+    size_t k = vlen(v);
+    if (k > w->cap - w->len) { w->fail = true; return; }
+    while (v >= 0x80) { w->buf[w->len++] = (unsigned char)((v & 0x7f) | 0x80); v >>= 7; }
+    w->buf[w->len++] = (unsigned char)v;
+}
+
+bool rd_u64(struct reader *r, uint64_t *out) {
+    if (r->fail) return false;
+    uint64_t acc = 0;
+    for (unsigned i = 0; i < 10; i++) {
+        if (r->pos >= r->len) { r->fail = true; return false; }
+        unsigned char b = r->buf[r->pos++];
+        if (i == 9) {
+            if (b != 1) { r->fail = true; return false; }
+            acc |= (uint64_t)1 << 63;
+            *out = acc;
+            return true;
+        }
+        acc |= (uint64_t)(b & 0x7f) << (i * 7);
+        if ((b & 0x80) == 0) {
+            if (i > 0 && b == 0) { r->fail = true; return false; }
+            *out = acc;
+            return true;
+        }
+    }
+    r->fail = true;
+    return false;
+}
+
+void wr_i64(struct writer *w, int64_t v) {
+    uint64_t u = (uint64_t)v;
+    wr_u64(w, (u << 1) ^ (0ULL - (u >> 63)));
+}
+
+bool rd_i64(struct reader *r, int64_t *out) {
+    uint64_t zz = 0;
+    if (!rd_u64(r, &zz)) return false;
+    uint64_t u = (zz >> 1) ^ (0ULL - (zz & 1));
+    if (u <= (uint64_t)INT64_MAX) *out = (int64_t)u;
+    else *out = -(int64_t)(~u) - 1;
+    return true;
+}
+
+void wr_f64(struct writer *w, double v) {
+    if (w->fail || w->cap - w->len < 8) { w->fail = true; return; }
+    uint64_t bits = 0;
+    memcpy(&bits, &v, 8);
+    for (size_t i = 0; i < 8; i++) w->buf[w->len + i] = (unsigned char)(bits >> (i * 8));
+    w->len += 8;
+}
+
+bool rd_f64(struct reader *r, double *out) {
+    if (r->fail || r->len - r->pos < 8) { r->fail = true; return false; }
+    uint64_t bits = 0;
+    for (size_t i = 0; i < 8; i++) bits |= (uint64_t)r->buf[r->pos + i] << (i * 8);
+    r->pos += 8;
+    memcpy(out, &bits, 8);
+    return true;
+}
+
+void wr_bytes(struct writer *w, const unsigned char *p, size_t n) {
+    if (w->fail) return;
+    size_t k = vlen((uint64_t)n);
+    if (k > w->cap - w->len || n > w->cap - w->len - k) { w->fail = true; return; }
+    wr_u64(w, (uint64_t)n);
+    if (n > 0) memmove(w->buf + w->len, p, n);
+    w->len += n;
+}
+
+bool rd_bytes(struct reader *r, const unsigned char **out, size_t *out_len) {
+    uint64_t n = 0;
+    if (!rd_u64(r, &n)) return false;
+    if (n > (uint64_t)(r->len - r->pos)) { r->fail = true; return false; }
+    *out = r->buf ? r->buf + r->pos : NULL;
+    *out_len = (size_t)n;
+    r->pos += (size_t)n;
+    return true;
+}
+
+size_t wr_begin(struct writer *w) {
+    if (w->fail || w->len >= w->cap) { w->fail = true; return 0; }
+    return w->len++;
+}
+
+void wr_end(struct writer *w, size_t mark) {
+    if (w->fail) return;
+    size_t body = w->len - (mark + 1);
+    size_t k = vlen((uint64_t)body);
+    size_t extra = k - 1;
+    if (extra > w->cap - w->len) { w->fail = true; return; }
+    if (extra > 0) {
+        for (size_t i = 0; i < body; i++) w->buf[mark + k + i] = w->buf[mark + 1 + i];
+    }
+    w->len += extra;
+    for (size_t i = 0; i < k; i++) {
+        w->buf[mark + i] = (unsigned char)((body & 0x7f) | (i + 1 < k ? 0x80 : 0));
+        body >>= 7;
+    }
+}
+=== mutants
+[["if (i > 0 && b == 0) {","if (0) {"],["if (b != 1) {","if (b & 0x80) {"],["if (r->fail) return false;","if (0 && r->fail) return false;"],["uint64_t u = (zz >> 1) ^ (0ULL - (zz & 1));","uint64_t u = (zz >> 1) ^ (zz & 1);"],["w->buf[w->len + i] = (unsigned char)(bits >> (i * 8));","w->buf[w->len + 7 - i] = (unsigned char)(bits >> (i * 8));"],["if (r->pos > r->len || n > (uint64_t)(r->len - r->pos)) {","if (r->pos + n > r->len) {"],["size_t extra = k - 1;","size_t extra = 0;"]]
+=== hints
+Convert signed integers and `double` bit patterns to `uint64_t` via casts and `memcpy` before shifting or masking, so you avoid signed-shift and strict-aliasing UB.
+---
+For LEB128 decoding, loop up to 10 bytes: on bytes `0..8`, reject `i > 0 && b == 0` when the continuation bit is clear; on byte `9`, accept only `b == 1`.
+---
+In `wr_begin`, reserve 1 byte (`w->len++`) and return its index. In `wr_end`, compute the minimal varint size `k` of `body = w->len - (mark + 1)` and `memmove` the body right by `k - 1` bytes before writing the length.
+=== editorial
+Use `uint64_t` and `memcpy` as the neutral currency for every field so C's strict-aliasing, alignment, and signed-shift rules are never violated.
+
+- **LEB128 (`wr_u64` / `rd_u64`)**: read up to 10 bytes. On bytes `0..8`, shift `(uint64_t)(b & 0x7f)` by `i * 7` (`0..56`); when the continuation bit is clear, reject `i > 0 && b == 0` (overlong). On byte `9`, only `b == 1` fits in 64 bits without being overlong (`0`) or overflowing (`> 1`).
+- **ZigZag (`wr_i64` / `rd_i64`)**: convert to `uint64_t` before shifting: `(u << 1) ^ (0ULL - (u >> 63))` to encode and `(zz >> 1) ^ (0ULL - (zz & 1))` to decode.
+- **Bytes (`wr_bytes` / `rd_bytes`)**: check bounds using subtraction (`n > (uint64_t)(r->len - r->pos)`) rather than addition (`r->pos + n > r->len`) so a huge decoded `n` cannot wrap around `size_t`. Guard `memmove` with `n > 0` so `p == NULL` with `n == 0` never triggers UBSan.
+- **Blocks (`wr_begin` / `wr_end`)**: reserve 1 byte in `wr_begin` (every block needs at least a 1-byte length, so tight buffers still succeed) and return its index. In `wr_end`, compute `body = w->len - (mark + 1)` and its minimal varint length `k`; if `k > 1`, `memmove` the body right by `k - 1` bytes before writing the length. Because `wr_begin` returns an index before any inner writes, nested blocks move as an opaque slice inside outer blocks.
+=== gen
+const u64 = () =>
+  (BigInt(r.int(0, 0xffff)) << 48n) |
+  (BigInt(r.int(0, 0xffff)) << 32n) |
+  (BigInt(r.int(0, 0xffff)) << 16n) |
+  BigInt(r.int(0, 0xffff));
+const randU64 = () => {
+  const bits = r.pick([7, 8, 14, 15, 21, 32, 64]);
+  return u64() & ((1n << BigInt(bits)) - 1n);
+};
+const randI64 = () => BigInt.asIntN(64, randU64());
+const randHex = (n) => (n === 0 ? '-' : r.str(n * 2, '0123456789abcdef'));
+
+const t1 = 'W 64\nu 150\ni -1\nf 3ff8000000000000\nB 6869\n[ u 7 i -42 ]\nE\nS\nr\nj\nd\nb\n{ r j }\nq\n';
+
+const t2 = [
+  'W 0 u 0 E',
+  'W 0 [ ] E',
+  'W 0 B - E',
+  'W 1 [ ] E S { } q',
+  'W 1 B - E S b q',
+  'R - r q R - j q R - d q R - b q'
+].join('\n') + '\n';
+
+const extU = [0n, 127n, 128n, 16383n, 16384n, 2097151n, 2097152n, (1n << 63n) - 1n, 1n << 63n, 18446744073709551615n];
+const extI = [0n, -1n, 1n, -2n, 2n, -64n, 63n, -65n, 64n, -9223372036854775808n, 9223372036854775807n];
+const extF = ['0000000000000000', '8000000000000000', '7ff0000000000000', 'fff0000000000000', '7ff8000000000001', '0000000000000001', '7fefffffffffffff', 'ffefffffffffffff'];
+const t3w = ['W 512', ...extU.map(v => `u ${v}`), ...extI.map(v => `i ${v}`), ...extF.flatMap(h => ['u 1', `f ${h}`]), 'E', 'S'];
+const t3r = [...extU.map(() => 'r'), ...extI.map(() => 'j'), ...extF.flatMap(() => ['r', 'd']), 'q'];
+const t3 = [...t3w, ...t3r].join('\n') + '\n';
+
+const t4 = [
+  'R 800005 r r q',
+  'R 81800005 r r q',
+  'R 8080808080808080800005 r r q',
+  'R 8080808080808080800205 r r q',
+  'R 808080808080808080810005 r r q',
+  'R ffffffffffffffffff0205 r r q',
+  'R 80 r q',
+  'R 8080 r q',
+  'R 01020304050607 d d q',
+  'R ffffffffffffffffff0101 b b q',
+  'R 00ffffffffffffffffff01 r b b q',
+  'R 0501020304 b q',
+  'R 0301020304 { r r r r } q'
+].join('\n') + '\n';
+
+const t5 = [
+  'W 128 [ P 126 1 ] E S { b } q',
+  'W 130 [ P 127 2 ] E S { b } q',
+  'W 129 [ P 127 2 ] u 1 E',
+  'W 16385 [ P 16381 3 ] E S { b } q',
+  'W 16387 [ P 16382 4 ] E S { b } q',
+  'W 16386 [ P 16382 4 ] u 1 E',
+  'W 5 P 10 1 u 1 E',
+  'W 2 u 16384 u 1 E',
+  'W 7 f 3ff0000000000000 u 1 E'
+].join('\n') + '\n';
+
+const t6 = [
+  'W 32768',
+  '[ u 1 [ i -999 [ B deadbeef [ P 126 5 ] [ P 16200 9 ] ] f 400921fb54442d18 ] u 42 ]',
+  'E S',
+  '{ r { j { b { b } { b } } d } r } q'
+].join('\n') + '\n';
+
+const makeRand = (ops, bigPad) => {
+  const w = [];
+  const rd = [];
+  let depth = 0;
+  let bound = 64;
+  for (let k = 0; k < ops; k++) {
+    const t = r.int(0, 9);
+    if (t <= 2) {
+      w.push(`u ${randU64()}`);
+      rd.push('r');
+      bound += 10;
+    } else if (t <= 5) {
+      w.push(`i ${randI64()}`);
+      rd.push('j');
+      bound += 10;
+    } else if (t === 6) {
+      w.push(`f ${u64().toString(16).padStart(16, '0')}`);
+      rd.push('d');
+      bound += 8;
+    } else if (t === 7) {
+      const len = r.int(0, 40);
+      w.push(`B ${randHex(len)}`);
+      rd.push('b');
+      bound += 10 + len;
+    } else if (t === 8 && depth < 12) {
+      w.push('[');
+      rd.push('{');
+      depth++;
+      bound += 10;
+    } else if (depth > 0) {
+      w.push(']');
+      rd.push('}');
+      depth--;
+    }
+  }
+  if (bigPad > 0) {
+    w.push(`P ${bigPad} ${r.int(1, 999)}`);
+    rd.push('b');
+    bound += 10 + bigPad;
+  }
+  while (depth > 0) {
+    w.push(']');
+    rd.push('}');
+    depth--;
+  }
+  return `W ${bound}\n${w.join('\n')}\nE\nS\n${rd.join('\n')}\nq\n`;
+};
+
+const t7 = makeRand(160, 0);
+
+const t8parts = [];
+for (let k = 0; k < 100; k++) {
+  const len = r.int(0, 24);
+  t8parts.push(`R ${randHex(len)}`);
+  const nreads = r.int(1, 5);
+  for (let m = 0; m < nreads; m++) t8parts.push(r.pick(['r', 'j', 'd', 'b']));
+  t8parts.push('q');
+}
+const t8 = t8parts.join('\n') + '\n';
+
+const t9 = makeRand(4000, 100000);
+const t10 = makeRand(12000, 400000);
+
+return [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10];

@@ -1,0 +1,98 @@
+=== meta
+{"id":"reverse","title":"Reversals without brackets","kg":10,"ch":"03","langs":["c","cpp"],"samples":2,"tl":3000,
+"forbid":[{"re":"\\[","msg":"Square brackets are forbidden in this problem: use pointer arithmetic only."},{"re":"\\breverse\\s*\\(\\s*\\w+\\.begin|std\\s*::\\s*(reverse|swap_ranges)","msg":"The ready-made reverse may not be used."}]}
+=== text
+You are given an array of `n` integers and `q` queries. A query `l r` reverses the segment from the `l`-th to the `r`-th element inclusive (numbered from 1). Print the array after all queries.
+
+**Square brackets are forbidden** in the whole solution, including declarations. Get memory with `malloc` or `new` (you may use `malloc` for the array in C++ too).
+
+**Input.** Numbers `n`, `q` (1 ≤ n ≤ 100 000, 0 ≤ q ≤ 100 000), then `n` numbers up to 10⁹ in absolute value, then `q` pairs `l r`, 1 ≤ l ≤ r ≤ n. The total length of the segments is at most 5 000 000.
+
+**Output.** `n` numbers separated by spaces.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <cstdlib>
+#include <iostream>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+static void rev(int *b, int *e) {
+    while (b < e) {
+        --e;
+        if (b >= e) break;
+        int t = *b; *b++ = *e; *e = t;
+    }
+}
+
+int main(void) {
+    int n, q;
+    if (scanf("%d %d", &n, &q) != 2) return 1;
+    int *a = malloc((size_t)n * sizeof *a);
+    if (!a) return 1;
+    for (int *p = a; p != a + n; ++p) if (scanf("%d", p) != 1) return 1;
+    while (q--) {
+        int l, r;
+        if (scanf("%d %d", &l, &r) != 2) return 1;
+        rev(a + (l - 1), a + r);
+    }
+    for (int *p = a; p != a + n; ++p) printf("%d ", *p);
+    printf("\n");
+    free(a);
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+int main(void) {
+    int n, q;
+    if (scanf("%d %d", &n, &q) != 2) return 1;
+    int *a = malloc((size_t)n * sizeof *a);
+    for (int *p = a; p != a + n; ++p) if (scanf("%d", p) != 1) return 1;
+    while (q--) {
+        int l, r;
+        if (scanf("%d %d", &l, &r) != 2) return 1;
+        for (int *b = a + l - 1, *e = a + r - 1; b < e; b++, e -= 2) { int t = *b; *b = *e; *e = t; }
+    }
+    for (int *p = a; p != a + n; ++p) printf("%d ", *p);
+    free(a);
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+int *g;
+int main(void) {
+    int n, q;
+    if (scanf("%d %d", &n, &q) != 2) return 1;
+    int *a = malloc((size_t)n * sizeof *a);
+    for (int *p = a; p != a + n; ++p) if (scanf("%d", p) != 1) return 1;
+    while (q--) {
+        int l, r;
+        if (scanf("%d %d", &l, &r) != 2) return 1;
+        for (int *b = a + l - 1, *e = a + r - 1; b < e; b++, e--) { int t = *b; *b = *e; *e = t; }
+    }
+    for (int *p = a; p != a + n; ++p) printf("%d ", *p);
+    a = NULL; g = a;
+}
+=== hints
+Think of a segment as half-open `[b, e)`, where `b = a + l - 1`, `e = a + r`.
+---
+Reading into an element: `scanf("%d", p)`; no address-of is needed, `p` is already an address.
+=== editorial
+Two pointers move towards each other swapping values until they meet. The half-open form `[b, e)` avoids computing an address before the start of the array. Do not forget `free`: the judge catches leaks.
+=== gen
+const big = (n, q, len) => { const a = r.ints(n, -1e9, 1e9); const Q = []; for (let i = 0; i < q; i++) { const L = r.int(1, Math.min(len, n)); const l = r.int(1, n - L + 1); Q.push(`${l} ${l + L - 1}`); } return `${n} ${q}\n${a.join(' ')}\n${Q.join('\n')}\n`; };
+return ['5 2\n1 2 3 4 5\n1 3\n2 5\n', '1 1\n7\n1 1\n', '4 0\n1 2 3 4\n', '6 3\n1 2 3 4 5 6\n1 6\n1 6\n3 4\n', big(2, 5, 2), big(10, 20, 10), big(100, 100, 100), big(1000, 1000, 1000), big(50000, 50000, 60), big(100000, 40, 100000)];

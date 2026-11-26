@@ -1,0 +1,321 @@
+import { md, hl, inline, esc, slug } from './md.js';
+import { editor } from './editor.js';
+
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const app = $('#app'), crumbs = $('#crumbs');
+let cleanup = [], seq = 0;
+
+async function api(path, body) {
+  const r = await fetch('/api/' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    .catch(() => { throw new Error('The server is not responding. Run npm start and reload the page.'); });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || 'Server error');
+  return d;
+}
+let toastT;
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3500); };
+const debounce = (f, ms) => { let t, last; const d = (...a) => { last = a; clearTimeout(t); t = setTimeout(() => { t = 0; f(...last); }, ms); }; d.flush = () => { if (t) { clearTimeout(t); t = 0; return f(...last); } }; return d; };
+const when = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const pad = n => String(n).padStart(2, '0');
+const day = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dur = s => !s ? '-' : s < 60 ? '<1 min' : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${pad(Math.floor(s % 3600 / 60))} min`;
+const num = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const fail = e => { app.innerHTML = `<div class="page"><h2>Something went wrong</h2><p>${esc(e.message)}</p><p><a class="btn" href="#/">Home</a></p></div>`; };
+
+function nav(t, at) {
+  const L = (k, href, name, locked) => `<a href="${href}" ${k === at ? 'aria-current="page"' : ''} class="${locked ? 'locked' : ''}">${name}</a>`;
+  crumbs.innerHTML = t ? L('ch', `#/${t.id}`, `Lectures ${t.chaptersDone}/${t.chapters.length ?? t.chapters}`) + L('quiz', `#/${t.id}/quiz`, t.quizPassed ? 'Quiz passed' : 'Quiz', !t.quizOpen) + L('tasks', `#/${t.id}/tasks`, `Practice ${t.solved}/${t.tasks.length ?? t.tasks}`, !t.quizPassed) + L('stats', `#/${t.id}/stats`, 'Stats') : '';
+}
+/* ---------- study time ---------- */
+// Counts only while the tab is visible and there was some input in the last 5 minutes.
+const IDLE = 5 * 60000;
+let where = null, spent = 0, tick = Date.now(), input = Date.now();
+for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'scroll', 'touchstart']) addEventListener(e, () => { input = Date.now(); }, { passive: true, capture: true });
+function count() {
+  const now = Date.now(), gap = now - tick; tick = now;
+  if (where && document.visibilityState === 'visible' && now - input < IDLE) spent += Math.min(gap, 10000);
+}
+function sendTime() {
+  const sec = Math.round(spent / 1000), at = where;
+  if (!at || !sec) return;
+  spent = 0;
+  fetch('/api/time', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...at, sec }) }).catch(() => { if (where === at) spent += sec * 1000; });
+}
+setInterval(() => { count(); if (spent >= 30000) sendTime(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) { spent += where && Date.now() - input < IDLE ? Math.min(Date.now() - tick, 10000) : 0; tick = Date.now(); sendTime(); } else tick = input = Date.now(); });
+addEventListener('pagehide', () => { count(); sendTime(); });
+
+/* ---------- calendar ---------- */
+function calendar(days) {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth(), d = now.getDate(), back = n => new Date(y, m, d - n);
+  const did = k => (days[k]?.lectures || 0) + (days[k]?.tasks || 0);
+  let streak = 0, best = 0, run = 0;
+  for (let n = did(day(now)) ? 0 : 1; did(day(back(n))); n++) streak++;
+  const first = Object.keys(days).filter(did).sort()[0];
+  if (first) for (let n = Math.round((new Date(y, m, d) - new Date(first + 'T00:00')) / 864e5); n >= 0; n--) { run = did(day(back(n))) ? run + 1 : 0; best = Math.max(best, run); }
+  const start = 52 * 7 + (now.getDay() + 6) % 7;
+  let cells = '', month = -1;
+  for (let n = start; n >= 0; n--) {
+    const x = back(n), k = day(x), i = start - n, col = 2 + Math.floor(i / 7), row = 2 + i % 7, c = did(k), v = days[k] || { lectures: 0, tasks: 0, sec: 0 };
+    if (i % 7 === 0 && x.getMonth() !== month) { if (month >= 0 || x.getDate() < 15) cells += `<span style="grid-area:1/${col}">${x.toLocaleString('en-GB', { month: 'short' })}</span>`; month = x.getMonth(); }
+    cells += `<i class="${c ? `g${c < 3 ? c : c < 5 ? 3 : 4}` : ''}" style="grid-area:${row}/${col}" title="${k}: ${num(v.lectures, 'lecture')}, ${num(v.tasks, 'problem')}, ${v.sec ? dur(v.sec) : '0 min'}"></i>`;
+  }
+  const t = days[day(now)] || { lectures: 0, tasks: 0, sec: 0 }, all = Object.values(days).reduce((s, v) => [s[0] + v.lectures, s[1] + v.tasks, s[2] + v.sec], [0, 0, 0]);
+  return `<section style="display:grid;gap:8px"><div class="row between"><h2>Streak: <span class="${streak ? 'ok' : ''}">${num(streak, 'day')}</span></h2><span class="muted small">best: ${num(best, 'day')}</span></div>
+    <div class="cal" role="img" aria-label="Activity over the last year. Current streak ${num(streak, 'day')}, best ${num(best, 'day')}."><div><span style="grid-area:2/1">Mon</span><span style="grid-area:4/1">Wed</span><span style="grid-area:6/1">Fri</span>${cells}</div></div>
+    <div class="row between"><span class="small">Today: ${num(t.lectures, 'lecture')}, ${num(t.tasks, 'problem')}, ${t.sec ? dur(t.sec) : '0 min'}</span><span class="scale">Less <i></i><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i> More</span></div>
+    <span class="small muted">All time: ${num(all[0], 'lecture')}, ${num(all[1], 'problem')}, ${all[2] ? dur(all[2]) : '0 min'}</span></section>`;
+}
+
+/* ---------- topic stats ---------- */
+async function statsPage(id) {
+  const t = await api(`stats?topic=${id}`);
+  nav(t, 'stats');
+  const date = at => at ? new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const total = t.plates.reduce((s, p) => s + p.kg, 0), tries = t.tasks.reduce((s, x) => s + x.tries, 0);
+  return `<div class="page"><h1>${esc(t.title)}: stats</h1>
+    <div class="tbl"><table class="list"><thead><tr><th>Stage</th><th class="c">Time</th><th>Result</th></tr></thead><tbody>
+      <tr><td><a href="#/${id}">Lectures</a></td><td class="c">${dur(t.time.lecture)}</td><td>${t.chaptersDone} of ${t.chapters.length} chapters</td></tr>
+      <tr><td><a href="#/${id}/quiz">Quiz</a></td><td class="c">${dur(t.time.quiz)}</td><td>${t.attempts ? `<span class="${t.quizPassed ? 'ok' : 'no'}">${t.quizPassed ? 'passed' : 'not passed'}</span>, best ${t.best}/20, ${num(t.attempts, 'attempt')}` : 'no attempts'}</td></tr>
+      <tr><td><a href="#/${id}/tasks">Practice</a></td><td class="c">${dur(t.time.task)}</td><td>${t.solved} of ${t.tasks.length} problems, ${t.kg} of ${total} kg, ${num(tries, 'submission')}</td></tr>
+      <tr><th>Total</th><th class="c">${dur(t.time.all)}</th><th></th></tr></tbody></table></div>
+    <p class="muted small">Time counts only while the page is visible and you were active in the last 5 minutes.</p>
+    <h2>Chapters</h2><div class="tbl"><table class="list"><thead><tr><th class="c">#</th><th>Chapter</th><th class="c">Time</th><th class="c">Done</th><th class="c">Quiz mistakes</th></tr></thead><tbody>${t.chapters.map(c => `<tr class="${c.done ? 'solved' : ''}"><td class="c">${+c.id}</td><td><a href="#/${id}/ch/${c.id}">${esc(c.title)}</a></td><td class="c">${dur(c.sec)}</td><td class="c">${c.done ? date(c.doneAt) || 'yes' : ''}</td><td class="c">${c.mistakes || ''}</td></tr>`).join('')}</tbody></table></div>
+    ${t.history.length ? `<h2>Quiz attempts</h2><div class="tbl"><table class="list"><thead><tr><th class="c">#</th><th>Date</th><th class="c">Score</th><th class="c">Result</th><th class="c">Time</th></tr></thead><tbody>${t.history.map((h, k) => `<tr><td class="c">${k + 1}</td><td>${when(h.at)}</td><td class="c">${h.score}/${h.total}</td><td class="c"><span class="${h.passed ? 'ok' : 'no'}">${h.passed ? 'passed' : 'failed'}</span></td><td class="c">${dur(Math.round(h.ms / 1000))}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <h2>Problems</h2><div class="tbl"><table class="list"><thead><tr><th class="c">#</th><th>Problem</th><th class="c">Weight</th><th class="c">Time</th><th class="c">Tries</th><th class="c">Result</th></tr></thead><tbody>${[...t.tasks].sort((a, b) => a.kg - b.kg).map((x, k) => `<tr class="${x.solved ? 'solved' : ''}"><td class="c">${k + 1}</td><td>${t.quizPassed ? `<a href="#/${id}/task/${x.id}">${esc(x.title)}</a>` : esc(x.title)}</td><td class="c">${x.kg} kg</td><td class="c">${dur(x.sec)}</td><td class="c">${x.tries || ''}</td><td class="c">${x.solved ? `<span class="ok">${date(x.solvedAt) || 'solved'}</span>` : x.last ? `<span class="no">${VERD[x.last] || x.last}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+
+/* ---------- home ---------- */
+async function home() {
+  const { roadmap, days } = await api('home');
+  nav(null);
+  const ready = roadmap.flatMap(g => g.topics).filter(t => t.ready);
+  const cur = ready.find(t => t.chaptersDone || t.attempts ? t.solved < t.tasks : false) || ready.find(t => t.id === 'pointers' && t.solved < t.tasks) || ready.find(t => t.solved < t.tasks) || ready[0];
+  const go = cur.chaptersDone < cur.chapters ? [`#/${cur.id}`, cur.chaptersDone ? 'continue the lectures' : 'start the first chapter'] : !cur.quizPassed ? [`#/${cur.id}/quiz`, 'go to the quiz'] : [`#/${cur.id}/tasks`, 'go to problems'];
+  const cell = (href, text, cls = '') => `<td class="c"><a class="${cls}" href="${href}">${text}</a></td>`, locked = '<td class="c muted">locked</td>';
+  const line = t => !t.ready ? `<tr><td class="muted">${esc(t.title)}</td><td></td><td></td><td></td><td></td><td></td></tr>` : `<tr><td><a href="#/${t.id}">${esc(t.title)}</a></td>
+    ${cell(`#/${t.id}`, `${t.chaptersDone}/${t.chapters}`, t.chaptersDone === t.chapters ? 'ok' : '')}
+    ${t.quizOpen || t.quizPassed ? cell(`#/${t.id}/quiz`, t.attempts ? `${t.best}/20` : 'open', t.quizPassed ? 'ok' : '') : locked}
+    ${t.quizPassed ? cell(`#/${t.id}/tasks`, `${t.solved}/${t.tasks}`, t.solved === t.tasks ? 'ok' : '') : locked}
+    <td class="c">${t.kg}/${t.plates.reduce((s, p) => s + p.kg, 0)} kg</td>${cell(`#/${t.id}/stats`, dur(t.time.all))}</tr>`;
+  return { init: () => { const c = $('.cal'); c.scrollLeft = c.scrollWidth; }, html: `<div class="page">${calendar(days)}<h1>Topics</h1>
+    <p>${esc(cur.title)}: <a href="${go[0]}">${go[1]}</a></p>
+    <div class="tbl"><table class="list"><thead><tr><th>Topic</th><th class="c">Lectures</th><th class="c">Quiz</th><th class="c">Problems</th><th class="c">Weight</th><th class="c">Time</th></tr></thead>
+    <tbody>${roadmap.map(g => `<tr class="group"><th colspan="6">${esc(g.group)}</th></tr>${g.topics.map(line).join('')}`).join('')}</tbody></table></div>
+    <p class="muted small">Topics in grey are not written yet. Read every chapter to open the quiz, score 16 of 20 to open the problems.</p></div>` };
+}
+
+/* ---------- lecture ---------- */
+async function lecture(id, ch) {
+  const t = await api(`topic?topic=${id}`);
+  ch ||= (t.chapters.find(c => !c.done) || t.chapters[0]).id;
+  const c = await api(`chapter?topic=${id}&ch=${ch}`);
+  nav(t, 'ch'); const at = { topic: id, kind: 'lecture', item: 'ch:' + ch };
+  const i = t.chapters.findIndex(x => x.id === ch), next = t.chapters[i + 1], prev = t.chapters[i - 1];
+  const heads = [...c.text.matchAll(/^## (.+)$/gm)].map(m => m[1]);
+  return { at, html: `<div class="study">
+    <nav class="rail" aria-label="Chapters"><ol>${t.chapters.map(x => `<li class="${x.done ? 'done' : ''}" ${x.id === ch ? 'aria-current="true"' : ''}><a href="#/${id}/ch/${x.id}"><i>${x.done ? '✓' : +x.id}</i><span>${esc(x.title)}</span></a>${x.id === ch ? `<div class="sub">${heads.map(h => `<a href="#" data-to="${slug(h)}">${inline(h)}</a>`).join('')}</div>` : ''}</li>`).join('')}</ol></nav>
+    <article><div class="prose"><h1>${esc(c.title)}</h1><p class="muted">Chapter ${+ch} of ${t.chapters.length}, about ${c.minutes} minutes with notes. Answers in the examples are blurred: work them out first, then run.</p>${md(c.text, { runnable: true })}
+      <div class="next">${prev ? `<a class="btn second" href="#/${id}/ch/${prev.id}">Back: ${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="btn second" href="#/${id}/ch/${next.id}">Next: ${esc(next.title)}</a>` : `<a class="btn second" href="#/${id}/quiz">Go to the quiz</a>`}</div></div></article>
+    <aside class="notes" aria-label="Notes"><div class="row between"><h3>Notes</h3><span class="muted small" id="saved"></span></div>
+      <textarea id="note" aria-label="Notes text" placeholder="Use your own words: definitions, memory sketches, traps. Saved automatically.">${esc(c.note.text)}</textarea>
+      <div class="row between"><label class="check"><input type="checkbox" id="paper" ${c.note.paper ? 'checked' : ''}> I write in a notebook</label><span class="muted small" id="count"></span></div>
+      <button id="done" type="button"></button>
+      <details id="gem"><summary>Ask Gemini about this chapter</summary><textarea id="ask" rows="3" aria-label="Question" placeholder="For example: explain decay with another example"></textarea><button class="second" id="askgo" type="button">Ask</button><div class="answer prose" id="ans"></div></details></aside></div>`,
+  init() {
+    const note = $('#note'), paper = $('#paper'), done = $('#done'); let isDone = c.note.done;
+    const draw = () => {
+      const n = note.value.trim().length, ok = paper.checked || n >= t.minNote;
+      $('#count').textContent = paper.checked ? '' : `${n} of ${t.minNote} characters`;
+      done.disabled = !ok; done.className = isDone && ok ? 'second' : '';
+      done.textContent = isDone && ok ? 'Chapter done, reopen it' : 'Mark chapter as done';
+    };
+    const put = body => api('note', { topic: id, ch, ...body });
+    const save = debounce(() => put({ text: note.value }).then(() => $('#saved') && ($('#saved').textContent = 'Saved')).catch(e => toast(e.message)), 700);
+    cleanup.push(() => save.flush());
+    note.oninput = () => { $('#saved').textContent = 'Saving…'; draw(); save(); };
+    paper.onchange = () => { put({ paper: paper.checked }).catch(e => toast(e.message)); draw(); };
+    done.onclick = async () => {
+      try {
+        await save.flush();
+        await put({ text: note.value, paper: paper.checked, done: !isDone });
+        isDone = !isDone; draw();
+        if (!isDone) return route();
+        const left = t.chapters.filter(x => !x.done && x.id !== ch);
+        if (!left.length) { toast('All chapters done, the quiz is open'); location.hash = `#/${id}/quiz`; }
+        else location.hash = `#/${id}/ch/${(left.find(x => x.id > ch) || left[0]).id}`;
+      } catch (e) { toast(e.message); }
+    };
+    draw();
+    $$('[data-to]').forEach(a => a.onclick = e => { e.preventDefault(); document.getElementById(a.dataset.to)?.scrollIntoView(); });
+    $('#askgo').onclick = async e => {
+      const b = e.currentTarget, q = $('#ask').value.trim(); if (!q) return;
+      b.disabled = true; b.textContent = 'Gemini is thinking…'; $('#ans').textContent = '';
+      try { const r = await api('ask', { topic: id, ch, question: q }); if ($('#ans')) $('#ans').innerHTML = md(r.answer); } catch (x) { if ($('#ans')) $('#ans').textContent = x.message; }
+      b.disabled = false; b.textContent = 'Ask';
+    };
+    $$('.snip[data-code]').forEach(snippet);
+  } };
+}
+function snippet(box) {
+  const lang = box.dataset.lang; let ed = null;
+  box.addEventListener('click', e => { if (e.target.classList.contains('exp')) e.target.classList.add('show'); });
+  $('[data-act=edit]', box).onclick = e => {
+    if (ed) { ed.set(box.dataset.code); return; }
+    ed = editor(box.dataset.code, { onSubmit: run, label: 'Example code' });
+    $('pre', box).replaceWith(ed); e.currentTarget.textContent = 'Restore original'; ed.focusEnd();
+  };
+  const btn = $('[data-act=run]', box); btn.onclick = run;
+  async function run() {
+    btn.disabled = true; btn.textContent = 'Building…';
+    let out = $('.out', box); if (!out) { out = document.createElement('pre'); out.className = 'out'; box.append(out); }
+    try {
+      const r = await api('run', { lang, source: ed ? ed.get() : box.dataset.code });
+      out.innerHTML = r.stage === 'compile' ? `<span class="err">Does not compile</span>\n${esc(r.log)}` : `${esc(r.stdout) || (r.ok ? '<span class="muted">(no output)</span>' : '')}${r.ok ? '' : `<span class="err">${esc(r.info)}</span>\n${esc(r.report)}`}`;
+      if (!ed) $$('.exp', box).forEach(x => x.classList.add('show'));
+    } catch (e) { out.textContent = e.message; }
+    btn.disabled = false; btn.textContent = 'Run';
+  }
+}
+
+/* ---------- quiz ---------- */
+async function quizPage(id) {
+  const t = await api(`topic?topic=${id}`);
+  nav(t, 'quiz');
+  const left = t.chapters.filter(c => !c.done);
+  if (!t.quizOpen) return `<div class="quiz"><h1>The quiz is locked</h1><p>Chapters still without notes: ${left.length}.</p><ul>${left.map(c => `<li><a href="#/${id}/ch/${c.id}">${esc(c.title)}</a></li>`).join('')}</ul></div>`;
+  const gen = t.left < 15;
+  return { html: `<div class="quiz"><h1>${t.quizPassed ? 'Quiz passed' : 'Quiz'}</h1>
+    <p style="margin:0">${t.size} questions over all chapters, ${Math.ceil(t.size * t.pass)} right answers to pass. A question you have seen never comes up again. If you fail, the next attempt has new questions, starting with the chapters where you made mistakes.</p>
+    <div class="row"><button id="start" type="button">${t.activeQuiz ? 'Continue attempt' : t.history.length ? 'New attempt' : 'Start'}</button>${t.quizPassed ? `<a class="btn second" href="#/${id}/tasks">Go to problems</a>` : ''}</div>
+    <div class="row between"><p class="muted small" style="margin:0">Unused questions in the bank: ${t.left}. ${gen ? 'That is few, so generators with new numbers fill the rest.' : 'Another 5 questions in every attempt are generated on the fly.'}</p><button class="second" id="refill" type="button">Add questions with Gemini</button></div>
+    ${t.history.length ? `<div><h3>Attempts</h3><div class="tbl"><table><tbody>${[...t.history].reverse().map(h => `<tr><td>${when(h.at)}</td><td>${h.score} of ${h.total}</td><td class="${h.passed ? 'ok' : 'no'}">${h.passed ? 'passed' : 'failed'}</td><td class="muted">${Math.max(1, Math.round(h.ms / 60000))} min</td></tr>`).join('')}</tbody></table></div></div>` : ''}</div>`,
+  init() {
+    $('#start').onclick = async () => { try { runQuiz(t, await api('quiz/start', { topic: id })); } catch (e) { toast(e.message); } };
+    $('#refill').onclick = async e => {
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'Gemini is writing questions…';
+      try { const r = await api('quiz/refill', { topic: id }); toast(`Questions added: ${r.added}`); return route(); } catch (x) { toast(x.message); }
+      b.disabled = false; b.textContent = 'Add questions with Gemini';
+    };
+  } };
+}
+function runQuiz(t, a) {
+  const ans = { ...a.saved }; let i = 0, sure = false;
+  const has = q => q.type === 'many' ? ans[q.id]?.length : ans[q.id] !== undefined && ans[q.id] !== '';
+  const save = debounce(() => api('quiz/save', { topic: t.id, id: a.id, answers: ans }).catch(e => toast(e.message)), 400);
+  cleanup.push(() => save.flush());
+  app.innerHTML = '<div class="quiz"><div class="dots"></div><div class="qcard"></div><div class="row between"><button class="second" id="prev" type="button">Back</button><button id="nextq" type="button">Next</button></div></div>';
+  const dots = () => { $('.dots').innerHTML = a.qs.map((q, k) => `<button type="button" data-k="${k}" class="${has(q) ? 'has' : ''}" ${k === i ? 'aria-current="true"' : ''} aria-label="Question ${k + 1}">${k + 1}</button>`).join(''); $$('.dots button').forEach(b => b.onclick = () => { i = +b.dataset.k; draw(); }); };
+  const foot = () => { const empty = a.qs.filter(q => !has(q)).length; $('#prev').disabled = !i; $('#nextq').textContent = i < a.qs.length - 1 ? 'Next' : sure && empty ? `Submit, ${empty} unanswered` : 'Submit quiz'; };
+  const draw = () => {
+    const q = a.qs[i]; sure = false; dots();
+    $('.qcard').innerHTML = `<div class="qtext">${inline(q.q)}</div>${q.code ? `<pre><code>${hl(q.code)}</code></pre>` : ''}` + (q.type === 'text'
+      ? `<div><input type="text" id="qa" autocomplete="off" aria-label="Answer" placeholder="Exact program output" value="${esc(ans[q.id] ?? '')}" style="font-family:var(--mono)"><p class="muted small" style="margin:6px 0 0">If there are several output lines, separate them with spaces.</p></div>`
+      : `<div class="opts">${q.type === 'many' ? '<p class="muted small" style="margin:0">Several answers are right, tick all of them.</p>' : ''}${q.opts.map((o, k) => `<label class="opt"><input type="${q.type === 'many' ? 'checkbox' : 'radio'}" name="qo" value="${k}" ${[].concat(ans[q.id] ?? []).includes(k) ? 'checked' : ''}><span>${inline(o)}</span></label>`).join('')}</div>`);
+    if (q.type === 'text') { const f = $('#qa'); f.oninput = () => { ans[q.id] = f.value; dots(); foot(); save(); }; f.onkeydown = e => { if (e.key === 'Enter') step(); }; f.focus(); }
+    else $$('[name=qo]').forEach(x => x.onchange = () => { ans[q.id] = q.type === 'many' ? $$('[name=qo]:checked').map(y => +y.value) : +x.value; dots(); foot(); save(); });
+    foot(); window.scrollTo(0, 0);
+  };
+  const step = async () => {
+    if (i < a.qs.length - 1) { i++; return draw(); }
+    if (a.qs.some(q => !has(q)) && !sure) { sure = true; return foot(); }
+    $('#nextq').disabled = true;
+    try { await save.flush(); const r = await api('quiz/finish', { topic: t.id, id: a.id, answers: ans }); nav(await api(`topic?topic=${t.id}`), 'quiz'); review(t, r); }
+    catch (e) { toast(e.message); $('#nextq').disabled = false; }
+  };
+  $('#prev').onclick = () => { i--; draw(); }; $('#nextq').onclick = step;
+  draw();
+}
+function review(t, r) {
+  const ch = Object.fromEntries(t.chapters.map(c => [c.id, c.title])), weak = [...new Set(r.wrong.map(w => w.ch))].sort();
+  app.innerHTML = `<div class="quiz"><div><div class="score ${r.passed ? 'ok' : 'no'}">${r.score} of ${r.total}</div><h2>${r.passed ? 'Quiz passed, practice is open' : 'Below 80%'}</h2></div>
+    ${weak.length ? `<div><p style="margin:0 0 6px">${r.passed ? 'Where you made mistakes:' : 'Reread before a new attempt:'}</p><ul style="margin:0">${weak.map(c => `<li><a href="#/${t.id}/ch/${c}">${esc(ch[c])}</a></li>`).join('')}</ul></div>` : ''}
+    <div class="row">${r.passed ? `<a class="btn" href="#/${t.id}/tasks">Go to problems</a>` : ''}<button class="second" id="again" type="button">Back to attempts</button></div>
+    ${[...r.review].sort((a, b) => a.correct - b.correct).map(q => `<div class="qcard"><div class="${q.correct ? 'ok' : 'no'}">${q.correct ? 'Right' : 'Wrong'} <span class="muted" style="font-weight:400">${esc(ch[q.ch])}</span></div><div class="qtext">${inline(q.q)}</div>${q.code ? `<pre><code>${hl(q.code)}</code></pre>` : ''}${q.type === 'text' ? `<div>Your answer: <code>${esc(q.given ?? '') || 'empty'}</code>${q.correct ? '' : `, right: <code>${esc(q.ans[0])}</code>`}</div>` : `<div class="opts">${q.opts.map((o, k) => { const g = [].concat(q.given ?? []).includes(k), ok = q.right.includes(k); return `<div class="opt ${ok ? 'right' : g ? 'wrong' : ''}" style="cursor:default"><span>${inline(o)}${g ? ' <span class="muted small">(your answer)</span>' : ''}</span></div>`; }).join('')}</div>`}<div class="why">${inline(q.why)}</div></div>`).join('')}</div>`;
+  $('#again').onclick = route; window.scrollTo(0, 0);
+}
+
+/* ---------- practice ---------- */
+async function tasksPage(id) {
+  const t = await api(`topic?topic=${id}`);
+  nav(t, 'tasks');
+  if (!t.quizPassed) return `<div class="quiz"><h1>Practice is locked</h1><p>Score at least 80% on the quiz first.</p><p><a class="btn" href="#/${id}/quiz">Go to the quiz</a></p></div>`;
+  const ch = Object.fromEntries(t.chapters.map(c => [c.id, c.title]));
+  return `<div class="page"><h1>Problems</h1><p>Solved ${t.solved} of ${t.tasks.length}, ${t.kg} of ${t.plates.reduce((s, p) => s + p.kg, 0)} kg</p>
+    <div class="tbl"><table class="list"><thead><tr><th class="c">#</th><th>Name</th><th class="c">Language</th><th class="c">Weight</th><th class="c">Status</th></tr></thead>
+    <tbody>${[...t.tasks].sort((a, b) => a.kg - b.kg).map((x, k) => `<tr class="${x.solved ? 'solved' : ''}"><td class="c">${k + 1}</td><td><span class="tag muted small">${esc(ch[x.ch])}</span><a href="#/${id}/task/${x.id}">${esc(x.title)}</a></td><td class="c">${x.langs.map(l => l === 'c' ? 'C' : 'C++').join(', ')}</td><td class="c">${x.kg} kg</td><td class="c">${x.solved ? '<span class="ok">solved</span>' : x.tries ? x.tries === 1 ? '1 try' : `${x.tries} tries` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+const VERD = { OK: 'Accepted', WA: 'Wrong answer', RE: 'Runtime error', TL: 'Time limit exceeded', ML: 'Memory limit exceeded', CE: 'Compilation error', LEAK: 'Memory leak', OL: 'Output limit exceeded', FORBIDDEN: 'Forbidden technique', ERR: 'Judge failure' };
+async function taskPage(id, tid) {
+  const [t, x] = await Promise.all([api(`topic?topic=${id}`), api(`task?topic=${id}&task=${tid}`)]);
+  nav(t, 'tasks');
+  let lang = x.lang, drafts = { ...x.drafts };
+  const extra = r => r.editorial ? `<details><summary>Editorial and reference solution</summary><div class="prose">${md(r.editorial)}</div>${Object.entries(r.solution).map(([l, s]) => `<div class="snip"><div class="snip-bar"><span>${l === 'c' ? 'C' : 'C++'}</span></div><pre><code>${hl(s)}</code></pre></div>`).join('')}</details>` : '';
+  const subs = L => L.length ? `<details><summary>Submissions: ${L.length}</summary><div class="tbl"><table><tbody>${L.map((s, k) => `<tr><td>${when(s.at)}</td><td class="${s.verdict === 'OK' ? 'ok' : 'no'}">${VERD[s.verdict] || s.verdict}</td><td>${s.passed}/${s.total}</td><td><button class="quiet" data-sub="${k}" type="button">Load code</button></td></tr>`).join('')}</tbody></table></div></details>` : '';
+  return { html: `<div class="solve"><section class="stmt"><div><a href="#/${id}/tasks" class="small">All problems</a><div class="head"><h1>${esc(x.title)}</h1><div class="small">time limit per test: ${x.tl / 1000} s<br>memory limit per test: ${x.ml} MB<br>weight: ${x.kg} kg, tests: ${x.total}</div></div></div>
+    <div class="prose">${md(x.text)}<p class="muted small">Built with ASan and UBSan, leaks count as errors.</p></div>
+    ${x.samples.length ? `<h3>${x.samples.length > 1 ? 'Examples' : 'Example'}</h3>` : ''}${x.samples.map(s => `<div class="sample"><h4>Input</h4><pre>${esc(s.in)}</pre><h4>Output</h4><pre>${esc(s.out)}</pre></div>`).join('')}
+    ${x.hints.map((h, k) => `<details><summary>Hint ${k + 1}</summary><div class="prose">${md(h)}</div></details>`).join('')}<div id="extra">${extra(x)}</div><div id="subs">${subs(x.subs)}</div></section>
+    <section class="work"><div class="workbar">${x.langs.length > 1 ? `<select id="lang" aria-label="Language">${x.langs.map(l => `<option value="${l}" ${l === lang ? 'selected' : ''}>${l === 'c' ? 'C17' : 'C++20'}</option>`).join('')}</select>` : `<span class="muted small">${lang === 'c' ? 'C17' : 'C++20'}</span>`}<button class="quiet" id="reset" type="button">Reset</button><span class="sp"></span>${x.grader ? '' : '<button class="second" id="try" type="button">Custom input</button>'}<button id="send" type="button">Submit</button></div><div id="edhost" style="display:contents"></div><div id="custom" class="custom" hidden><textarea id="stdin" rows="4" aria-label="Custom input">${esc(x.samples[0]?.in ?? '')}</textarea><button class="second" id="rungo" type="button" style="margin-top:8px">Run</button></div><div class="res" id="res" aria-live="polite"></div></section></div>`,
+  init() {
+    const save = debounce(() => api('task/draft', { topic: id, task: tid, lang, source: ed.get() }).catch(e => toast(e.message)), 800);
+    const ed = editor(drafts[lang] ?? x.starter[lang], { onChange: () => save(), onSubmit: send });
+    cleanup.push(() => save.flush());
+    $('#edhost').append(ed);
+    const res = $('#res');
+    if ($('#lang')) $('#lang').onchange = async e => { await save.flush(); drafts[lang] = ed.get(); lang = e.target.value; ed.set(drafts[lang] ?? x.starter[lang]); };
+    $('#reset').onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { ed.set(x.starter[lang]); save(); b.textContent = 'Reset'; delete b.dataset.sure; } else { b.dataset.sure = 1; b.textContent = 'Really erase the code?'; setTimeout(() => { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = 'Reset'; } }, 4000); } };
+    let list = x.subs;
+    const bind = () => $$('[data-sub]').forEach(b => b.onclick = () => { const s = list[+b.dataset.sub]; if (s.lang !== lang) { drafts[lang] = ed.get(); lang = s.lang; if ($('#lang')) $('#lang').value = lang; } ed.set(s.source); save(); toast('Code loaded into the editor'); });
+    bind();
+    let busy = false;
+    async function send() {
+      if (busy) return; busy = true; $('#send').disabled = true;
+      res.innerHTML = '<div class="verdict wait">Judging…</div>';
+      try {
+        await save.flush();
+        const r = await api('task/submit', { topic: id, task: tid, lang, source: ed.get() });
+        if (!$('#res')) return;
+        const bad = r.tests.find(q => q.verdict !== 'OK');
+        res.innerHTML = `<div><div class="verdict ${r.verdict}">${VERD[r.verdict] || r.verdict}</div><div>${esc(r.message)}${r.verdict === 'OK' ? `, worst time ${r.maxMs} ms` : ''}</div></div>
+          ${r.tests.length ? `<div class="cells">${Array.from({ length: r.total }, (_, k) => { const q = r.tests[k]; return `<i class="${!q ? '' : q.verdict === 'OK' ? 'OK' : 'bad'}" title="${q ? `${q.verdict}, ${q.ms} ms` : 'not run'}">${k + 1}</i>`; }).join('')}</div>` : ''}
+          ${bad ? `<div class="io"><div><h4>Input</h4><pre>${esc(bad.in)}</pre></div><div><h4>Expected</h4><pre>${esc(bad.expected)}</pre></div><div><h4>Got</h4><pre>${esc(bad.got) || '(empty)'}</pre></div></div>${bad.report ? `<div><h4 class="small" style="margin:0 0 4px">Sanitizer report</h4><pre>${esc(bad.report)}</pre></div>` : ''}` : ''}
+          ${r.log ? `<details ${r.verdict === 'CE' ? 'open' : ''}><summary>${r.verdict === 'CE' ? 'Compiler errors' : 'Compiler warnings'}</summary><pre>${esc(r.log)}</pre></details>` : ''}`;
+        res.scrollTop = 0;
+        const y = await api(`task?topic=${id}&task=${tid}`);
+        if (!$('#subs')) return;
+        list = y.subs; $('#subs').innerHTML = subs(list); bind(); $('#extra').innerHTML = extra(y);
+        nav(await api(`topic?topic=${id}`), 'tasks');
+        if (r.verdict === 'OK') toast(`Solved, plus ${x.kg} kg`);
+      } catch (e) { if ($('#res')) res.innerHTML = `<div class="verdict ERR">Failure</div><div>${esc(e.message)}</div>`; }
+      finally { busy = false; if ($('#send')) $('#send').disabled = false; }
+    }
+    $('#send').onclick = send;
+    if ($('#try')) {
+      $('#try').onclick = () => { $('#custom').hidden = !$('#custom').hidden; };
+      $('#rungo').onclick = async e => {
+        const b = e.currentTarget; b.disabled = true;
+        try { const r = await api('run', { lang, source: ed.get(), input: $('#stdin').value }); res.innerHTML = r.stage === 'compile' ? `<div class="verdict CE">Does not compile</div><pre>${esc(r.log)}</pre>` : `<div class="${r.ok ? 'ok' : 'no'}">${r.ok ? `Finished in ${r.ms} ms` : esc(r.info)}</div><pre>${esc(r.stdout) || '(no output)'}</pre>${r.report ? `<pre>${esc(r.report)}</pre>` : ''}`; } catch (x) { toast(x.message); }
+        b.disabled = false;
+      };
+    }
+  } };
+}
+
+/* ---------- routes ---------- */
+async function route() {
+  const my = ++seq;
+  count(); sendTime(); where = null; spent = 0;
+  for (const f of cleanup.splice(0)) { try { await f(); } catch { /* the save error has already been shown */ } }
+  const [id, page, arg] = location.hash.replace(/^#\/?/, '').split('/');
+  try {
+    const v = !id ? await home() : page === 'stats' ? await statsPage(id) : page === 'quiz' ? await quizPage(id) : page === 'tasks' ? await tasksPage(id) : page === 'task' ? await taskPage(id, arg) : await lecture(id, arg);
+    if (my !== seq) return;
+    if (id) where = v.html && v.at || (page === 'quiz' ? { topic: id, kind: 'quiz' } : page === 'tasks' ? { topic: id, kind: 'task' } : page === 'task' ? { topic: id, kind: 'task', item: 'task:' + arg } : null);
+    app.innerHTML = v.html ?? v; v.init?.(); window.scrollTo(0, 0); app.focus({ preventScroll: true });
+  } catch (e) { if (my === seq) fail(e); }
+}
+addEventListener('hashchange', route);
+addEventListener('beforeunload', () => cleanup.forEach(f => f()));
+$('#theme').onclick = () => { const d = document.documentElement, dark = d.dataset.theme ? d.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; d.dataset.theme = dark ? 'light' : 'dark'; try { localStorage.setItem('theme', d.dataset.theme); } catch { /* theme is not remembered */ } };
+route();

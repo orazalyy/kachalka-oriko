@@ -1,0 +1,70 @@
+=== meta
+{"id":"merge","title":"Merge in place","kg":10,"ch":"03","langs":["c"],
+"forbid":[{"re":"\\[","msg":"Square brackets are forbidden: pointers only."},{"re":"\\b(malloc|calloc|realloc|qsort|alloca)\\b","msg":"Extra memory and qsort are forbidden."}]}
+=== text
+Write the function
+
+```c
+void merge_into(int *a, size_t n, const int *b, size_t m);
+```
+
+The start of `a` holds `n` numbers in non-decreasing order, and the same block has room for exactly `m` more. `b` holds `m` numbers in non-decreasing order. After the call `a` must hold all `n + m` numbers in non-decreasing order.
+
+No extra memory, O(n + m), no square brackets. `n` and `m` may be zero; when `m == 0` the pointer `b` may be `NULL`. Up to 400 000 numbers in total.
+
+Do not write `main`: the grader provides it.
+=== starter c
+#include <stddef.h>
+
+void merge_into(int *a, size_t n, const int *b, size_t m) {
+    
+}
+=== grader
+#include "solution.c"
+#include <stdio.h>
+#include <stdlib.h>
+int main(void) {
+    size_t n, m;
+    if (scanf("%zu %zu", &n, &m) != 2) return 1;
+    int *a = malloc((n + m ? n + m : 1) * sizeof *a);
+    int *b = m ? malloc(m * sizeof *b) : NULL;
+    for (size_t i = 0; i < n; i++) if (scanf("%d", a + i) != 1) return 1;
+    for (size_t i = 0; i < m; i++) if (scanf("%d", b + i) != 1) return 1;
+    merge_into(a, n, b, m);
+    for (size_t i = 0; i < n + m; i++) printf("%d ", a[i]);
+    printf("\n");
+    free(a); free(b);
+}
+=== solution c
+#include <stddef.h>
+
+void merge_into(int *a, size_t n, const int *b, size_t m) {
+    int *out = a + n + m;       // one past the end of the result
+    const int *pa = a + n;      // one past the end of the first part
+    while (m) {
+        const int *pb = b + m;
+        if (pa != a && *(pa - 1) > *(pb - 1)) *--out = *--pa;
+        else { *--out = *(pb - 1); --m; }
+    }
+}
+=== wrong WA c
+#include <stddef.h>
+void merge_into(int *a, size_t n, const int *b, size_t m) {
+    while (n && m) { if (*a <= *b) { a++; n--; } else { int t = *a; *a = *b; a++; b++; m--; (void)t; } }
+    while (m--) *a++ = *b++;
+}
+=== wrong RE c
+#include <stddef.h>
+void merge_into(int *a, size_t n, const int *b, size_t m) {
+    int *o = a + n + m - 1; const int *p = a + n - 1, *q = b + m - 1;
+    while (m) { if (*p > *q) *o-- = *p--; else { *o-- = *q--; m--; } }
+}
+=== hints
+If you write from the start, you overwrite elements of `a` you have not looked at yet. What about from the end?
+---
+Keep all pointers in "one past the end" form and decrement before reading: `*--out = *--pa`.
+=== editorial
+The free space is at the end, so fill from the end, choosing the larger of the two last elements. The tail of `a` need not be moved: if `b` has run out, the rest is already in place. The "one past the end" form never creates the pointer `a - 1`, which would be UB when `n == 0`.
+=== gen
+const t = (n, m, lo, hi) => { const s = k => r.ints(k, lo, hi).sort((x, y) => x - y).join(' '); return `${n} ${m}\n${s(n)}\n${s(m)}\n`; };
+return ['3 3\n1 2 3\n2 5 6\n', '0 1\n\n5\n', '1 0\n5\n\n', '0 0\n', '3 3\n4 5 6\n1 2 3\n', '3 3\n1 2 3\n4 5 6\n', t(5, 5, 0, 3), t(1, 1000, -5, 5), t(1000, 1, -1e9, 1e9), t(200000, 200000, -1e9, 1e9), t(100000, 3, 0, 1)];

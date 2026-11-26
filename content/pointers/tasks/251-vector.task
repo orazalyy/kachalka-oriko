@@ -1,0 +1,187 @@
+=== meta
+{"id":"vector","title":"Your own vector","kg":25,"ch":"10","langs":["cpp"],
+"forbid":[{"re":"\\bstd\\s*::\\s*(vector|deque|list|unique_ptr|shared_ptr|any|optional)\\b","msg":"Ready-made containers and smart pointers are forbidden."},{"re":"#\\s*include\\s*<(vector|deque|list)>","raw":true,"msg":"Ready-made containers are forbidden."}]}
+=== text
+Write `template <class T> class Vec` on raw memory and placement new.
+
+- default constructor (no allocation), copying, moving (`noexcept`, the source becomes empty), destructor;
+- `push_back(const T &)`, `push_back(T &&)`, `emplace_back(args...)` (returns `T &`), `pop_back()`;
+- `reserve(n)`, `clear()` (capacity is kept), `size()`, `capacity()`, `empty()`;
+- `operator[]`, `back()`, `data()`, `begin()`, `end()` (and const versions);
+- `insert(size_t pos, T value)`, `erase(size_t pos)` with shifting.
+
+Requirements:
+
+- `T` is **not required** to have a default constructor; the unused part of the capacity holds no objects;
+- growth by doubling, any first capacity;
+- `v.push_back(v[0])` and `v.emplace_back(v[0])` work even on reallocation;
+- strong guarantee: if copying threw during `push_back`, `reserve` or copying the vector, the state is as before and nothing leaked;
+- on reallocation elements are moved if the move is `noexcept`, otherwise copied (`std::move_if_noexcept`);
+- a type with `alignas(64)` is stored aligned;
+- self-assignment is safe.
+
+`insert` and `erase` do not need the strong guarantee. Algorithms from `<memory>` are allowed.
+=== starter cpp
+#include <cstddef>
+#include <memory>
+#include <new>
+#include <utility>
+
+template <class T>
+class Vec {
+    T *data_ = nullptr;
+    std::size_t size_ = 0, cap_ = 0;
+
+public:
+    
+};
+=== grader
+#include "solution.cpp"
+#include <cstdint>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+struct C { static inline int live = 0, copies = 0, moves = 0, boom = -1; int v; explicit C(int x) : v(x) { ++live; }
+  static void tick() { if (boom >= 0 && boom-- == 0) throw std::runtime_error("boom"); }
+  C(const C &o) : v(o.v) { tick(); ++live; ++copies; } C(C &&o) noexcept : v(o.v) { o.v = -1; ++live; ++moves; }
+  C &operator=(const C &o) { v = o.v; return *this; } C &operator=(C &&o) noexcept { v = o.v; if (&o != this) o.v = -1; return *this; } ~C() { --live; } };
+struct T2 { static inline int live = 0, boom = -1, copies = 0; int v; explicit T2(int x) : v(x) { ++live; }
+  T2(const T2 &o) : v(o.v) { if (boom >= 0 && boom-- == 0) throw std::runtime_error("boom"); ++live; ++copies; } T2(T2 &&o) noexcept(false) : v(o.v) { o.v = -5; ++live; } T2 &operator=(const T2 &) = default; ~T2() { --live; } };
+struct alignas(64) Al { int x; };
+template <class V> void show(const V &v) { std::cout << v.size() << ':'; for (auto &e : v) std::cout << ' ' << e.v; std::cout << '\n'; }
+int main() {
+    int s; std::cin >> s;
+    if (s == 1) { Vec<C> v; std::cout << v.size() << v.capacity() << v.empty() << (v.data() == nullptr) << '\n'; for (int i = 0; i < 20; i++) v.emplace_back(i); show(v); std::cout << C::live << ' ' << C::copies << ' ' << v.back().v << v[3].v << '\n'; v.pop_back(); std::cout << C::live << '\n'; auto c = v.capacity(); v.clear(); std::cout << C::live << (v.capacity() == c) << '\n'; }
+    if (s == 2) { Vec<C> v; v.reserve(100); std::cout << C::live << (v.capacity() >= 100) << '\n'; C x(7); v.push_back(x); v.push_back(std::move(x)); std::cout << v[0].v << v[1].v << x.v << C::copies << C::moves << '\n'; v.reserve(10); std::cout << (v.capacity() >= 100) << '\n'; }
+    if (s == 3) { Vec<std::string> v; v.push_back("a string long enough to be on the heap"); for (int i = 0; i < 100; i++) { v.push_back(v[0]); v.emplace_back(v[0]); } bool ok = true; for (auto &e : v) ok &= e == "a string long enough to be on the heap"; std::cout << ok << v.size() << '\n'; for (int i = 0; i < 50; i++) v.push_back(std::move(v[0])), v[0] = v.back(); std::cout << v.back().size() << '\n'; }
+    if (s == 4) { Vec<C> a; for (int i = 0; i < 5; i++) a.emplace_back(i); Vec<C> b = a; b[0].v = 99; show(a); show(b); a = b; show(a); Vec<C> &ra = a; a = ra; show(a); Vec<C> m = std::move(a); show(m); std::cout << a.size() << a.empty() << '\n'; a.emplace_back(3); show(a); m = std::move(a); show(m); Vec<C> e; m = e; show(m); static_assert(std::is_nothrow_move_constructible_v<Vec<C>>); }
+    if (s == 5) { Vec<T2> v; while (v.size() < 4 || v.size() != v.capacity()) v.emplace_back((int)v.size()); int n = (int)v.size(); T2 x(50); for (int b = 0; b <= n; b++) { auto *d = v.data(); T2::boom = b; bool thrown = false; try { v.push_back(x); } catch (std::runtime_error &) { thrown = true; } T2::boom = -1; bool ok = thrown && v.data() == d && (int)v.size() == n && T2::live == n + 1; for (int i = 0; i < n && ok; i++) ok &= v[i].v == i; if (!ok) std::cout << "bad at " << b << '\n'; } std::cout << "end\n"; v.push_back(x); std::cout << v.back().v << (T2::live == n + 2) << '\n'; }
+    if (s == 6) { Vec<T2> v; for (int i = 0; i < 6; i++) v.emplace_back(i); for (int b = 0; b < 6; b++) { T2::boom = b; try { Vec<T2> w = v; std::cout << "no exception\n"; } catch (std::runtime_error &) {} T2::boom = -1; std::cout << T2::live << ' '; } Vec<T2> t; t.emplace_back(77); for (int b = 0; b < 6; b++) { T2::boom = b; try { t = v; } catch (std::runtime_error &) {} T2::boom = -1; std::cout << t.size() << t[0].v << ' '; } auto c = v.capacity(); for (int b = 0; b < 6; b++) { T2::boom = b; try { v.reserve(1000); } catch (std::runtime_error &) {} T2::boom = -1; std::cout << (v.capacity() == c) << v[5].v; } std::cout << '\n'; }
+    if (s == 7) { Vec<Al> v; bool ok = true; for (int i = 0; i < 50; i++) { v.emplace_back(Al{i}); ok &= reinterpret_cast<std::uintptr_t>(v.data()) % 64 == 0; } for (int i = 0; i < 50; i++) ok &= v[i].x == i; std::cout << ok << '\n'; }
+    if (s == 8) { Vec<C> v; for (int i = 0; i < 6; i++) v.emplace_back(i); v.insert(0, C(100)); v.insert(3, C(101)); v.insert(v.size(), C(102)); show(v); v.erase(0); v.erase(v.size() - 1); v.erase(2); show(v); for (int i = 0; i < 200; i++) v.insert(v.size() / 2, C(i)); std::cout << v.size() << ' ' << v[3].v << ' ' << v[100].v << ' ' << C::live << '\n'; while (!v.empty()) v.erase(v.size() / 2); std::cout << C::live << '\n'; }
+    if (s == 9) { Vec<C> v; C::moves = 0; for (int i = 0; i < 100000; i++) v.emplace_back(i); std::cout << (C::moves < 300000) << C::copies << (v.capacity() < 400000) << '\n'; long sum = 0; for (auto &e : v) sum += e.v; std::cout << sum << '\n'; }
+    if (s == 10) { Vec<Vec<std::string>> vv; for (int i = 0; i < 20; i++) { vv.emplace_back(); for (int j = 0; j < i; j++) vv.back().push_back(std::string(30, char('a' + j))); } auto c = vv; vv.clear(); std::cout << c.size() << c[19].size() << c[19][18] << '\n'; const auto &k = c; std::cout << k[5].back() << k[5].size() << (k.end() - k.begin()) << '\n'; }
+    std::cout << "live " << C::live + T2::live << '\n';
+}
+=== solution cpp
+#include <cstddef>
+#include <memory>
+#include <new>
+#include <utility>
+
+template <class T>
+class Vec {
+    T *data_ = nullptr;
+    std::size_t size_ = 0, cap_ = 0;
+
+    static T *alloc(std::size_t n) {
+        return n ? static_cast<T *>(::operator new(n * sizeof(T), std::align_val_t{alignof(T)})) : nullptr;
+    }
+    static void dealloc(T *p) noexcept {
+        if (p) ::operator delete(p, std::align_val_t{alignof(T)});
+    }
+    // Owns the new block until it is attached: puts everything back on an exception.
+    struct Guard {
+        T *p;
+        std::size_t built = 0;
+        explicit Guard(std::size_t n) : p(alloc(n)) {}
+        Guard(const Guard &) = delete;
+        Guard &operator=(const Guard &) = delete;
+        ~Guard() { std::destroy_n(p, built); dealloc(p); }
+    };
+    void move_into(Guard &g) {
+        for (; g.built < size_; ++g.built) std::construct_at(g.p + g.built, std::move_if_noexcept(data_[g.built]));
+    }
+    void adopt(Guard &g, std::size_t cap) noexcept {
+        std::destroy_n(data_, size_);
+        dealloc(data_);
+        data_ = std::exchange(g.p, nullptr);
+        g.built = 0;
+        cap_ = cap;
+    }
+
+public:
+    Vec() noexcept = default;
+    Vec(const Vec &o) {
+        Guard g(o.size_);
+        for (; g.built < o.size_; ++g.built) std::construct_at(g.p + g.built, o.data_[g.built]);
+        size_ = cap_ = o.size_;
+        g.built = 0;
+        data_ = std::exchange(g.p, nullptr);
+    }
+    Vec(Vec &&o) noexcept : data_(std::exchange(o.data_, nullptr)), size_(std::exchange(o.size_, 0)), cap_(std::exchange(o.cap_, 0)) {}
+    Vec &operator=(Vec o) noexcept {
+        std::swap(data_, o.data_);
+        std::swap(size_, o.size_);
+        std::swap(cap_, o.cap_);
+        return *this;
+    }
+    ~Vec() { std::destroy_n(data_, size_); dealloc(data_); }
+
+    void reserve(std::size_t n) {
+        if (n <= cap_) return;
+        Guard g(n);
+        move_into(g);
+        adopt(g, n);
+    }
+
+    template <class... A>
+    T &emplace_back(A &&...a) {
+        if (size_ < cap_) {
+            std::construct_at(data_ + size_, std::forward<A>(a)...);
+        } else {
+            std::size_t cap = cap_ ? cap_ * 2 : 4;
+            Guard g(cap);
+            // Build the new element first: the argument may refer into the old block.
+            T *slot = std::construct_at(g.p + size_, std::forward<A>(a)...);
+            try { move_into(g); } catch (...) { std::destroy_at(slot); throw; }
+            adopt(g, cap);
+        }
+        return data_[size_++];
+    }
+    void push_back(const T &v) { emplace_back(v); }
+    void push_back(T &&v) { emplace_back(std::move(v)); }
+    void pop_back() { std::destroy_at(data_ + --size_); }
+    void clear() noexcept { std::destroy_n(data_, size_); size_ = 0; }
+
+    void insert(std::size_t pos, T value) {
+        if (pos == size_) { emplace_back(std::move(value)); return; }
+        emplace_back(std::move(data_[size_ - 1]));
+        for (std::size_t i = size_ - 2; i > pos; --i) data_[i] = std::move(data_[i - 1]);
+        data_[pos] = std::move(value);
+    }
+    void erase(std::size_t pos) {
+        for (std::size_t i = pos; i + 1 < size_; ++i) data_[i] = std::move(data_[i + 1]);
+        pop_back();
+    }
+
+    std::size_t size() const noexcept { return size_; }
+    std::size_t capacity() const noexcept { return cap_; }
+    bool empty() const noexcept { return size_ == 0; }
+    T *data() noexcept { return data_; }
+    const T *data() const noexcept { return data_; }
+    T &operator[](std::size_t i) { return data_[i]; }
+    const T &operator[](std::size_t i) const { return data_[i]; }
+    T &back() { return data_[size_ - 1]; }
+    const T &back() const { return data_[size_ - 1]; }
+    T *begin() noexcept { return data_; }
+    T *end() noexcept { return data_ + size_; }
+    const T *begin() const noexcept { return data_; }
+    const T *end() const noexcept { return data_ + size_; }
+};
+=== wrong CE cpp
+#include <cstddef>
+#include <utility>
+template <class T> class Vec { T *d = nullptr; std::size_t n = 0, c = 0; public: void push_back(const T &v) { if (n == c) { c = c ? c * 2 : 4; T *t = new T[c]; for (std::size_t i = 0; i < n; i++) t[i] = d[i]; delete[] d; d = t; } d[n++] = v; } };
+=== mutants
+[["std::move_if_noexcept(data_[g.built])", "std::move(data_[g.built])"], ["try { move_into(g); } catch (...) { std::destroy_at(slot); throw; }", "move_into(g);"], ["T *slot = std::construct_at(g.p + size_, std::forward<A>(a)...);\n            try { move_into(g); } catch (...) { std::destroy_at(slot); throw; }", "move_into(g); std::construct_at(g.p + size_, std::forward<A>(a)...);"], ["::operator new(n * sizeof(T), std::align_val_t{alignof(T)})", "::operator new(n * sizeof(T))"], ["cap_ ? cap_ * 2 : 4", "cap_ + 4"], ["~Guard() { std::destroy_n(p, built); dealloc(p); }", "~Guard() { dealloc(p); }"], ["void clear() noexcept { std::destroy_n(data_, size_);", "void clear() noexcept {"], ["if (n <= cap_) return;", "if (n == cap_) return;"]]
+=== hints
+Allocate with `::operator new(n * sizeof(T), std::align_val_t{alignof(T)})`, create with `std::construct_at`, destroy with `std::destroy_n`.
+---
+When growing, first build the **new** element in the new block, then move the old ones. Then `push_back(v[0])` is safe.
+---
+Write a small guard class that owns the new block and the number of built objects. On an exception its destructor cleans everything up.
+=== editorial
+The strong guarantee comes from the scheme "do everything risky on the side, then attach without exceptions". The guard `Guard` owns the unfinished block. `move_if_noexcept` chooses copying if a move may throw: otherwise half of the old elements would be left empty. Assignment through a by-value parameter covers self-assignment and exceptions at once.
+=== gen
+return Array.from({ length: 10 }, (_, i) => `${i + 1}\n`);

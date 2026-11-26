@@ -1,0 +1,68 @@
+=== meta
+{"id":"refs","title":"Sorting addresses","kg":10,"ch":"08","langs":["c"]}
+=== text
+Write the function
+
+```c
+const int **sort_refs(const int *a, size_t n);
+```
+
+It returns a new array of `n` pointers to the elements of `a`, ordered by increasing **value**. For equal values the element with the smaller address comes first. The array `a` itself may not be modified.
+
+The array is allocated with `malloc` and freed by the caller. For `n == 0` you may return `NULL`. O(n log n) is required, n ≤ 200 000. `qsort` is allowed, but remember that it is not stable. Values may be anything in the range of `int`.
+=== starter c
+#include <stddef.h>
+#include <stdlib.h>
+
+const int **sort_refs(const int *a, size_t n) {
+    
+}
+=== grader
+#include "solution.c"
+#include <stdio.h>
+int main(void) {
+    size_t n;
+    if (scanf("%zu", &n) != 1) return 1;
+    int *a = malloc((n ? n : 1) * sizeof *a);
+    for (size_t i = 0; i < n; i++) if (scanf("%d", a + i) != 1) return 1;
+    const int **p = sort_refs(a, n);
+    for (size_t i = 0; i < n; i++) printf("%td ", p[i] - a);
+    printf("\n");
+    free(p); free(a);
+}
+=== solution c
+#include <stddef.h>
+#include <stdlib.h>
+
+static int cmp(const void *x, const void *y) {
+    const int *p = *(const int *const *)x;
+    const int *q = *(const int *const *)y;
+    if (*p != *q) return *p < *q ? -1 : 1;
+    return (p > q) - (p < q);       // both pointers are inside the same array
+}
+
+const int **sort_refs(const int *a, size_t n) {
+    if (n == 0) return NULL;
+    const int **v = malloc(n * sizeof *v);
+    if (!v) return NULL;
+    for (size_t i = 0; i < n; i++) v[i] = a + i;
+    qsort(v, n, sizeof *v, cmp);
+    return v;
+}
+=== wrong RE c
+#include <stdlib.h>
+static int cmp(const void *x, const void *y) { return **(const int *const *)x - **(const int *const *)y; }
+const int **sort_refs(const int *a, size_t n) { const int **v = malloc(n * sizeof *v); for (size_t i = 0; i < n; i++) v[i] = a + i; qsort(v, n, sizeof *v, cmp); return v; }
+=== wrong WA c
+#include <stdlib.h>
+static int cmp(const void *x, const void *y) { const int *p = x, *q = y; return (*p > *q) - (*p < *q); }
+const int **sort_refs(const int *a, size_t n) { const int **v = malloc(n * sizeof *v); for (size_t i = 0; i < n; i++) v[i] = a + i; qsort(v, n, sizeof *v, cmp); return v; }
+=== hints
+The elements of the array being sorted have type `const int *`. So the comparator receives addresses of such pointers.
+---
+`return *p - *q` overflows on `INT_MIN`. UBSan will notice.
+=== editorial
+Inside the comparator there are two dereferences: the first gets a pointer out of the array, the second gets the value. Comparing the addresses is legal because both point into one array. It also makes the order total, so the instability of `qsort` no longer matters.
+=== gen
+const t = (n, lo, hi) => `${n}\n${r.ints(n, lo, hi).join(' ')}\n`;
+return ['5\n3 1 2 1 3\n', '0\n', '1\n42\n', '3\n2147483647 -2147483648 0\n', t(10, 0, 2), t(1000, -2147483648, 2147483647), t(200000, -1e9, 1e9), t(200000, 0, 5), `100000\n${Array.from({ length: 100000 }, (_, i) => -i).join(' ')}\n`];

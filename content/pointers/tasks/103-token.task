@@ -1,0 +1,85 @@
+=== meta
+{"id":"token","title":"Tokenizer","kg":10,"ch":"05","langs":["c"],
+"forbid":[{"re":"#\\s*include\\s*<string\\.h>","raw":true,"msg":"string.h is forbidden: write everything yourself."},{"re":"\\b(strsep|strtok|strtok_r|strpbrk|strcspn|strchr|strlen)\\b","msg":"Functions from string.h are forbidden."}]}
+=== text
+Write the function
+
+```c
+char *next_token(char **cursor, const char *delims);
+```
+
+It cuts the next token off the string `*cursor`:
+
+- if `cursor` is `NULL` or `*cursor` is `NULL`, it returns `NULL`;
+- otherwise the token starts at `*cursor` and extends to the first character found in `delims`, or to the end of the string;
+- the delimiter found is replaced with `'\0'`, and `*cursor` is set to the character after it;
+- if there is no delimiter, `*cursor` becomes `NULL`;
+- it returns the start of the token. **Empty tokens are returned** as empty strings.
+
+Static variables and `string.h` are forbidden. `delims` may be an empty string. The string has up to 100 000 characters, with up to 50 delimiters. Characters may have codes above 127 (UTF-8 is compared byte by byte).
+=== starter c
+#include <stddef.h>
+
+char *next_token(char **cursor, const char *delims) {
+    
+}
+=== grader
+#include "solution.c"
+#include <stdio.h>
+#include <stdlib.h>
+static char *line(void) {
+    size_t cap = 64, n = 0; char *s = malloc(cap); int c;
+    while ((c = getchar()) != EOF && c != '\n') { if (n + 1 == cap) s = realloc(s, cap *= 2); s[n++] = (char)c; }
+    s[n] = 0;
+    return realloc(s, n + 1);
+}
+int main(void) {
+    char *d = line(), *s = line(), *cur = s, *t;
+    long k = 0;
+    while ((t = next_token(&cur, d))) { printf("[%s]\n", t); if (++k > 200000) { printf("too many\n"); break; } }
+    printf("%ld %d %d\n", k, cur == NULL, next_token(&cur, d) == NULL && next_token(NULL, d) == NULL);
+    free(d); free(s);
+}
+=== solution c
+#include <stddef.h>
+
+char *next_token(char **cursor, const char *delims) {
+    if (!cursor || !*cursor) return NULL;
+    char *start = *cursor;
+    for (char *p = start; *p; ++p)
+        for (const char *d = delims; *d; ++d)
+            if (*p == *d) {
+                *p = '\0';
+                *cursor = p + 1;
+                return start;
+            }
+    *cursor = NULL;
+    return start;
+}
+=== wrong WA c
+#include <stddef.h>
+char *next_token(char **cursor, const char *delims) {
+    if (!cursor || !*cursor) return NULL;
+    char *s = *cursor;
+    for (; *s; ++s) { int h = 0; for (const char *d = delims; *d; ++d) h |= *d == *s; if (!h) break; }
+    if (!*s) { *cursor = NULL; return NULL; }
+    char *b = s;
+    for (; *s; ++s) for (const char *d = delims; *d; ++d) if (*s == *d) { *s = 0; *cursor = s + 1; return b; }
+    *cursor = NULL; return b;
+}
+=== wrong RE c
+#include <stddef.h>
+char *next_token(char **cursor, const char *delims) {
+    char *s = *cursor;
+    if (!s) return NULL;
+    for (char *p = s;; ++p) for (const char *d = delims; ; ++d) { if (*p == *d) { if (!*p) { *cursor = NULL; return s; } *p = 0; *cursor = p + 1; return s; } if (!*d) break; }
+}
+=== hints
+The function modifies the caller's pointer, so it takes a `char **`. Remember the start of the token before the loop.
+---
+What should be returned for the string `"a,"`? The token `a`, then an empty token, and only then `NULL`.
+=== editorial
+This is the behavior of `strsep`. The state lives with the caller in `*cursor`, so unlike `strtok` you can parse several strings interleaved. After the last delimiter `*cursor` points to `'\0'`, which yields the trailing empty token.
+=== gen
+const words = (k, ds) => Array.from({ length: k }, () => r.str(r.int(0, 8), 'abcdef') + r.pick(ds)).join('');
+return [',\na,b,,c\n', ',\n\n', '\nabc,def\n', ',;\na;b,c;\n', ',\n,,,\n', ' \n   gym   time \n', 'ж\nжимжлёжа\n', ',\nabc', `,; \n${words(50, [',', ';', ' '])}\n`, `,;:.!?\n${words(15000, [',', ';', ':'])}\n`, `|\n${r.str(100000, 'xyz')}\n`];

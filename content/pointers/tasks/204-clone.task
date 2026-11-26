@@ -1,0 +1,115 @@
+=== meta
+{"id":"clone","title":"Cloning a list with random links","kg":20,"ch":"13","langs":["c"]}
+=== text
+In `node.h`:
+
+```c
+struct node { int val; struct node *next; struct node *rnd; };
+```
+
+`rnd` points to any node of **the same** list (possibly itself) or is `NULL`. Write
+
+```c
+struct node *clone(struct node *head);
+```
+
+The function returns a deep copy: new nodes whose `next` and `rnd` lead to new nodes with the same structure.
+
+- Exactly one `malloc` per node, O(1) other extra memory. No recursion, arrays or hash tables.
+- After the call the original list is **exactly the same** as before.
+- O(n), n ≤ 100 000. The list may be empty.
+=== header node.h
+#ifndef NODE_H
+#define NODE_H
+#include <stdlib.h>
+struct node { int val; struct node *next; struct node *rnd; };
+#endif
+=== starter c
+#include "node.h"
+
+struct node *clone(struct node *head) {
+    
+}
+=== grader
+#include "node.h"
+#include <stdio.h>
+static long allocs; static size_t bytes;
+__attribute__((unused)) static void *cm(size_t n) { allocs++; bytes += n; return malloc(n); }
+__attribute__((unused)) static void *cc(size_t a, size_t b) { allocs++; bytes += a * b; return calloc(a, b); }
+#define malloc cm
+#define calloc cc
+#include "solution.c"
+#undef malloc
+#undef calloc
+int main(void) {
+    int n; if (scanf("%d", &n) != 1) return 1;
+    struct node *a = malloc((n ? n : 1) * sizeof *a), *copy = malloc((n ? n : 1) * sizeof *a);
+    for (int i = 0; i < n; i++) { int v, j; if (scanf("%d %d", &v, &j) != 2) return 1; a[i] = (struct node){v, i + 1 < n ? a + i + 1 : NULL, j < 0 ? NULL : a + j}; copy[i] = a[i]; }
+    struct node *c = clone(n ? a : NULL);
+    int same = 1; for (int i = 0; i < n; i++) if (a[i].val != copy[i].val || a[i].next != copy[i].next || a[i].rnd != copy[i].rnd) same = 0;
+    printf("original intact: %d\nallocations: %ld, extra bytes: %d\n", same, allocs, bytes > (size_t)n * sizeof(struct node));
+    struct node **ids = malloc((n + 1) * sizeof *ids); int k = 0;
+    for (struct node *p = c; p && k <= n; p = p->next) { if (p >= a && p < a + n) { printf("a node from the original list\n"); return 0; } if (k < n) ids[k] = p; k++; }
+    printf("length: %d\n", k);
+    if (k == n) for (int i = 0; i < n; i++) {
+        struct node *e = copy[i].rnd ? ids[copy[i].rnd - a] : NULL;
+        if (ids[i]->val != copy[i].val || ids[i]->rnd != e) { printf("error in node %d\n", i); return 0; }
+    }
+    printf("structure is correct\n");
+    for (struct node *p = c; p;) { struct node *t = p->next; free(p); p = t; }
+    free(ids); free(a); free(copy);
+}
+=== solution c
+#include "node.h"
+
+struct node *clone(struct node *head) {
+    // 1. insert a copy after each node: A a B b C c
+    for (struct node *p = head; p; ) {
+        struct node *c = malloc(sizeof *c);
+        c->val = p->val;
+        c->next = p->next;
+        c->rnd = NULL;
+        p->next = c;
+        p = c->next;
+    }
+    // 2. the copy of a neighbour is the node right after it
+    for (struct node *p = head; p; p = p->next->next)
+        p->next->rnd = p->rnd ? p->rnd->next : NULL;
+    // 3. separate the lists
+    struct node *res = NULL, **tail = &res;
+    for (struct node *p = head; p; p = p->next) {
+        struct node *c = p->next;
+        p->next = c->next;
+        *tail = c;
+        tail = &c->next;
+    }
+    return res;
+}
+=== wrong WA c
+#include "node.h"
+struct node *clone(struct node *head) {
+    for (struct node *p = head; p; ) { struct node *c = malloc(sizeof *c); c->val = p->val; c->next = p->next; c->rnd = p->rnd; p->next = c; p = c->next; }
+    struct node *res = NULL, **tail = &res;
+    for (struct node *p = head; p; p = p->next) { struct node *c = p->next; p->next = c->next; *tail = c; tail = &c->next; }
+    return res;
+}
+=== wrong RE c
+#include "node.h"
+struct node *clone(struct node *head) {
+    for (struct node *p = head; p; ) { struct node *c = malloc(sizeof *c); c->val = p->val; c->next = p->next; p->next = c; p = c->next; }
+    for (struct node *p = head; p; p = p->next->next) p->next->rnd = p->rnd->next;
+    struct node *res = NULL, **tail = &res;
+    for (struct node *p = head; p; p = p->next) { struct node *c = p->next; p->next = c->next; *tail = c; tail = &c->next; }
+    return res;
+}
+=== hints
+You need a "node → copy" table without memory. Where can you hide the copy's address so that it can be found from the node in one step?
+---
+Insert the copy right after the original. Then the copy of node `x` is `x->next`.
+---
+The lists must not be separated until every `rnd` is set.
+=== editorial
+Interleaving turns the "node → copy" mapping into `x->next`. Three passes: insert, set `rnd`, separate. On the third one the pointer to pointer `tail` is handy, as it removes the special case for the first node.
+=== gen
+const t = (n, f) => `${n}\n` + Array.from({ length: n }, (_, i) => `${r.int(-1e9, 1e9)} ${f(i)}`).join('\n') + '\n';
+return ['3\n7 2\n8 0\n9 -1\n', '0\n', '1\n5 0\n', '1\n5 -1\n', t(10, () => r.int(-1, 9)), t(1000, i => i), t(1000, () => -1), t(1000, i => 999 - i), t(100000, () => r.int(-1, 99999)), t(100000, i => Math.max(0, i - 1))];

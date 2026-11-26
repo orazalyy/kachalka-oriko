@@ -1,0 +1,95 @@
+=== meta
+{"id":"kgroup","title":"Reverse in groups","kg":15,"ch":"13","langs":["c"],
+"forbid":[{"re":"\\b(malloc|calloc|realloc|alloca)\\b","msg":"Allocating memory is not allowed: relink pointers."},{"re":"->\\s*val\\b|\\.\\s*val\\b","msg":"Values may not be touched, relink the nodes themselves."}]}
+=== text
+In `list.h`: `struct node { int val; struct node *next; };`
+
+Write the function
+
+```c
+struct node *reverse_groups(struct node *head, size_t k);
+```
+
+It reverses the list in groups of `k` nodes and returns the new head. If the last group has fewer than `k` nodes, it **stays as it was**.
+
+O(1) extra memory: no arrays, recursion or `malloc`. Do not touch the `val` field. Up to 200 000 nodes, 1 ≤ k ≤ 10⁹. Recursion would overflow the stack at this size.
+
+Example: `1 2 3 4 5 6 7 8`, k = 3 → `3 2 1 6 5 4 7 8`.
+=== header list.h
+#ifndef LIST_H
+#define LIST_H
+#include <stddef.h>
+struct node { int val; struct node *next; };
+#endif
+=== starter c
+#include "list.h"
+
+struct node *reverse_groups(struct node *head, size_t k) {
+    
+}
+=== grader
+#include "list.h"
+#include "solution.c"
+#include <stdio.h>
+#include <stdlib.h>
+int main(void) {
+    size_t n, k;
+    if (scanf("%zu %zu", &n, &k) != 2) return 1;
+    struct node *a = malloc((n ? n : 1) * sizeof *a);
+    for (size_t i = 0; i < n; i++) { if (scanf("%d", &a[i].val) != 1) return 1; a[i].next = i + 1 < n ? a + i + 1 : NULL; }
+    size_t guard = 0;
+    for (struct node *p = reverse_groups(n ? a : NULL, k); p && guard <= n; p = p->next, guard++) printf("%d ", p->val);
+    printf("\n%zu\n", guard);
+    free(a);
+}
+=== solution c
+#include "list.h"
+
+struct node *reverse_groups(struct node *head, size_t k) {
+    struct node **slot = &head;                // the place to hang the group from
+    for (;;) {
+        struct node *probe = *slot;
+        for (size_t i = 0; i < k; i++) {
+            if (!probe) return head;           // an incomplete group stays
+            probe = probe->next;
+        }
+        struct node *first = *slot, *prev = probe, *cur = first;
+        while (cur != probe) {                 // an ordinary reversal up to the group boundary
+            struct node *next = cur->next;
+            cur->next = prev;
+            prev = cur;
+            cur = next;
+        }
+        *slot = prev;                          // the new head of the group
+        slot = &first->next;                   // first has become last
+    }
+}
+=== wrong WA c
+#include "list.h"
+struct node *reverse_groups(struct node *head, size_t k) {
+    struct node **slot = &head;
+    while (*slot) {
+        struct node *first = *slot, *prev = NULL, *cur = first;
+        for (size_t i = 0; i < k && cur; i++) { struct node *n = cur->next; cur->next = prev; prev = cur; cur = n; }
+        *slot = prev; first->next = cur; slot = &first->next;
+    }
+    return head;
+}
+=== wrong RE c
+#include "list.h"
+struct node *reverse_groups(struct node *head, size_t k) {
+    struct node *p = head;
+    for (size_t i = 0; i < k; i++) { p = p->next; }
+    struct node *prev = reverse_groups(p, k), *c = head;
+    while (c != p) { struct node *n = c->next; c->next = prev; prev = c; c = n; }
+    return prev;
+}
+=== hints
+First check that there are `k` nodes ahead, and only then reverse.
+---
+Keep a `struct node **slot`: the address of the pointer the current group is attached to. After the reversal the next `slot` is `&first->next`.
+=== editorial
+Each group is reversed in the usual way, but the initial value of `prev` is the node right after the group. So the tail of the group is attached to the continuation at once. The double pointer `slot` removes the special case for the head. Each node is visited twice, O(n) in total.
+=== gen
+const t = (n, k) => `${n} ${k}\n${r.ints(n, -1e6, 1e6).join(' ')}\n`;
+return ['8 3\n1 2 3 4 5 6 7 8\n', '0 2\n', '1 1\n9\n', '5 5\n1 2 3 4 5\n', '5 6\n1 2 3 4 5\n', '6 2\n1 2 3 4 5 6\n', t(100, 7), t(1000, 1000000000), t(200000, 1), t(200000, 2), t(199999, 100000)];

@@ -1,0 +1,136 @@
+=== meta
+{"id":"remove","title":"List filter","kg":15,"ch":"08","langs":["c"]}
+=== text
+`list.h` declares:
+
+```c
+struct node { int val; struct node *next; };
+typedef bool (*pred_fn)(int val, void *ctx);
+```
+
+Write two functions:
+
+```c
+size_t list_remove_if(struct node **head, pred_fn pred, void *ctx);
+void   list_insert_sorted(struct node **head, struct node *n);
+```
+
+`list_remove_if` removes and frees (`free`) every node for which `pred` returned `true`, and returns how many. `pred` is called **exactly once** for each node, in list order.
+
+`list_insert_sorted` inserts the ready node `n` into a list in non-decreasing order, **after** all nodes equal to it.
+
+Do not allocate new memory. Try to do without a separate case for the head. Up to 200 000 nodes.
+=== header list.h
+#ifndef LIST_H
+#define LIST_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdlib.h>
+struct node { int val; struct node *next; };
+typedef bool (*pred_fn)(int val, void *ctx);
+#endif
+=== starter c
+#include "list.h"
+
+size_t list_remove_if(struct node **head, pred_fn pred, void *ctx) {
+    
+}
+
+void list_insert_sorted(struct node **head, struct node *n) {
+    
+}
+=== grader
+#include "list.h"
+#include "solution.c"
+#include <stdio.h>
+struct ctx { int mod; long calls; unsigned long hash; };
+static bool is_mult(int v, void *c) { struct ctx *x = c; x->calls++; x->hash = x->hash * 31 + (unsigned)v; return v % x->mod == 0; }
+static struct node *mk(int v) { struct node *n = malloc(sizeof *n); n->val = v; n->next = (struct node *)16; return n; }
+int main(void) {
+    int n, m, k;
+    if (scanf("%d %d %d", &n, &m, &k) != 3) return 1;
+    struct node *head = NULL, *tail = NULL;
+    for (int i = 0; i < n; i++) {
+        int v; if (scanf("%d", &v) != 1) return 1;
+        struct node *x = mk(v); x->next = NULL;
+        if (tail) tail->next = x; else head = x;
+        tail = x;
+    }
+    struct ctx c = {m, 0, 0};
+    size_t cnt = list_remove_if(&head, is_mult, &c);
+    printf("%zu %ld %lu\n", cnt, c.calls, c.hash);
+    for (struct node *p = head; p; p = p->next) printf("%d ", p->val);
+    printf("\n");
+    while (head) { struct node *t = head->next; free(head); head = t; }
+    struct node *inserted[64]; int ni = 0;
+    for (int i = 0; i < k; i++) {
+        int v; if (scanf("%d", &v) != 1) return 1;
+        struct node *x = mk(v); if (ni < 64) inserted[ni++] = x;
+        list_insert_sorted(&head, x);
+    }
+    int guard = 0;
+    for (struct node *p = head; p && guard <= k; p = p->next, guard++) {
+        int id = -1; for (int i = 0; i < ni; i++) if (inserted[i] == p) id = i;
+        printf("%d:%d ", p->val, id);
+    }
+    printf("\n");
+    while (head) { struct node *t = head->next; free(head); head = t; }
+}
+=== solution c
+#include "list.h"
+
+size_t list_remove_if(struct node **head, pred_fn pred, void *ctx) {
+    size_t removed = 0;
+    struct node **pp = head;
+    while (*pp) {
+        struct node *cur = *pp;
+        if (pred(cur->val, ctx)) {
+            *pp = cur->next;
+            free(cur);
+            removed++;
+        } else {
+            pp = &cur->next;
+        }
+    }
+    return removed;
+}
+
+void list_insert_sorted(struct node **head, struct node *n) {
+    struct node **pp = head;
+    while (*pp && (*pp)->val <= n->val) pp = &(*pp)->next;
+    n->next = *pp;
+    *pp = n;
+}
+=== wrong RE c
+#include "list.h"
+size_t list_remove_if(struct node **head, pred_fn pred, void *ctx) {
+    size_t k = 0;
+    for (struct node **pp = head; *pp; ) { struct node *c = *pp; if (pred(c->val, ctx)) { free(c); *pp = c->next; k++; } else pp = &c->next; }
+    return k;
+}
+void list_insert_sorted(struct node **h, struct node *n) { while (*h && (*h)->val <= n->val) h = &(*h)->next; n->next = *h; *h = n; }
+=== wrong WA c
+#include "list.h"
+size_t list_remove_if(struct node **head, pred_fn pred, void *ctx) {
+    size_t k = 0;
+    for (struct node **pp = head; *pp; ) { struct node *c = *pp; if (pred(c->val, ctx)) { *pp = c->next; free(c); k++; } else pp = &c->next; }
+    return k;
+}
+void list_insert_sorted(struct node **h, struct node *n) { while (*h && (*h)->val < n->val) h = &(*h)->next; n->next = *h; *h = n; }
+=== wrong LEAK c
+#include "list.h"
+size_t list_remove_if(struct node **head, pred_fn pred, void *ctx) {
+    size_t k = 0;
+    for (struct node **pp = head; *pp; ) { struct node *c = *pp; if (pred(c->val, ctx)) { *pp = c->next; k++; } else pp = &c->next; }
+    return k;
+}
+void list_insert_sorted(struct node **h, struct node *n) { while (*h && (*h)->val <= n->val) h = &(*h)->next; n->next = *h; *h = n; }
+=== hints
+Let `struct node **pp` store the address of the pointer that leads to the current node. At first this is `head`.
+---
+After a removal `*pp` already points to the next node, so `pp` need not be moved.
+=== editorial
+The technique from chapter 8. The variable `pp` walks not over nodes but over the places where pointers to nodes are kept: first the outer `head`, then the `next` fields. Writing `*pp = cur->next` works the same for the head, the middle and the tail. In the insertion the condition `<=` places the new node after equal ones.
+=== gen
+const t = (n, m, k, lo, hi) => `${n} ${m} ${k}\n${r.ints(n, lo, hi).join(' ')}\n${r.ints(k, 0, 9).join(' ')}\n`;
+return ['5 2 3\n2 1 4 3 6\n5 1 5\n', '0 3 0\n\n\n', '3 1 1\n1 2 3\n7\n', '4 7 4\n1 2 3 4\n4 3 2 1\n', '6 2 6\n2 2 2 2 2 1\n1 1 1 1 1 1\n', t(100, 3, 30, -50, 50), t(1000, 2, 60, 0, 1), t(200000, 2, 64, -1e9, 1e9)];

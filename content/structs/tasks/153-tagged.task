@@ -1,0 +1,712 @@
+=== meta
+{"id":"tagged","title":"Expression tree","kg":15,"ch":"08","langs":["c"],"tl":2000}
+=== text
+`expr.h` defines a tagged union for an arithmetic expression tree:
+
+```c
+enum kind { NUM, VAR, NEG, BIN };
+
+struct expr {
+    enum kind kind;
+    union {
+        long long num;
+        char var;
+        struct expr *arg;
+        struct {
+            char op;
+            struct expr *left;
+            struct expr *right;
+        } bin;
+    } u;
+};
+```
+
+Each node represents:
+- `NUM`: integer constant `u.num`;
+- `VAR`: variable `'a'`..`'z'` in `u.var`, whose value is `vars[u.var - 'a']`;
+- `NEG`: unary negation of `u.arg`;
+- `BIN`: binary operation `u.bin.op` (`'+'`, `'-'`, `'*'`, `'/'`, with integer division truncating toward zero) on `u.bin.left` and `u.bin.right`.
+
+Write four functions:
+
+```c
+long long eval(const struct expr *e, const long long vars[26], int *err);
+struct expr *clone(const struct expr *e);
+void destroy(struct expr *e);
+struct expr *simplify(struct expr *e);
+```
+
+`eval` computes the value of `e` using `vars`. If division by zero occurs anywhere, it sets `*err = 1` and returns `0` immediately without evaluating further; otherwise it sets `*err = 0`.
+
+`clone` returns an independent deep copy of `e`. `destroy` frees `e` and all its descendants (`destroy(NULL)` is a no-op).
+
+`simplify` takes ownership of `e`, simplifies it bottom-up, frees any discarded nodes, and returns the resulting tree. After simplifying children, apply:
+- constant folding: `NEG(NUM(a))` -> `NUM(-a)`, and `BIN(op, NUM(a), NUM(b))` -> `NUM(a op b)` except when `op == '/'` and `b == 0`;
+- double negation: `NEG(NEG(x))` -> `x`;
+- identities: `x + 0`, `0 + x`, `x - 0`, `x * 1`, `1 * x` -> `x`;
+- zero product: `x * 0` and `0 * x` -> `NUM(0)` **only if** the simplified `x` contains no `'/'` node anywhere in its subtree.
+
+Allocate every node with `malloc` and free with `free`. Input trees are non-NULL, have depth at most 2000 and up to 100 000 nodes, and never overflow `long long`. The grader clones, destroys, evaluates, simplifies, and prints trees in prefix form.
+=== header expr.h
+#ifndef EXPR_H
+#define EXPR_H
+
+#include <stdlib.h>
+
+enum kind { NUM, VAR, NEG, BIN };
+
+struct expr {
+    enum kind kind;
+    union {
+        long long num;
+        char var;
+        struct expr *arg;
+        struct {
+            char op;
+            struct expr *left;
+            struct expr *right;
+        } bin;
+    } u;
+};
+
+long long eval(const struct expr *e, const long long vars[26], int *err);
+struct expr *clone(const struct expr *e);
+void destroy(struct expr *e);
+struct expr *simplify(struct expr *e);
+
+#endif
+=== starter c
+#include "expr.h"
+
+long long eval(const struct expr *e, const long long vars[26], int *err) {
+    
+}
+
+struct expr *clone(const struct expr *e) {
+    
+}
+
+void destroy(struct expr *e) {
+    
+}
+
+struct expr *simplify(struct expr *e) {
+    
+}
+=== grader
+#include "expr.h"
+#include "solution.c"
+#include <stdio.h>
+
+static struct expr *parse_expr(void) {
+    char tok[64];
+    if (scanf("%63s", tok) != 1) return NULL;
+    struct expr *e = malloc(sizeof *e);
+    if (!e) return NULL;
+    if (tok[1] == '\0' && tok[0] >= 'a' && tok[0] <= 'z') {
+        e->kind = VAR;
+        e->u.var = tok[0];
+    } else if (tok[1] == '\0' && tok[0] == '~') {
+        e->kind = NEG;
+        e->u.arg = parse_expr();
+    } else if (tok[1] == '\0' && (tok[0] == '+' || tok[0] == '-' || tok[0] == '*' || tok[0] == '/')) {
+        e->kind = BIN;
+        e->u.bin.op = tok[0];
+        e->u.bin.left = parse_expr();
+        e->u.bin.right = parse_expr();
+    } else {
+        e->kind = NUM;
+        e->u.num = strtoll(tok, NULL, 10);
+    }
+    return e;
+}
+
+static void print_prefix(const struct expr *e) {
+    if (!e) {
+        printf("NULL");
+        return;
+    }
+    switch (e->kind) {
+    case NUM:
+        printf("%lld", e->u.num);
+        break;
+    case VAR:
+        printf("%c", e->u.var);
+        break;
+    case NEG:
+        printf("(~ ");
+        print_prefix(e->u.arg);
+        printf(")");
+        break;
+    case BIN:
+        printf("(%c ", e->u.bin.op);
+        print_prefix(e->u.bin.left);
+        printf(" ");
+        print_prefix(e->u.bin.right);
+        printf(")");
+        break;
+    }
+}
+
+int main(void) {
+    long long vars[26] = {0};
+    int q;
+    if (scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        char op;
+        if (scanf(" %c", &op) != 1) return 1;
+        if (op == 'V') {
+            for (int i = 0; i < 26; i++) {
+                if (scanf("%lld", &vars[i]) != 1) return 1;
+            }
+        } else if (op == 'E') {
+            struct expr *t = parse_expr();
+            if (!t) return 1;
+            struct expr *c = clone(t);
+            destroy(t);
+            if (!c) {
+                printf("NULL\n");
+                continue;
+            }
+            int err = -1;
+            long long v1 = eval(c, vars, &err);
+            if (err) printf("ERR %d %lld\n", err, v1);
+            else printf("OK %lld\n", v1);
+            struct expr *s = simplify(c);
+            print_prefix(s);
+            printf("\n");
+            if (s) {
+                err = -1;
+                long long v2 = eval(s, vars, &err);
+                if (err) printf("ERR %d %lld\n", err, v2);
+                else printf("OK %lld\n", v2);
+                destroy(s);
+            }
+        }
+    }
+    destroy(NULL);
+    return 0;
+}
+=== solution c
+#include "expr.h"
+
+long long eval(const struct expr *e, const long long vars[26], int *err) {
+    switch (e->kind) {
+    case NUM:
+        *err = 0;
+        return e->u.num;
+    case VAR:
+        *err = 0;
+        return vars[e->u.var - 'a'];
+    case NEG: {
+        long long v = eval(e->u.arg, vars, err);
+        if (*err) return 0;
+        return -v;
+    }
+    case BIN: {
+        long long l = eval(e->u.bin.left, vars, err);
+        if (*err) return 0;
+        long long r = eval(e->u.bin.right, vars, err);
+        if (*err) return 0;
+        switch (e->u.bin.op) {
+        case '+': return l + r;
+        case '-': return l - r;
+        case '*': return l * r;
+        case '/':
+            if (r == 0) {
+                *err = 1;
+                return 0;
+            }
+            return l / r;
+        }
+    }
+    }
+    return 0;
+}
+
+struct expr *clone(const struct expr *e) {
+    if (!e) return NULL;
+    struct expr *c = malloc(sizeof *c);
+    if (!c) return NULL;
+    c->kind = e->kind;
+    switch (e->kind) {
+    case NUM:
+        c->u.num = e->u.num;
+        break;
+    case VAR:
+        c->u.var = e->u.var;
+        break;
+    case NEG:
+        c->u.arg = clone(e->u.arg);
+        break;
+    case BIN:
+        c->u.bin.op = e->u.bin.op;
+        c->u.bin.left = clone(e->u.bin.left);
+        c->u.bin.right = clone(e->u.bin.right);
+        break;
+    }
+    return c;
+}
+
+void destroy(struct expr *e) {
+    if (!e) return;
+    if (e->kind == NEG) destroy(e->u.arg);
+    else if (e->kind == BIN) {
+        destroy(e->u.bin.left);
+        destroy(e->u.bin.right);
+    }
+    free(e);
+}
+
+static struct expr *simp(struct expr *e, int *has_div) {
+    if (e->kind == NUM || e->kind == VAR) {
+        *has_div = 0;
+        return e;
+    }
+    if (e->kind == NEG) {
+        int hd = 0;
+        struct expr *a = simp(e->u.arg, &hd);
+        e->u.arg = a;
+        if (a->kind == NUM) {
+            a->u.num = -a->u.num;
+            free(e);
+            *has_div = 0;
+            return a;
+        }
+        if (a->kind == NEG) {
+            struct expr *inner = a->u.arg;
+            free(a);
+            free(e);
+            *has_div = hd;
+            return inner;
+        }
+        *has_div = hd;
+        return e;
+    }
+    int ldiv = 0, rdiv = 0;
+    struct expr *l = simp(e->u.bin.left, &ldiv);
+    struct expr *r = simp(e->u.bin.right, &rdiv);
+    e->u.bin.left = l;
+    e->u.bin.right = r;
+    char op = e->u.bin.op;
+    *has_div = (op == '/') || ldiv || rdiv;
+
+    if (l->kind == NUM && r->kind == NUM) {
+        if (op == '/' && r->u.num == 0) return e;
+        if (op == '+') l->u.num += r->u.num;
+        else if (op == '-') l->u.num -= r->u.num;
+        else if (op == '*') l->u.num *= r->u.num;
+        else if (op == '/') l->u.num /= r->u.num;
+        free(r);
+        free(e);
+        *has_div = 0;
+        return l;
+    }
+    if (op == '+' && l->kind == NUM && l->u.num == 0) {
+        free(l);
+        free(e);
+        *has_div = rdiv;
+        return r;
+    }
+    if ((op == '+' || op == '-') && r->kind == NUM && r->u.num == 0) {
+        free(r);
+        free(e);
+        *has_div = ldiv;
+        return l;
+    }
+    if (op == '*' && l->kind == NUM && l->u.num == 1) {
+        free(l);
+        free(e);
+        *has_div = rdiv;
+        return r;
+    }
+    if (op == '*' && r->kind == NUM && r->u.num == 1) {
+        free(r);
+        free(e);
+        *has_div = ldiv;
+        return l;
+    }
+    if (op == '*' && l->kind == NUM && l->u.num == 0 && !rdiv) {
+        destroy(r);
+        free(e);
+        *has_div = 0;
+        return l;
+    }
+    if (op == '*' && r->kind == NUM && r->u.num == 0 && !ldiv) {
+        destroy(l);
+        free(e);
+        *has_div = 0;
+        return r;
+    }
+    return e;
+}
+
+struct expr *simplify(struct expr *e) {
+    int hd = 0;
+    return simp(e, &hd);
+}
+=== wrong WA c
+#include "expr.h"
+
+long long eval(const struct expr *e, const long long vars[26], int *err) {
+    switch (e->kind) {
+    case NUM: *err = 0; return e->u.num;
+    case VAR: *err = 0; return vars[e->u.var - 'a'];
+    case NEG: {
+        long long v = eval(e->u.arg, vars, err);
+        return *err ? 0 : -v;
+    }
+    case BIN: {
+        long long l = eval(e->u.bin.left, vars, err);
+        if (*err) return 0;
+        long long r = eval(e->u.bin.right, vars, err);
+        if (*err) return 0;
+        if (e->u.bin.op == '+') return l + r;
+        if (e->u.bin.op == '-') return l - r;
+        if (e->u.bin.op == '*') return l * r;
+        if (r == 0) { *err = 1; return 0; }
+        return l / r;
+    }
+    }
+    return 0;
+}
+
+struct expr *clone(const struct expr *e) {
+    if (!e) return NULL;
+    struct expr *c = malloc(sizeof *c);
+    if (!c) return NULL;
+    c->kind = e->kind;
+    if (e->kind == NUM) c->u.num = e->u.num;
+    else if (e->kind == VAR) c->u.var = e->u.var;
+    else if (e->kind == NEG) c->u.arg = clone(e->u.arg);
+    else {
+        c->u.bin.op = e->u.bin.op;
+        c->u.bin.left = clone(e->u.bin.left);
+        c->u.bin.right = clone(e->u.bin.right);
+    }
+    return c;
+}
+
+void destroy(struct expr *e) {
+    if (!e) return;
+    if (e->kind == NEG) destroy(e->u.arg);
+    else if (e->kind == BIN) {
+        destroy(e->u.bin.left);
+        destroy(e->u.bin.right);
+    }
+    free(e);
+}
+
+struct expr *simplify(struct expr *e) {
+    if (e->kind == NEG) {
+        struct expr *a = simplify(e->u.arg);
+        e->u.arg = a;
+        if (a->kind == NUM) { a->u.num = -a->u.num; free(e); return a; }
+        if (a->kind == NEG) { struct expr *x = a->u.arg; free(a); free(e); return x; }
+        return e;
+    }
+    if (e->kind != BIN) return e;
+    struct expr *l = simplify(e->u.bin.left);
+    struct expr *r = simplify(e->u.bin.right);
+    e->u.bin.left = l;
+    e->u.bin.right = r;
+    char op = e->u.bin.op;
+    if (l->kind == NUM && r->kind == NUM) {
+        if (op == '/' && r->u.num == 0) return e;
+        if (op == '+') l->u.num += r->u.num;
+        else if (op == '-') l->u.num -= r->u.num;
+        else if (op == '*') l->u.num *= r->u.num;
+        else l->u.num /= r->u.num;
+        free(r); free(e); return l;
+    }
+    if (op == '+' && l->kind == NUM && l->u.num == 0) { free(l); free(e); return r; }
+    if ((op == '+' || op == '-') && r->kind == NUM && r->u.num == 0) { free(r); free(e); return l; }
+    if (op == '*' && l->kind == NUM && l->u.num == 1) { free(l); free(e); return r; }
+    if (op == '*' && r->kind == NUM && r->u.num == 1) { free(r); free(e); return l; }
+    if (op == '*' && l->kind == NUM && l->u.num == 0) { destroy(r); free(e); return l; }
+    if (op == '*' && r->kind == NUM && r->u.num == 0) { destroy(l); free(e); return r; }
+    return e;
+}
+=== wrong RE c
+#include "expr.h"
+
+long long eval(const struct expr *e, const long long vars[26], int *err) {
+    switch (e->kind) {
+    case NUM: *err = 0; return e->u.num;
+    case VAR: *err = 0; return vars[e->u.var - 'a'];
+    case NEG: {
+        long long v = eval(e->u.arg, vars, err);
+        return *err ? 0 : -v;
+    }
+    case BIN: {
+        long long l = eval(e->u.bin.left, vars, err);
+        if (*err) return 0;
+        long long r = eval(e->u.bin.right, vars, err);
+        if (*err) return 0;
+        if (e->u.bin.op == '+') return l + r;
+        if (e->u.bin.op == '-') return l - r;
+        if (e->u.bin.op == '*') return l * r;
+        if (r == 0) { *err = 1; return 0; }
+        return l / r;
+    }
+    }
+    return 0;
+}
+
+struct expr *clone(const struct expr *e) {
+    if (!e) return NULL;
+    struct expr *c = malloc(sizeof *c);
+    if (!c) return NULL;
+    *c = *e;
+    return c;
+}
+
+void destroy(struct expr *e) {
+    if (!e) return;
+    if (e->kind == NEG) destroy(e->u.arg);
+    else if (e->kind == BIN) {
+        destroy(e->u.bin.left);
+        destroy(e->u.bin.right);
+    }
+    free(e);
+}
+
+struct expr *simplify(struct expr *e) {
+    if (e->kind == NEG) {
+        struct expr *a = simplify(e->u.arg);
+        e->u.arg = a;
+        if (a->kind == NUM) { a->u.num = -a->u.num; free(e); return a; }
+        if (a->kind == NEG) { struct expr *x = a->u.arg; free(a); free(e); return x; }
+        return e;
+    }
+    return e;
+}
+=== wrong LEAK c
+#include "expr.h"
+
+long long eval(const struct expr *e, const long long vars[26], int *err) {
+    switch (e->kind) {
+    case NUM: *err = 0; return e->u.num;
+    case VAR: *err = 0; return vars[e->u.var - 'a'];
+    case NEG: {
+        long long v = eval(e->u.arg, vars, err);
+        return *err ? 0 : -v;
+    }
+    case BIN: {
+        long long l = eval(e->u.bin.left, vars, err);
+        if (*err) return 0;
+        long long r = eval(e->u.bin.right, vars, err);
+        if (*err) return 0;
+        if (e->u.bin.op == '+') return l + r;
+        if (e->u.bin.op == '-') return l - r;
+        if (e->u.bin.op == '*') return l * r;
+        if (r == 0) { *err = 1; return 0; }
+        return l / r;
+    }
+    }
+    return 0;
+}
+
+struct expr *clone(const struct expr *e) {
+    if (!e) return NULL;
+    struct expr *c = malloc(sizeof *c);
+    if (!c) return NULL;
+    c->kind = e->kind;
+    if (e->kind == NUM) c->u.num = e->u.num;
+    else if (e->kind == VAR) c->u.var = e->u.var;
+    else if (e->kind == NEG) c->u.arg = clone(e->u.arg);
+    else {
+        c->u.bin.op = e->u.bin.op;
+        c->u.bin.left = clone(e->u.bin.left);
+        c->u.bin.right = clone(e->u.bin.right);
+    }
+    return c;
+}
+
+void destroy(struct expr *e) {
+    if (!e) return;
+    if (e->kind == NEG) destroy(e->u.arg);
+    else if (e->kind == BIN) {
+        destroy(e->u.bin.left);
+        destroy(e->u.bin.right);
+    }
+    free(e);
+}
+
+static struct expr *simp(struct expr *e, int *has_div) {
+    if (e->kind == NUM || e->kind == VAR) { *has_div = 0; return e; }
+    if (e->kind == NEG) {
+        int hd = 0;
+        struct expr *a = simp(e->u.arg, &hd);
+        e->u.arg = a;
+        if (a->kind == NUM) { a->u.num = -a->u.num; free(e); *has_div = 0; return a; }
+        if (a->kind == NEG) { struct expr *x = a->u.arg; free(a); free(e); *has_div = hd; return x; }
+        *has_div = hd;
+        return e;
+    }
+    int ldiv = 0, rdiv = 0;
+    struct expr *l = simp(e->u.bin.left, &ldiv);
+    struct expr *r = simp(e->u.bin.right, &rdiv);
+    e->u.bin.left = l;
+    e->u.bin.right = r;
+    char op = e->u.bin.op;
+    *has_div = (op == '/') || ldiv || rdiv;
+    if (l->kind == NUM && r->kind == NUM) {
+        if (op == '/' && r->u.num == 0) return e;
+        if (op == '+') l->u.num += r->u.num;
+        else if (op == '-') l->u.num -= r->u.num;
+        else if (op == '*') l->u.num *= r->u.num;
+        else l->u.num /= r->u.num;
+        free(r); free(e); *has_div = 0; return l;
+    }
+    if (op == '+' && l->kind == NUM && l->u.num == 0) { free(l); free(e); *has_div = rdiv; return r; }
+    if ((op == '+' || op == '-') && r->kind == NUM && r->u.num == 0) { free(r); free(e); *has_div = ldiv; return l; }
+    if (op == '*' && l->kind == NUM && l->u.num == 1) { free(l); free(e); *has_div = rdiv; return r; }
+    if (op == '*' && r->kind == NUM && r->u.num == 1) { free(r); free(e); *has_div = ldiv; return l; }
+    if (op == '*' && l->kind == NUM && l->u.num == 0 && !rdiv) { free(r); free(e); *has_div = 0; return l; }
+    if (op == '*' && r->kind == NUM && r->u.num == 0 && !ldiv) { free(l); free(e); *has_div = 0; return r; }
+    return e;
+}
+
+struct expr *simplify(struct expr *e) {
+    int hd = 0;
+    return simp(e, &hd);
+}
+=== mutants
+[["        long long l = eval(e->u.bin.left, vars, err);\n        if (*err) return 0;","        long long l = eval(e->u.bin.left, vars, err);"],["        if (op == '/' && r->u.num == 0) return e;",""],["    if (op == '*' && r->kind == NUM && r->u.num == 0 && !ldiv) {","    if (op == '*' && r->kind == NUM && r->u.num == 0) {"],["    if (op == '*' && l->kind == NUM && l->u.num == 0 && !rdiv) {","    if (op == '*' && l->kind == NUM && l->u.num == 0) {"],["    if (op == '*' && l->kind == NUM && l->u.num == 0 && !rdiv) {\n        destroy(r);\n        free(e);\n        *has_div = 0;\n        return l;\n    }","    if (op == '*' && l->kind == NUM && l->u.num == 0 && !rdiv) {\n        free(r);\n        free(e);\n        *has_div = 0;\n        return l;\n    }"],["        if (a->kind == NEG) {\n            struct expr *inner = a->u.arg;\n            free(a);\n            free(e);\n            *has_div = hd;\n            return inner;\n        }",""],["    case NEG:\n        c->u.arg = clone(e->u.arg);\n        break;","    case NEG:\n        c->u.arg = e->u.arg;\n        break;"],["    if (op == '+' && l->kind == NUM && l->u.num == 0) {","    if ((op == '+' || op == '-') && l->kind == NUM && l->u.num == 0) {"]]
+=== hints
+Keep `simplify` bottom-up: simplify the child subtrees first, then check whether the current `NEG` or `BIN` node collapses.
+---
+Since `simplify` takes ownership, remember to `free` (or `destroy`) any node you drop and return the surviving child directly without unnecessary allocations.
+---
+To check whether a subtree contains `'/'` in linear total time, have a helper return both the simplified subtree and a flag telling whether any `'/'` remains inside it.
+=== editorial
+A tagged union pairs an `enum kind` discriminant with a `union` holding the payload for each variant (`num`, `var`, `arg`, or `bin`).
+
+In `eval`, evaluate the left operand first and return `0` immediately if `*err` becomes `1`, so a later branch cannot overwrite an earlier error. Check `r == 0` before performing `/` to avoid undefined behavior.
+
+`clone` allocates a fresh node for every node in the tree so that destroying the original leaves the copy intact.
+
+`simplify` runs bottom-up and takes ownership of the input tree. Using a helper that also reports a `has_div` flag avoids re-scanning subtrees on `x * 0` and `0 * x`, keeping the pass `O(N)`. Every eliminated node is freed (`free` for a collapsed `NUM` or `NEG`, `destroy` for a discarded subtree in `x * 0` / `0 * x`), and constant division by zero (`a / 0`) is left unsimplified.
+=== gen
+const letters = 'abcdefghijklmnopqrstuvwxyz';
+const ops = ['+', '-', '*', '/'];
+const mkV = (arr) => `V ${arr.join(' ')}`;
+const buildTree = (size, vars) => {
+  const maxAbs = 1e12;
+  const go = (sz, depth) => {
+    if (sz <= 1 || depth > 120) {
+      if (r.int(0, 2) === 0) {
+        const i = r.int(0, 25);
+        return { s: letters[i], val: vars[i], err: false };
+      }
+      const c = r.pick([0, 0, 1, 1, -1, 2, -2, r.int(-20, 20)]);
+      return { s: `${c}`, val: c, err: false };
+    }
+    if (sz === 2 || r.int(0, 5) === 0) {
+      const a = go(sz - 1, depth + 1);
+      const nv = a.err ? 0 : (a.val === 0 ? 0 : -a.val);
+      return { s: `~ ${a.s}`, val: nv, err: a.err };
+    }
+    const lsz = sz > 100 ? r.int(Math.floor(sz / 3), Math.floor((2 * sz) / 3)) : r.int(1, sz - 2);
+    const rsz = sz - 1 - lsz;
+    const L = go(lsz, depth + 1);
+    const R = go(rsz, depth + 1);
+    let op = r.pick(ops);
+    if (L.err || R.err) return { s: `${op} ${L.s} ${R.s}`, val: 0, err: true };
+    if (op === '/' && R.val === 0) {
+      if (r.int(0, 4) === 0) return { s: `/ ${L.s} ${R.s}`, val: 0, err: true };
+      op = r.pick(['+', '-', '*']);
+    }
+    let v = op === '+' ? L.val + R.val : op === '-' ? L.val - R.val : op === '*' ? L.val * R.val : Math.trunc(L.val / R.val);
+    if (Math.abs(v) > maxAbs) {
+      op = (L.val >= 0) === (R.val >= 0) ? '-' : '+';
+      v = op === '+' ? L.val + R.val : L.val - R.val;
+    }
+    if (v === 0) v = 0;
+    return { s: `${op} ${L.s} ${R.s}`, val: v, err: false };
+  };
+  return go(size, 0).s;
+};
+const pack = (lines) => `${lines.length}\n${lines.join('\n')}\n`;
+
+const vSample = Array(26).fill(0);
+vSample[0] = 3;
+vSample[1] = 5;
+const t0 = pack([
+  mkV(vSample),
+  'E + * a 1 ~ ~ b',
+  'E + 2 * 3 4',
+  'E * + a b 0',
+  'E / a c'
+]);
+
+const t1 = pack(['E a']);
+
+const vMin = Array(26).fill(0);
+vMin[0] = 7;
+vMin[25] = -4;
+const t2 = pack([
+  mkV(vMin),
+  'E 0', 'E ~ 0', 'E ~ ~ 0', 'E ~ ~ a', 'E a', 'E z', 'E -1', 'E ~ -5',
+  'E + 0 0', 'E - 0 0', 'E * 0 0', 'E * 1 0', 'E * 0 1', 'E * 1 1'
+]);
+
+const vEdge = Array(26).fill(0);
+vEdge[0] = 10; vEdge[1] = 0; vEdge[2] = -7; vEdge[3] = 2;
+const t3 = pack([
+  mkV(vEdge),
+  'E + a 0', 'E + 0 a', 'E - a 0', 'E - 0 a',
+  'E * a 1', 'E * 1 a', 'E * a 0', 'E * 0 a',
+  'E * + a c 0', 'E * 0 - a c',
+  'E + / 1 0 5', 'E + 5 / 1 0', 'E ~ / 1 0', 'E / 1 0', 'E / 0 0', 'E / 0 5',
+  'E * / a b 0', 'E * 0 / a b', 'E * + a / c d 0', 'E * 0 ~ / c d',
+  'E ~ ~ / 1 0', 'E * - 1 1 / c b', 'E * / 6 2 0', 'E * 0 / 6 2',
+  'E / c d', 'E / 7 -2', 'E ~ ~ ~ a'
+]);
+
+const vExt = Array(26).fill(0);
+vExt[0] = 1000000000000;
+vExt[1] = -1000000000000;
+vExt[2] = 1000000;
+vExt[3] = 1000000000000000;
+const t4 = pack([
+  mkV(vExt),
+  'E + a a', 'E - d b', 'E * c c', 'E ~ b',
+  'E * d 1', 'E + 0 d', 'E * d 0', 'E / d c',
+  'E + 1000000000000 2000000000000', 'E * 1000000 1000000'
+]);
+
+const vChain = r.ints(26, -50, 50);
+const t5 = pack([
+  mkV(vChain),
+  `E ${'~ '.repeat(1000)}a`,
+  `E ${'~ '.repeat(999)}5`,
+  `E ${'+ 0 '.repeat(500)}* a 1`,
+  `E ${'* 1 '.repeat(500)}+ ~ ~ b 0`
+]);
+
+const makeBatch = (rounds, perRound, sz, lo, hi) => {
+  const lines = [];
+  for (let i = 0; i < rounds; i++) {
+    const vars = r.ints(26, lo, hi);
+    lines.push(mkV(vars));
+    for (let j = 0; j < perRound; j++) {
+      lines.push(`E ${buildTree(sz, vars)}`);
+    }
+  }
+  return pack(lines);
+};
+
+const t6 = makeBatch(20, 10, 15, -5, 5);
+const t7 = makeBatch(10, 10, 100, -100, 100);
+const t8 = makeBatch(4, 5, 2000, -1000, 1000);
+
+const vBig = r.ints(26, -1000, 1000);
+const t9 = pack([
+  mkV(vBig),
+  `E ${buildTree(90000, vBig)}`,
+  `E ${'+ 0 '.repeat(1500)}* ${'+ a 0 '}1`
+]);
+
+return [t0, t1, t2, t3, t4, t5, t6, t7, t8, t9];

@@ -1,0 +1,228 @@
+=== meta
+{"id":"shared","title":"Your own shared_ptr and weak_ptr","kg":25,"ch":"15","langs":["cpp"],
+"forbid":[{"re":"\\b(shared_ptr|weak_ptr|unique_ptr|make_shared)\\b","msg":"Ready-made smart pointers are forbidden."}]}
+=== text
+Write `SharedPtr<T>`, `WeakPtr<T>` and `make_shared_ptr<T>(args...)`. Thread safety is not needed.
+
+`SharedPtr<T>`:
+
+- default, from `nullptr`, `explicit` from `Y *`, from `Y *` and a deleter of any type (the deleter is **not part** of the type `SharedPtr`);
+- deletion through the **original** type `Y`: `SharedPtr<Base>(new Derived)` deletes `Derived` correctly even without a virtual destructor;
+- copying and moving, including from `SharedPtr<Y>`, if `Y *` converts to `T *`;
+- the aliasing constructor `SharedPtr(const SharedPtr<Y> &owner, T *ptr)`;
+- an `explicit` constructor from `WeakPtr<T>`, which throws `std::bad_weak_ptr` if the object is dead;
+- `reset()`, `reset(Y *)`, `swap`, `get`, `*`, `->`, `use_count`, `explicit operator bool`, comparison `==`.
+
+`WeakPtr<T>`: default, from `SharedPtr`, copying, moving, `lock`, `expired`, `use_count`, `reset`.
+
+`make_shared_ptr` does **exactly one** allocation for the object and the control block.
+
+The object dies when the last `SharedPtr` is gone. The control block lives while there is a `WeakPtr`. If allocating the control block throws, the pointer passed in is deleted with the deleter.
+=== starter cpp
+#include <cstddef>
+#include <memory>    // std::bad_weak_ptr
+#include <new>
+#include <utility>
+
+// Think about a base class for the control block with virtual functions:
+// one destroys the object, another destroys the block itself.
+
+template <class T> class WeakPtr;
+
+template <class T>
+class SharedPtr {
+    
+};
+
+template <class T>
+class WeakPtr {
+    
+};
+
+template <class T, class... A>
+SharedPtr<T> make_shared_ptr(A &&...args) {
+    
+}
+=== grader
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#include <cstdlib>
+#include <new>
+static long news = 0; static int fail_at = -1;
+void *operator new(std::size_t n) { ++news; if (fail_at >= 0 && fail_at-- == 0) throw std::bad_alloc{}; if (void *p = std::malloc(n ? n : 1)) return p; throw std::bad_alloc{}; }
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+#include "solution.cpp"
+#include <iostream>
+#include <string>
+#include <type_traits>
+struct B { int id; static inline int live = 0; explicit B(int i) : id(i) { ++live; } ~B() { --live; std::cout << "~B" << id << ' '; } };
+struct D : B { std::string s = std::string(40, 'd'); explicit D(int i) : B(i) {} ~D() { std::cout << "~D "; } };
+struct Node { int id; SharedPtr<Node> next; WeakPtr<Node> prev; explicit Node(int i) : id(i) {} ~Node() { std::cout << "~N" << id << ' '; } };
+struct Pair { int a, b; Pair(int x, int y) : a(x), b(y) {} ~Pair() { std::cout << "~P "; } };
+using S = SharedPtr<B>;
+static_assert(std::is_nothrow_move_constructible_v<S> && std::is_copy_constructible_v<S>);
+static_assert(!std::is_convertible_v<B *, S>, "the constructor from a pointer must be explicit");
+static_assert(std::is_convertible_v<SharedPtr<D>, S> && !std::is_convertible_v<S, SharedPtr<D>>, "conversion only Derived -> Base");
+static_assert(!std::is_convertible_v<S, bool>, "operator bool must be explicit");
+static_assert(sizeof(S) == 2 * sizeof(void *), "SharedPtr must take two pointers");
+int main() {
+    int s; std::cin >> s;
+    if (s == 1) { S a(new B(1)); std::cout << a.use_count() << bool(a) << a->id << (*a).id << ' '; S e, n(nullptr), m = nullptr; std::cout << bool(e) << e.use_count() << bool(n) << (m == e) << ' '; { S b = a; std::cout << a.use_count() << (a == b) << ' '; } std::cout << a.use_count() << ' '; }
+    if (s == 2) { S a(new B(1)), b(new B(2)); S c = std::move(a); std::cout << bool(a) << c.use_count() << a.use_count() << ' '; c = b; std::cout << '|' << b.use_count() << ' '; c = std::move(b); std::cout << c.use_count() << bool(b) << ' '; S &r = c; c = r; std::cout << c.use_count() << ' '; c = std::move(r); std::cout << c.use_count() << bool(c) << ' '; }
+    if (s == 3) { { S p(new D(5)); std::cout << p->id << ' '; } std::cout << '|'; { SharedPtr<D> d(new D(6)); S b = d, b2; b2 = d; std::cout << d.use_count() << ' '; d.reset(); std::cout << b.use_count() << ' '; b = nullptr; } std::cout << '|'; { SharedPtr<void> v(new D(7)); std::cout << v.use_count() << ' '; } std::cout << '|'; S m = make_shared_ptr<D>(8); std::cout << m->id << ' '; }
+    if (s == 4) { std::string tag = "del"; { SharedPtr<B> a(new B(1), [&](B *p) { std::cout << '<' << tag << '>'; delete p; }); SharedPtr<B> b = a; a.reset(); std::cout << b.use_count() << ' '; b.reset(new B(2)); std::cout << "| "; } int x = 1; { SharedPtr<int> sp(&x, [](int *p) { *p = 99; }); } std::cout << x << ' '; }
+    if (s == 5) { WeakPtr<B> w; std::cout << w.expired() << w.use_count() << bool(w.lock()) << ' '; { S a(new B(1)); w = a; std::cout << w.use_count() << w.expired() << ' '; auto l = w.lock(); std::cout << l.use_count() << l->id << ' '; S z(w); std::cout << z.use_count() << ' '; } std::cout << w.expired() << bool(w.lock()) << ' '; try { S z(w); std::cout << "no exception"; } catch (const std::bad_weak_ptr &) { std::cout << "bad "; } WeakPtr<B> w2 = w; WeakPtr<B> w3 = std::move(w); w2.reset(); std::cout << w3.expired() << w2.expired() << ' '; }
+    if (s == 6) { auto a = make_shared_ptr<Node>(1), b = make_shared_ptr<Node>(2); a->next = b; b->prev = a; std::cout << a.use_count() << b.use_count() << ' '; WeakPtr<Node> wa = a, wb = b; a.reset(); std::cout << wa.expired() << wb.use_count() << bool(b->prev.lock()) << ' '; b.reset(); std::cout << wb.expired() << ' '; }
+    if (s == 7) { SharedPtr<int> f; { auto p = make_shared_ptr<Pair>(3, 4); f = SharedPtr<int>(p, &p->b); std::cout << p.use_count() << *f << ' '; } std::cout << *f << f.use_count() << ' '; WeakPtr<int> w = f; f.reset(); std::cout << w.expired() << ' '; }
+    if (s == 8) { long n0 = news; { auto p = make_shared_ptr<Pair>(1, 2); auto q = p; WeakPtr<Pair> w = q; std::cout << news - n0 << ' '; } n0 = news; { SharedPtr<int> p(new int(1)); std::cout << news - n0 << ' '; } B *raw = new B(9); fail_at = 0; try { S p(raw); std::cout << "no exception"; } catch (const std::bad_alloc &) { fail_at = -1; std::cout << "caught "; } fail_at = -1; std::cout << B::live << ' '; B *r2 = new B(10); fail_at = 0; try { S p(r2, [](B *x) { std::cout << "del "; delete x; }); } catch (const std::bad_alloc &) { fail_at = -1; std::cout << "caught "; } fail_at = -1; }
+    if (s == 9) { SharedPtr<Node> head; for (int i = 0; i < 5; i++) { auto n = make_shared_ptr<Node>(i); n->next = head; if (head) head->prev = n; head = n; } std::cout << head->id << head->next->prev.lock()->id << ' '; head = head->next; std::cout << '|' << head->id << ' '; head = SharedPtr<Node>(head->next); std::cout << '|' << head->id << head.use_count() << ' '; }
+    if (s == 10) { S a(new B(1)), b(new B(2)), e; a.swap(b); std::cout << a->id << b->id << ' '; a.swap(e); std::cout << bool(a) << e->id << ' '; WeakPtr<B> w = e; e.reset(new B(3)); std::cout << w.expired() << ' '; S t[100]; for (auto &x : t) x = b; std::cout << b.use_count() << ' '; for (int i = 0; i < 50; i++) t[i].reset(); std::cout << b.use_count() << ' '; auto m = make_shared_ptr<std::string>(50, 'q'); WeakPtr<std::string> ws = m; m.reset(); std::cout << ws.expired() << ' '; }
+    std::cout << " end\n";
+}
+=== solution cpp
+#include <cstddef>
+#include <memory>
+#include <new>
+#include <type_traits>
+#include <utility>
+
+struct Ctrl {
+    long strong = 1, weak = 1;               // all SharedPtr together hold one weak
+    virtual void destroy_object() noexcept = 0;
+    virtual void destroy_self() noexcept { delete this; }
+    virtual ~Ctrl() = default;
+
+    void release_strong() noexcept {
+        if (--strong == 0) {
+            destroy_object();                // WeakPtrs to this same block may die inside
+            release_weak();
+        }
+    }
+    void release_weak() noexcept {
+        if (--weak == 0) destroy_self();
+    }
+};
+
+template <class Y, class D>
+struct PtrCtrl final : Ctrl {                // remembers the original type and the deleter
+    Y *p;
+    D d;
+    PtrCtrl(Y *q, D del) : p(q), d(std::move(del)) {}
+    void destroy_object() noexcept override { d(p); }
+};
+
+template <class T>
+struct InplaceCtrl final : Ctrl {            // the object is inside the block
+    alignas(T) unsigned char buf[sizeof(T)];
+    template <class... A>
+    explicit InplaceCtrl(A &&...a) { ::new (static_cast<void *>(buf)) T(std::forward<A>(a)...); }
+    T *ptr() noexcept { return std::launder(reinterpret_cast<T *>(buf)); }
+    void destroy_object() noexcept override { ptr()->~T(); }
+};
+
+template <class T> class WeakPtr;
+
+template <class T>
+class SharedPtr {
+    T *p_ = nullptr;
+    Ctrl *c_ = nullptr;
+
+    template <class> friend class SharedPtr;
+    template <class> friend class WeakPtr;
+    template <class U, class... A> friend SharedPtr<U> make_shared_ptr(A &&...);
+    struct Adopt {};
+    SharedPtr(Adopt, T *p, Ctrl *c) noexcept : p_(p), c_(c) {}
+
+public:
+    SharedPtr() noexcept = default;
+    SharedPtr(std::nullptr_t) noexcept {}
+
+    template <class Y, class D>
+        requires std::is_convertible_v<Y *, T *>
+    SharedPtr(Y *p, D d) : p_(p) {
+        try { c_ = new PtrCtrl<Y, D>(p, d); }
+        catch (...) { d(p); throw; }
+    }
+    template <class Y>
+        requires std::is_convertible_v<Y *, T *>
+    explicit SharedPtr(Y *p) : SharedPtr(p, std::default_delete<Y>{}) {}
+
+    SharedPtr(const SharedPtr &o) noexcept : p_(o.p_), c_(o.c_) { if (c_) ++c_->strong; }
+    SharedPtr(SharedPtr &&o) noexcept : p_(std::exchange(o.p_, nullptr)), c_(std::exchange(o.c_, nullptr)) {}
+    template <class Y>
+        requires std::is_convertible_v<Y *, T *>
+    SharedPtr(const SharedPtr<Y> &o) noexcept : p_(o.p_), c_(o.c_) { if (c_) ++c_->strong; }
+    template <class Y>
+        requires std::is_convertible_v<Y *, T *>
+    SharedPtr(SharedPtr<Y> &&o) noexcept : p_(std::exchange(o.p_, nullptr)), c_(std::exchange(o.c_, nullptr)) {}
+
+    template <class Y>
+    SharedPtr(const SharedPtr<Y> &owner, T *p) noexcept : p_(p), c_(owner.c_) { if (c_) ++c_->strong; }
+
+    explicit SharedPtr(const WeakPtr<T> &w) {
+        if (w.expired()) throw std::bad_weak_ptr{};
+        p_ = w.p_;
+        c_ = w.c_;
+        ++c_->strong;
+    }
+
+    SharedPtr &operator=(SharedPtr o) noexcept { swap(o); return *this; }
+    ~SharedPtr() { if (c_) c_->release_strong(); }
+
+    void reset() noexcept { SharedPtr().swap(*this); }
+    template <class Y> void reset(Y *p) { SharedPtr(p).swap(*this); }
+    void swap(SharedPtr &o) noexcept { std::swap(p_, o.p_); std::swap(c_, o.c_); }
+
+    T *get() const noexcept { return p_; }
+    std::add_lvalue_reference_t<T> operator*() const { return *p_; }
+    T *operator->() const noexcept { return p_; }
+    long use_count() const noexcept { return c_ ? c_->strong : 0; }
+    explicit operator bool() const noexcept { return p_ != nullptr; }
+    template <class Y> bool operator==(const SharedPtr<Y> &o) const noexcept { return p_ == o.get(); }
+};
+
+template <class T>
+class WeakPtr {
+    T *p_ = nullptr;
+    Ctrl *c_ = nullptr;
+    template <class> friend class SharedPtr;
+
+public:
+    WeakPtr() noexcept = default;
+    template <class Y>
+        requires std::is_convertible_v<Y *, T *>
+    WeakPtr(const SharedPtr<Y> &s) noexcept : p_(s.p_), c_(s.c_) { if (c_) ++c_->weak; }
+    WeakPtr(const WeakPtr &o) noexcept : p_(o.p_), c_(o.c_) { if (c_) ++c_->weak; }
+    WeakPtr(WeakPtr &&o) noexcept : p_(std::exchange(o.p_, nullptr)), c_(std::exchange(o.c_, nullptr)) {}
+    WeakPtr &operator=(WeakPtr o) noexcept { std::swap(p_, o.p_); std::swap(c_, o.c_); return *this; }
+    ~WeakPtr() { if (c_) c_->release_weak(); }
+
+    void reset() noexcept { *this = WeakPtr(); }
+    long use_count() const noexcept { return c_ ? c_->strong : 0; }
+    bool expired() const noexcept { return use_count() == 0; }
+    SharedPtr<T> lock() const noexcept { return expired() ? SharedPtr<T>() : SharedPtr<T>(*this); }
+};
+
+template <class T, class... A>
+SharedPtr<T> make_shared_ptr(A &&...args) {
+    auto *c = new InplaceCtrl<T>(std::forward<A>(args)...);
+    return SharedPtr<T>(typename SharedPtr<T>::Adopt{}, c->ptr(), c);
+}
+=== wrong CE cpp
+template <class T> class SharedPtr { T *p = nullptr; long *c = nullptr; public: SharedPtr() = default; };
+template <class T> class WeakPtr {};
+template <class T, class... A> SharedPtr<T> make_shared_ptr(A &&...) { return {}; }
+=== mutants
+[["long strong = 1, weak = 1;", "long strong = 1, weak = 0;"], ["catch (...) { d(p); throw; }", "catch (...) { throw; }"], ["if (w.expired()) throw std::bad_weak_ptr{};", ""], ["WeakPtr(const WeakPtr &o) noexcept : p_(o.p_), c_(o.c_) { if (c_) ++c_->weak; }", "WeakPtr(const WeakPtr &o) noexcept : p_(o.p_), c_(o.c_) {}"], ["p_(p), c_(owner.c_) { if (c_) ++c_->strong; }", "p_(p), c_(owner.c_) {}"], ["alignas(T) unsigned char buf[sizeof(T)];", "alignas(T) unsigned char buf[sizeof(T)]; int *extra = new int; ~InplaceCtrl() { delete extra; }"], ["if (--weak == 0) destroy_self();", "if (--weak == 0 && 0) destroy_self();"]]
+=== hints
+Control block: a base class with two counters and a virtual function "destroy the object". A derived template remembers the original type `Y` and the deleter.
+---
+Let all `SharedPtr` together hold one `weak`. Then there is a single rule for the block: it dies at `weak == 0`.
+---
+For `make_shared_ptr` a second derived class stores the object right inside: `alignas(T) unsigned char buf[sizeof(T)]`.
+---
+Assignment by value plus `swap` give self-assignment and the right order for free.
+=== editorial
+The deleter's type is erased by a virtual function, so `SharedPtr<Base>` deletes `Derived` through its real type. The shared `weak` held by all strong owners prevents a subtle bug: during `destroy_object` the last `WeakPtr` to the same block may die inside the object, and without that one unit the block would be deleted while we are inside its function.
+=== gen
+return Array.from({ length: 10 }, (_, i) => `${i + 1}\n`);

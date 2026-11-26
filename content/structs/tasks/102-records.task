@@ -1,0 +1,289 @@
+=== meta
+{"id":"records","title":"Top records per group","kg":10,"ch":"05","langs":["c"],"tl":2000,"forbid":[{"msg":"Do not allocate dynamic memory; sort and compact in place.","raw":false,"re":"\\b(?:malloc|calloc|realloc|aligned_alloc)\\b"}]}
+=== text
+`student.h` declares:
+
+```c
+struct student {
+    char name[16];
+    int group;
+    double score;
+    int id;
+};
+
+size_t compact_top(struct student *a, size_t n, size_t k);
+```
+
+Sort the `n` elements of `a` in place using `qsort`, then compact `a` in place so that for every distinct `group` only its first `k` records remain, and return the new length.
+
+The comparator must order records by:
+
+1. `group` ascending,
+2. `score` descending,
+3. `name` ascending (lexicographically via `strcmp`),
+4. `id` ascending.
+
+All `name` fields are NUL-terminated ASCII strings of at most 15 characters. Every `score` is finite (never `NaN` or infinity; `-0.0` and `+0.0` compare equal). Both `group` and `id` may take any `int` value from `INT_MIN` to `INT_MAX`, so subtracting `int` fields in the comparator can overflow and is undefined behavior. Casting a difference of `double` scores to `int` can also overflow or truncate small differences to zero. Write a proper three-way comparison instead.
+
+Edge cases:
+- When `n == 0`, `a` may be `NULL`; return `0` without dereferencing `a` or passing `NULL` to `qsort`.
+- When `k == 0`, keep zero records for every group and return `0`.
+- `k` can exceed `n` (up to `SIZE_MAX`).
+
+Work strictly in place: do not allocate dynamic memory (`malloc`, `calloc`, `realloc`, `aligned_alloc`). Only the returned prefix `a[0 .. new_len - 1]` is inspected afterwards. Up to `100 000` records.
+=== header student.h
+#ifndef STUDENT_H
+#define STUDENT_H
+
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct student {
+    char name[16];
+    int group;
+    double score;
+    int id;
+};
+
+size_t compact_top(struct student *a, size_t n, size_t k);
+
+#endif
+=== starter c
+#include "student.h"
+
+size_t compact_top(struct student *a, size_t n, size_t k) {
+    
+}
+=== grader
+#include "student.h"
+#include "solution.c"
+#include <stdio.h>
+
+int main(void) {
+    size_t n, k;
+    if (scanf("%zu %zu", &n, &k) != 2)
+        return 1;
+    struct student *a = n ? calloc(n, sizeof *a) : NULL;
+    if (n && !a)
+        return 1;
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%15s %d %lf %d", a[i].name, &a[i].group, &a[i].score, &a[i].id) != 4) {
+            free(a);
+            return 1;
+        }
+    }
+    size_t m = compact_top(a, n, k);
+    printf("%zu\n", m);
+    for (size_t i = 0; i < m && i < n; i++) {
+        double s = a[i].score == 0.0 ? 0.0 : a[i].score;
+        printf("%d %.17g %s %d\n", a[i].group, s, a[i].name, a[i].id);
+    }
+    free(a);
+    return 0;
+}
+=== solution c
+#include "student.h"
+
+static int cmp_student(const void *pa, const void *pb) {
+    const struct student *a = pa;
+    const struct student *b = pb;
+    if (a->group != b->group)
+        return (a->group > b->group) - (a->group < b->group);
+    if (a->score != b->score)
+        return (a->score < b->score) - (a->score > b->score);
+    int name_cmp = strcmp(a->name, b->name);
+    if (name_cmp != 0)
+        return name_cmp;
+    return (a->id > b->id) - (a->id < b->id);
+}
+
+size_t compact_top(struct student *a, size_t n, size_t k) {
+    if (n == 0 || k == 0)
+        return 0;
+    qsort(a, n, sizeof *a, cmp_student);
+    size_t out = 0;
+    size_t keep = 0;
+    int cur_group = a[0].group;
+    for (size_t i = 0; i < n; i++) {
+        if (a[i].group != cur_group) {
+            cur_group = a[i].group;
+            keep = 0;
+        }
+        if (keep < k) {
+            if (out != i)
+                a[out] = a[i];
+            out++;
+            keep++;
+        }
+    }
+    return out;
+}
+=== wrong RE c
+#include "student.h"
+
+static int cmp_student(const void *pa, const void *pb) {
+    const struct student *a = pa;
+    const struct student *b = pb;
+    if (a->group != b->group)
+        return a->group - b->group;
+    if (a->score != b->score)
+        return (a->score < b->score) - (a->score > b->score);
+    int name_cmp = strcmp(a->name, b->name);
+    if (name_cmp != 0)
+        return name_cmp;
+    return a->id - b->id;
+}
+
+size_t compact_top(struct student *a, size_t n, size_t k) {
+    if (k == 0)
+        return 0;
+    qsort(a, n, sizeof *a, cmp_student);
+    if (n == 0)
+        return 0;
+    size_t out = 0, keep = 0;
+    int cur = a[0].group;
+    for (size_t i = 0; i < n; i++) {
+        if (a[i].group != cur) {
+            cur = a[i].group;
+            keep = 0;
+        }
+        if (keep < k) {
+            a[out++] = a[i];
+            keep++;
+        }
+    }
+    return out;
+}
+=== wrong WA c
+#include "student.h"
+
+static int cmp_student(const void *pa, const void *pb) {
+    const struct student *a = pa;
+    const struct student *b = pb;
+    if (a->group != b->group)
+        return (a->group > b->group) - (a->group < b->group);
+    if (a->score != b->score)
+        return (a->score > b->score) - (a->score < b->score);
+    int name_cmp = strcmp(a->name, b->name);
+    if (name_cmp != 0)
+        return name_cmp;
+    return (a->id > b->id) - (a->id < b->id);
+}
+
+size_t compact_top(struct student *a, size_t n, size_t k) {
+    if (n == 0 || k == 0)
+        return 0;
+    qsort(a, n, sizeof *a, cmp_student);
+    size_t out = 0, keep = 0;
+    int cur = a[0].group;
+    for (size_t i = 0; i < n; i++) {
+        if (a[i].group != cur) {
+            cur = a[i].group;
+            keep = 0;
+        }
+        if (keep < k) {
+            a[out++] = a[i];
+            keep++;
+        }
+    }
+    return out;
+}
+=== wrong WA c
+#include "student.h"
+
+static int cmp_student(const void *pa, const void *pb) {
+    const struct student *a = pa;
+    const struct student *b = pb;
+    if (a->group != b->group)
+        return (a->group > b->group) - (a->group < b->group);
+    if (a->score != b->score)
+        return (a->score < b->score) - (a->score > b->score);
+    return strcmp(a->name, b->name);
+}
+
+size_t compact_top(struct student *a, size_t n, size_t k) {
+    if (n == 0)
+        return 0;
+    qsort(a, n, sizeof *a, cmp_student);
+    size_t out = 1, keep = 1;
+    for (size_t i = 1; i < n; i++) {
+        if (a[i].group != a[out - 1].group)
+            keep = 0;
+        if (keep < k) {
+            a[out++] = a[i];
+            keep++;
+        }
+    }
+    return out;
+}
+=== mutants
+[["if (n == 0 || k == 0)","if (k == 0)"],["return (a->group > b->group) - (a->group < b->group);","return a->group - b->group;"],["return (a->score < b->score) - (a->score > b->score);","return (a->score > b->score) - (a->score < b->score);"],["if (a->score != b->score)\n        return (a->score < b->score) - (a->score > b->score);","if ((int)a->score != (int)b->score)\n        return (int)b->score - (int)a->score;"],["if (name_cmp != 0)\n        return name_cmp;","if (name_cmp != 0)\n        return -name_cmp;"],["return (a->id > b->id) - (a->id < b->id);","return a->id - b->id;"],["if (keep < k) {","if (keep <= k) {"],["cur_group = a[i].group;\n            keep = 0;","cur_group = a[i].group;"]]
+=== hints
+A `qsort` comparator returns negative, zero, or positive; avoid `a->field - b->field` on `int` or `double` fields and use relational comparisons (`<`, `>`) instead.
+---
+Compare keys in priority order (`group` ascending, `score` descending, `name` via `strcmp`, `id` ascending), returning as soon as two records differ.
+---
+After sorting, walk the array once with a write index `out` and a per-group counter `keep` that resets whenever `a[i].group` changes; copy `a[i]` to `a[out++]` only while `keep < k`.
+=== editorial
+Sort first with `qsort` using a comparator that breaks ties in priority order (`group` ascending, `score` descending, `name` via `strcmp`, `id` ascending). To form a strict total order without undefined behavior, compare `int` fields with `(x > y) - (x < y)` instead of `x - y` (which overflows when `INT_MAX` and `INT_MIN` are compared), and compare `double` scores with `<` and `>` instead of casting differences to `int`. After guarding `n == 0 || k == 0` so `NULL` is never passed to `qsort` or dereferenced, compact in one linear pass using a write index `out` and a per-group counter `keep` that resets whenever `a[i].group` changes. Because `out <= i` holds at every step, `a[out] = a[i]` never overwrites unread elements.
+=== gen
+const alpha = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_';
+const mk = (n, k, groups, scores, names, idLo, idHi) => {
+    const lines = [`${n} ${k}`];
+    for (let i = 0; i < n; i++) {
+        const g = r.pick(groups);
+        const s = r.pick(scores);
+        const nm = names ? r.pick(names) : r.str(r.int(1, 15), alpha);
+        const id = r.int(idLo, idHi);
+        lines.push(`${nm} ${g} ${s} ${id}`);
+    }
+    return lines.join('\n') + '\n';
+};
+const t4 = [
+    '10 4000000000',
+    'abcdefghijklmno 2147483647 10.2 1',
+    'abcdefghijklmna 2147483647 10.9 2',
+    'ab -2147483648 1e100 2147483647',
+    'aa -2147483648 -1e100 -2147483648',
+    'a 0 0.0 2147483647',
+    'a 0 0.0 -2147483648',
+    'a 0 0.0 0',
+    'ab 0 0.000001 5',
+    'aa 0 -0.000001 5',
+    'b 0 -0.0 1'
+].join('\n') + '\n';
+const rev = (n, k) => {
+    const lines = [`${n} ${k}`];
+    for (let i = 0; i < n; i++) {
+        const g = Math.floor((n - 1 - i) / 20);
+        const s = (i % 20) * 0.5 - 5.0;
+        const nm = `n${String(99999 - i).padStart(5, '0')}`;
+        const id = n - i;
+        lines.push(`${nm} ${g} ${s} ${id}`);
+    }
+    return lines.join('\n') + '\n';
+};
+const big = (n, k) => {
+    const lines = [`${n} ${k}`];
+    for (let i = 0; i < n; i++) {
+        const g = r.int(-250, 250);
+        const s = (r.int(-100000, 100000) / 100).toString();
+        const nm = r.str(r.int(1, 8), 'abcdefghij');
+        const id = r.int(-1000000000, 1000000000);
+        lines.push(`${nm} ${g} ${s} ${id}`);
+    }
+    return lines.join('\n') + '\n';
+};
+return [
+    '6 2\nbob 1 85.5 7\nalice 1 85.5 10\nalice 1 85.5 3\ncarol 1 92.0 1\ndave 2 90.0 5\neve 2 90.0 2\n',
+    '0 3\n',
+    '5 0\na 1 10.0 1\nb 1 20.0 2\nc 2 30.0 3\nd 2 40.0 4\ne 3 50.0 5\n',
+    '1 1\nonly 0 -0.0 0\n',
+    t4,
+    mk(40, 3, [1, 2, 3, 4], [0, 0.5, 1, 1.5, -0.5], ['a', 'aa', 'ab', 'b'], -10, 10),
+    mk(500, 1, r.ints(20, -100, 100), [1.1, 1.2, 1.3, 2.0, -3.5, 0.0], null, -1000000, 1000000),
+    mk(3000, 7, r.ints(80, -1000000, 1000000), [0.0, 0.25, 0.5, -0.25, 100.1, 100.2, -1e9, 1e9], null, -2000000000, 2000000000),
+    rev(20000, 5),
+    big(100000, 10)
+];

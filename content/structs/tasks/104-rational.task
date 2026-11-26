@@ -1,0 +1,647 @@
+=== meta
+{"id":"rational","title":"Rational arithmetic","kg":10,"ch":"03","langs":["cpp"],"tl":2000}
+=== text
+Implement an exact rational number type `struct Rational` declared in `rational.hpp`:
+
+```cpp
+struct Rational {
+    long long num;
+    long long den;
+
+    constexpr Rational(long long n = 0, long long d = 1);
+    constexpr Rational operator-() const;
+};
+
+constexpr Rational operator+(const Rational &a, const Rational &b);
+constexpr Rational operator-(const Rational &a, const Rational &b);
+constexpr Rational operator*(const Rational &a, const Rational &b);
+constexpr Rational operator/(const Rational &a, const Rational &b);
+constexpr bool operator==(const Rational &a, const Rational &b);
+constexpr std::strong_ordering operator<=>(const Rational &a, const Rational &b);
+std::ostream &operator<<(std::ostream &os, const Rational &r);
+```
+
+Every `Rational` must always be stored in normalized form:
+
+- `den > 0`
+- `gcd(|num|, den) == 1`
+- zero is represented as `num == 0`, `den == 1`
+
+Requirements:
+
+- `Rational(n, d)` reduces `n / d` and fixes the sign. If `d == 0`, throw `std::domain_error`.
+- `+`, `-`, `*`, `/`, and unary `-` return a normalized `Rational`. Dividing by a zero `Rational` throws `std::domain_error`.
+- `==` and `<=>` (returning `std::strong_ordering`) compare exact mathematical values without overflow for numerators and denominators up to `10^18` in magnitude (for example, using `__int128`).
+- Construction, arithmetic, unary `-`, `==`, and `<=>` must all be `constexpr` (including mixed expressions with `long long` via the default `d = 1`).
+- `operator<<` writes `num/den` to `os`, or just `num` when `den == 1`, with no extra spaces or newlines, and returns `os`.
+- Specialize `std::hash<Rational>` (declared in `rational.hpp`) so `Rational` works as a key in `std::unordered_set` and `std::unordered_map`, producing identical hashes for equal values.
+
+Input values have magnitude up to `10^18` (and up to `10^9` for `+`, `-`, `*`, `/`). Up to `100 000` operations per test.
+=== header rational.hpp
+#ifndef RATIONAL_HPP
+#define RATIONAL_HPP
+
+#include <compare>
+#include <cstddef>
+#include <functional>
+#include <ostream>
+#include <stdexcept>
+
+struct Rational {
+    long long num;
+    long long den;
+
+    constexpr Rational(long long n = 0, long long d = 1);
+    constexpr Rational operator-() const;
+};
+
+constexpr Rational operator+(const Rational &a, const Rational &b);
+constexpr Rational operator-(const Rational &a, const Rational &b);
+constexpr Rational operator*(const Rational &a, const Rational &b);
+constexpr Rational operator/(const Rational &a, const Rational &b);
+constexpr bool operator==(const Rational &a, const Rational &b);
+constexpr std::strong_ordering operator<=>(const Rational &a, const Rational &b);
+std::ostream &operator<<(std::ostream &os, const Rational &r);
+
+namespace std {
+template <>
+struct hash<Rational> {
+    std::size_t operator()(const Rational &r) const noexcept;
+};
+}
+
+#endif
+=== starter cpp
+#include "rational.hpp"
+
+constexpr Rational::Rational(long long n, long long d) : num(0), den(1) {
+    
+}
+
+constexpr Rational Rational::operator-() const {
+    
+}
+
+constexpr Rational operator+(const Rational &a, const Rational &b) {
+    
+}
+
+constexpr Rational operator-(const Rational &a, const Rational &b) {
+    
+}
+
+constexpr Rational operator*(const Rational &a, const Rational &b) {
+    
+}
+
+constexpr Rational operator/(const Rational &a, const Rational &b) {
+    
+}
+
+constexpr bool operator==(const Rational &a, const Rational &b) {
+    
+}
+
+constexpr std::strong_ordering operator<=>(const Rational &a, const Rational &b) {
+    
+}
+
+std::ostream &operator<<(std::ostream &os, const Rational &r) {
+    
+}
+
+std::size_t std::hash<Rational>::operator()(const Rational &r) const noexcept {
+    
+}
+=== grader
+#include "rational.hpp"
+#include "solution.cpp"
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
+
+constexpr bool check_constexpr_ops() {
+    [[maybe_unused]] Rational r0{};
+    [[maybe_unused]] Rational r1(5);
+    [[maybe_unused]] Rational r2(6, -8);
+    [[maybe_unused]] Rational r3(0, -5);
+    [[maybe_unused]] Rational s = Rational(1, 2) + Rational(1, 3);
+    [[maybe_unused]] Rational d = Rational(3, 4) - Rational(1, 2);
+    [[maybe_unused]] Rational p = Rational(2, 3) * Rational(3, 4);
+    [[maybe_unused]] Rational q = Rational(2, 3) / Rational(4, 3);
+    [[maybe_unused]] Rational u = -Rational(1, 2);
+    [[maybe_unused]] Rational m1 = 1 + Rational(1, 2);
+    [[maybe_unused]] Rational m2 = Rational(1, 2) - 1;
+    [[maybe_unused]] bool eq = (Rational(1, 2) == Rational(1, 3));
+    [[maybe_unused]] bool ne = (Rational(1, 2) != Rational(1, 3));
+    [[maybe_unused]] std::strong_ordering ord = (Rational(1, 3) <=> Rational(1, 2));
+    [[maybe_unused]] bool lt = (Rational(1, 3) < Rational(1, 2));
+    [[maybe_unused]] bool mcmp = (1 < Rational(3, 2));
+    return true;
+}
+
+static_assert(std::is_same_v<decltype(Rational(1, 2) <=> Rational(1, 3)), std::strong_ordering>);
+static_assert(check_constexpr_ops());
+
+static std::string fmt(const Rational &r) {
+    std::ostringstream oss;
+    oss << '[' << r << ']';
+    return oss.str();
+}
+
+static bool check_basics() {
+    Rational r0{};
+    if (r0.num != 0 || r0.den != 1) return false;
+    Rational r1(5);
+    if (r1.num != 5 || r1.den != 1) return false;
+    Rational m1 = 1 + Rational(1, 2);
+    if (m1.num != 3 || m1.den != 2) return false;
+    Rational m2 = Rational(1, 2) - 1;
+    if (m2.num != -1 || m2.den != 2) return false;
+    Rational m3 = 2 * Rational(3, 4);
+    if (m3.num != 3 || m3.den != 2) return false;
+    Rational m4 = Rational(3, 4) / 2;
+    if (m4.num != 3 || m4.den != 8) return false;
+    if (!(1 == Rational(1)) || !(1 < Rational(3, 2))) return false;
+    return true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    if (!check_basics()) {
+        std::cout << "BASIC_FAIL\n";
+    }
+
+    int q;
+    if (!(std::cin >> q)) return 1;
+    while (q--) {
+        char op;
+        if (!(std::cin >> op)) return 1;
+        if (op == 'C' || op == 'U') {
+            long long n, d;
+            if (!(std::cin >> n >> d)) return 1;
+            try {
+                Rational r(n, d);
+                if (op == 'U') r = -r;
+                std::cout << fmt(r) << ' ' << r.num << ' ' << r.den << '\n';
+            } catch (const std::domain_error &) {
+                std::cout << "ERR\n";
+            }
+        } else if (op == 'A') {
+            char aop;
+            long long n1, d1, n2, d2;
+            if (!(std::cin >> aop >> n1 >> d1 >> n2 >> d2)) return 1;
+            try {
+                Rational a(n1, d1), b(n2, d2), res;
+                switch (aop) {
+                case '+': res = a + b; break;
+                case '-': res = a - b; break;
+                case '*': res = a * b; break;
+                case '/': res = a / b; break;
+                default: return 1;
+                }
+                std::cout << fmt(res) << ' ' << res.num << ' ' << res.den << '\n';
+            } catch (const std::domain_error &) {
+                std::cout << "ERR\n";
+            }
+        } else if (op == 'P') {
+            long long n1, d1, n2, d2;
+            if (!(std::cin >> n1 >> d1 >> n2 >> d2)) return 1;
+            Rational a(n1, d1), b(n2, d2);
+            std::strong_ordering ord = a <=> b;
+            int cmp = (ord < 0) ? -1 : (ord > 0 ? 1 : 0);
+            int eq = (a == b) ? 1 : 0;
+            int ne = (a != b) ? 1 : 0;
+            int lt = (a < b) ? 1 : 0;
+            int le = (a <= b) ? 1 : 0;
+            int gt = (a > b) ? 1 : 0;
+            int ge = (a >= b) ? 1 : 0;
+            if (a == b && std::hash<Rational>{}(a) != std::hash<Rational>{}(b)) {
+                std::cout << "HASH_MISMATCH\n";
+            }
+            std::cout << cmp << ' ' << eq << ne << lt << le << gt << ge << '\n';
+        } else if (op == 'H') {
+            int n, m;
+            if (!(std::cin >> n >> m)) return 1;
+            std::unordered_set<Rational> s;
+            std::unordered_map<Rational, int> cnt;
+            for (int i = 0; i < n; i++) {
+                long long num, den;
+                if (!(std::cin >> num >> den)) return 1;
+                Rational r(num, den);
+                s.insert(r);
+                cnt[r]++;
+            }
+            std::cout << s.size();
+            for (int i = 0; i < m; i++) {
+                long long num, den;
+                if (!(std::cin >> num >> den)) return 1;
+                Rational r(num, den);
+                auto it = cnt.find(r);
+                std::cout << ' ' << (it == cnt.end() ? 0 : it->second);
+            }
+            std::cout << '\n';
+        } else {
+            return 1;
+        }
+    }
+    std::cout << "OK\n";
+}
+=== solution cpp
+#include "rational.hpp"
+
+namespace {
+
+constexpr unsigned __int128 u128_abs(__int128 x) {
+    return x < 0 ? 0 - static_cast<unsigned __int128>(x) : static_cast<unsigned __int128>(x);
+}
+
+constexpr unsigned __int128 gcd128(unsigned __int128 a, unsigned __int128 b) {
+    while (b != 0) {
+        unsigned __int128 t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+constexpr void normalize_into(Rational &r, __int128 n, __int128 d) {
+    if (n == 0) {
+        return;
+    }
+    if (d < 0) {
+        n = -n;
+        d = -d;
+    }
+    unsigned __int128 g = gcd128(u128_abs(n), static_cast<unsigned __int128>(d));
+    r.num = static_cast<long long>(n / static_cast<__int128>(g));
+    r.den = static_cast<long long>(d / static_cast<__int128>(g));
+}
+
+constexpr Rational make_reduced(__int128 n, __int128 d) {
+    Rational r;
+    normalize_into(r, n, d);
+    return r;
+}
+
+constexpr Rational add_signed(const Rational &a, const Rational &b, int sign) {
+    unsigned __int128 g = gcd128(static_cast<unsigned __int128>(a.den),
+                                 static_cast<unsigned __int128>(b.den));
+    __int128 da = a.den / static_cast<long long>(g);
+    __int128 db = b.den / static_cast<long long>(g);
+    __int128 num = static_cast<__int128>(a.num) * db +
+                   static_cast<__int128>(sign) * static_cast<__int128>(b.num) * da;
+    __int128 den = static_cast<__int128>(a.den) * db;
+    return make_reduced(num, den);
+}
+
+} // namespace
+
+constexpr Rational::Rational(long long n, long long d) : num(0), den(1) {
+    if (d == 0) {
+        throw std::domain_error("denominator cannot be zero");
+    }
+    normalize_into(*this, n, d);
+}
+
+constexpr Rational Rational::operator-() const {
+    Rational r;
+    r.num = -num;
+    r.den = den;
+    return r;
+}
+
+constexpr Rational operator+(const Rational &a, const Rational &b) {
+    return add_signed(a, b, 1);
+}
+
+constexpr Rational operator-(const Rational &a, const Rational &b) {
+    return add_signed(a, b, -1);
+}
+
+constexpr Rational operator*(const Rational &a, const Rational &b) {
+    return make_reduced(static_cast<__int128>(a.num) * b.num,
+                        static_cast<__int128>(a.den) * b.den);
+}
+
+constexpr Rational operator/(const Rational &a, const Rational &b) {
+    if (b.num == 0) {
+        throw std::domain_error("division by zero");
+    }
+    return make_reduced(static_cast<__int128>(a.num) * b.den,
+                        static_cast<__int128>(a.den) * b.num);
+}
+
+constexpr bool operator==(const Rational &a, const Rational &b) {
+    return a.num == b.num && a.den == b.den;
+}
+
+constexpr std::strong_ordering operator<=>(const Rational &a, const Rational &b) {
+    __int128 lhs = static_cast<__int128>(a.num) * b.den;
+    __int128 rhs = static_cast<__int128>(b.num) * a.den;
+    if (lhs < rhs) {
+        return std::strong_ordering::less;
+    }
+    if (lhs > rhs) {
+        return std::strong_ordering::greater;
+    }
+    return std::strong_ordering::equal;
+}
+
+std::ostream &operator<<(std::ostream &os, const Rational &r) {
+    if (r.den == 1) {
+        return os << r.num;
+    }
+    return os << r.num << '/' << r.den;
+}
+
+std::size_t std::hash<Rational>::operator()(const Rational &r) const noexcept {
+    std::size_t h1 = std::hash<long long>{}(r.num);
+    std::size_t h2 = std::hash<long long>{}(r.den);
+    return h1 ^ (h2 + static_cast<std::size_t>(0x9e3779b97f4a7c15ULL) + (h1 << 6) + (h1 >> 2));
+}
+=== wrong WA cpp
+#include "rational.hpp"
+#include <numeric>
+
+constexpr Rational::Rational(long long n, long long d) : num(0), den(1) {
+    if (d == 0) throw std::domain_error("zero denominator");
+    if (n == 0) return;
+    if (d < 0) { n = -n; d = -d; }
+    long long g = std::gcd(n, d);
+    num = n / g;
+    den = d / g;
+}
+
+constexpr Rational Rational::operator-() const { return Rational(-num, den); }
+
+constexpr Rational operator+(const Rational &a, const Rational &b) {
+    return Rational(a.num * b.den + b.num * a.den, a.den * b.den);
+}
+constexpr Rational operator-(const Rational &a, const Rational &b) {
+    return Rational(a.num * b.den - b.num * a.den, a.den * b.den);
+}
+constexpr Rational operator*(const Rational &a, const Rational &b) {
+    return Rational(a.num * b.num, a.den * b.den);
+}
+constexpr Rational operator/(const Rational &a, const Rational &b) {
+    if (b.num == 0) throw std::domain_error("division by zero");
+    return Rational(a.num * b.den, a.den * b.num);
+}
+constexpr bool operator==(const Rational &a, const Rational &b) {
+    return a.num == b.num && a.den == b.den;
+}
+constexpr std::strong_ordering operator<=>(const Rational &a, const Rational &b) {
+    long double lhs = static_cast<long double>(a.num) / static_cast<long double>(a.den);
+    long double rhs = static_cast<long double>(b.num) / static_cast<long double>(b.den);
+    if (lhs < rhs) return std::strong_ordering::less;
+    if (lhs > rhs) return std::strong_ordering::greater;
+    return std::strong_ordering::equal;
+}
+std::ostream &operator<<(std::ostream &os, const Rational &r) {
+    return r.den == 1 ? (os << r.num) : (os << r.num << '/' << r.den);
+}
+std::size_t std::hash<Rational>::operator()(const Rational &r) const noexcept {
+    return std::hash<long long>{}(r.num) ^ (std::hash<long long>{}(r.den) * 1315423911ULL);
+}
+=== wrong RE cpp
+#include "rational.hpp"
+#include <numeric>
+
+constexpr Rational::Rational(long long n, long long d) : num(0), den(1) {
+    if (d == 0) throw std::domain_error("zero denominator");
+    if (n == 0) return;
+    if (d < 0) { n = -n; d = -d; }
+    long long g = std::gcd(n, d);
+    num = n / g;
+    den = d / g;
+}
+
+constexpr Rational Rational::operator-() const { return Rational(-num, den); }
+
+constexpr Rational operator+(const Rational &a, const Rational &b) {
+    return Rational(a.num * b.den + b.num * a.den, a.den * b.den);
+}
+constexpr Rational operator-(const Rational &a, const Rational &b) {
+    return Rational(a.num * b.den - b.num * a.den, a.den * b.den);
+}
+constexpr Rational operator*(const Rational &a, const Rational &b) {
+    return Rational(a.num * b.num, a.den * b.den);
+}
+constexpr Rational operator/(const Rational &a, const Rational &b) {
+    if (b.num == 0) throw std::domain_error("division by zero");
+    return Rational(a.num * b.den, a.den * b.num);
+}
+constexpr bool operator==(const Rational &a, const Rational &b) {
+    return a.num == b.num && a.den == b.den;
+}
+constexpr std::strong_ordering operator<=>(const Rational &a, const Rational &b) {
+    long long lhs = a.num * b.den;
+    long long rhs = b.num * a.den;
+    if (lhs < rhs) return std::strong_ordering::less;
+    if (lhs > rhs) return std::strong_ordering::greater;
+    return std::strong_ordering::equal;
+}
+std::ostream &operator<<(std::ostream &os, const Rational &r) {
+    return r.den == 1 ? (os << r.num) : (os << r.num << '/' << r.den);
+}
+std::size_t std::hash<Rational>::operator()(const Rational &r) const noexcept {
+    return std::hash<long long>{}(r.num) ^ (std::hash<long long>{}(r.den) << 1);
+}
+=== wrong WA cpp
+#include "rational.hpp"
+#include <numeric>
+
+constexpr Rational::Rational(long long n, long long d) : num(0), den(1) {
+    if (d == 0) throw std::domain_error("zero denominator");
+    if (d < 0) { n = -n; d = -d; }
+    if (n == 0) { num = 0; den = d; return; }
+    long long g = std::gcd(n, d);
+    num = n / g;
+    den = d / g;
+}
+
+constexpr Rational Rational::operator-() const { return Rational(-num, den); }
+
+constexpr Rational operator+(const Rational &a, const Rational &b) {
+    __int128 g = std::gcd(a.den, b.den);
+    __int128 num = static_cast<__int128>(a.num) * (b.den / g) + static_cast<__int128>(b.num) * (a.den / g);
+    __int128 den = static_cast<__int128>(a.den) * (b.den / g);
+    return Rational(static_cast<long long>(num), static_cast<long long>(den));
+}
+constexpr Rational operator-(const Rational &a, const Rational &b) { return a + (-b); }
+constexpr Rational operator*(const Rational &a, const Rational &b) {
+    return Rational(a.num * b.num, a.den * b.den);
+}
+constexpr Rational operator/(const Rational &a, const Rational &b) {
+    if (b.num == 0) throw std::domain_error("division by zero");
+    return Rational(a.num * b.den, a.den * b.num);
+}
+constexpr bool operator==(const Rational &a, const Rational &b) {
+    return a.num == b.num && a.den == b.den;
+}
+constexpr std::strong_ordering operator<=>(const Rational &a, const Rational &b) {
+    __int128 lhs = static_cast<__int128>(a.num) * b.den;
+    __int128 rhs = static_cast<__int128>(b.num) * a.den;
+    if (lhs < rhs) return std::strong_ordering::less;
+    if (lhs > rhs) return std::strong_ordering::greater;
+    return std::strong_ordering::equal;
+}
+std::ostream &operator<<(std::ostream &os, const Rational &r) {
+    return os << r.num << '/' << r.den;
+}
+std::size_t std::hash<Rational>::operator()(const Rational &r) const noexcept {
+    return std::hash<long long>{}(r.num) ^ (std::hash<long long>{}(r.den) + 0x9e3779b9U);
+}
+=== mutants
+[["    if (d == 0) {\n        throw std::domain_error(\"denominator cannot be zero\");\n    }",""],["    if (d < 0) {\n        n = -n;\n        d = -d;\n    }",""],["    if (b.num == 0) {\n        throw std::domain_error(\"division by zero\");\n    }",""],["    if (b.num == 0) {\n        throw std::domain_error(\"division by zero\");\n    }","    if (b.num == 0) {\n        throw std::runtime_error(\"division by zero\");\n    }"],["    __int128 lhs = static_cast<__int128>(a.num) * b.den;","    __int128 lhs = static_cast<__int128>(a.num * b.den);"],["    if (r.den == 1) {\n        return os << r.num;\n    }",""],["return a.num == b.num && a.den == b.den;","return a.num == b.num;"],["    if (lhs < rhs) {\n        return std::strong_ordering::less;\n    }","    if (lhs <= rhs) {\n        return std::strong_ordering::less;\n    }"]]
+=== hints
+Normalize in one helper function called by both the constructor and the arithmetic operators: force `den > 0`, treat `num == 0` as `0/1`, and divide both by their greatest common divisor.
+---
+For `+` and `-`, reduce the two denominators by `g = gcd(a.den, b.den)` first and compute the new numerator in `__int128` so intermediate products fit without overflow.
+---
+In `operator<=>`, compare `static_cast<__int128>(a.num) * b.den` against `static_cast<__int128>(b.num) * a.den` and return `std::strong_ordering::less`, `greater`, or `equal`.
+---
+Because every `Rational` is stored in canonical reduced form with `den > 0`, `operator==` reduces to `a.num == b.num && a.den == b.den`, and `std::hash<Rational>` only needs to combine the hashes of `r.num` and `r.den`.
+=== editorial
+Keeping `Rational` permanently normalized (`den > 0`, `gcd(|num|, den) == 1`, and `0` stored as `0/1`) simplifies every operation:
+
+1. **Construction and normalization**: One `constexpr` helper using `unsigned __int128` handles signs and Euclidean GCD reduction for both the constructor and arithmetic results without signed negation overflow. Throwing `std::domain_error` when `d == 0` or dividing by zero is valid in a `constexpr` function as long as the error branch is not taken during constant evaluation.
+2. **Overflow-free arithmetic and comparison**: For `a ± b`, dividing by `g = gcd(a.den, b.den)` before multiplying and holding intermediate values in `__int128` avoids intermediate `long long` overflow. For `a <=> b`, comparing `(__int128)a.num * b.den` with `(__int128)b.num * a.den` is exact for numerators and denominators up to `10^18` (products up to `10^36 < 2^127`).
+3. **Equality, hashing, and formatting**: Because representations are unique, `operator==` checks `a.num == b.num && a.den == b.den`, and `std::hash<Rational>` mixes the hashes of `r.num` and `r.den`. `operator<<` omits `/1` when `r.den == 1`.
+=== gen
+const nz = (lo, hi) => {
+  let x = 0;
+  while (x === 0) x = r.int(lo, hi);
+  return x;
+};
+const big = () => {
+  const s = r.pick(['', '-']);
+  const hi = r.int(1, 999999998);
+  const lo = String(r.int(0, 999999999)).padStart(9, '0');
+  return `${s}${hi}${lo}`;
+};
+const bigPos = () => `${r.int(1, 999999998)}${String(r.int(0, 999999999)).padStart(9, '0')}`;
+
+const mk = (lines) => `${lines.length}\n${lines.join('\n')}\n`;
+
+const randOps = (n, lim) => {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const kind = r.pick(['C', 'U', 'A', 'P']);
+    if (kind === 'C' || kind === 'U') {
+      out.push(`${kind} ${r.int(-lim, lim)} ${nz(-lim, lim)}`);
+    } else if (kind === 'A') {
+      const op = r.pick(['+', '-', '*', '/']);
+      const n2 = (op === '/' && r.int(0, 9) === 0) ? 0 : r.int(-lim, lim);
+      const d2 = nz(-lim, lim);
+      out.push(`A ${op} ${r.int(-lim, lim)} ${nz(-lim, lim)} ${n2} ${d2}`);
+    } else {
+      const n1 = r.int(-lim, lim), d1 = nz(-lim, lim);
+      if (r.int(0, 4) === 0) {
+        const k = nz(-5, 5);
+        out.push(`P ${n1} ${d1} ${n1 * k} ${d1 * k}`);
+      } else {
+        out.push(`P ${n1} ${d1} ${r.int(-lim, lim)} ${nz(-lim, lim)}`);
+      }
+    }
+  }
+  return mk(out);
+};
+
+const randBigCmp = (n) => {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    if (r.int(0, 3) === 0) {
+      const a = r.int(-1000000, 1000000), b = nz(1, 1000000);
+      const k = nz(-1000000000, 1000000000);
+      out.push(`P ${a} ${b} ${BigInt(a) * BigInt(k)} ${BigInt(b) * BigInt(k)}`);
+    } else {
+      const base = BigInt(bigPos());
+      const num1 = base - BigInt(r.int(1, 5));
+      const den2 = base + BigInt(r.int(1, 5));
+      if (r.int(0, 1) === 0) {
+        out.push(`P ${num1} ${base} ${base} ${den2}`);
+      } else {
+        out.push(`P ${big()} ${bigPos()} ${big()} ${bigPos()}`);
+      }
+    }
+  }
+  return mk(out);
+};
+
+const hashTest = (n, m) => {
+  const vals = [];
+  for (let i = 0; i < n; i++) {
+    vals.push([r.int(-5000, 5000), nz(-5000, 5000)]);
+  }
+  const lines = [`H ${n} ${m}`];
+  for (const [a, b] of vals) {
+    const k = r.int(0, 2) === 0 ? nz(-10, 10) : 1;
+    lines.push(`${a * k} ${b * k}`);
+  }
+  for (let i = 0; i < m; i++) {
+    const [a, b] = r.pick(vals);
+    const k = nz(-5, 5);
+    lines.push(`${a * k} ${b * k}`);
+  }
+  return `1\n${lines.join('\n')}\n`;
+};
+
+const t0 = mk([
+  'C 6 -8',
+  'C 0 -5',
+  'C 5 1',
+  'U 3 -9',
+  'A + 1 2 1 3',
+  'A / 2 3 0 5',
+  'P 2 4 1 2',
+  'P 1 3 1 2',
+  'H 4 3\n2 4\n-1 -2\n0 7\n3 6\n1 2\n0 1\n5 1'
+]);
+
+const t1 = '0\n';
+
+const t2 = mk([
+  'C 0 1', 'C 0 -1', 'C 0 -1000000000000000000', 'C 0 0', 'C 5 0', 'C -5 0',
+  'C 1 1', 'C -1 1', 'C 1 -1', 'C -1 -1', 'C 42 7', 'C -42 -7', 'C 42 -7', 'C -42 7',
+  'U 0 5', 'U 5 -1', 'U -5 1', 'U 0 0',
+  'A + 1 2 -1 2', 'A - 3 4 3 4', 'A * 0 5 7 3', 'A / 0 5 7 3',
+  'A / 1 2 0 5', 'A / 0 1 0 -3', 'A + 1 0 1 2',
+  'H 0 2\n0 1\n1 2',
+  'H 6 4\n0 1\n0 -5\n0 99\n2 4\n-1 -2\n3 -6\n0 1\n1 2\n-1 2\n5 1'
+]);
+
+const t3 = mk([
+  'C 1000000000000000000 -1000000000000000000',
+  'C -999999999999999999 1000000000000000000',
+  'C 1000000000000000000 999999999999999999',
+  'U 1000000000000000000 -999999999999999999',
+  'P 999999999999999999 1000000000000000000 1000000000000000000 1000000000000000001',
+  'P -999999999999999999 1000000000000000000 -1000000000000000000 1000000000000000001',
+  'P 1000000000000000000 333333333333333333 3 1',
+  'P 999999999999999998 1000000000000000000 499999999999999999 500000000000000000',
+  'P 2 3 400000000000000000 600000000000000000',
+  'P -1000000000000000000 999999999999999999 1000000000000000000 -999999999999999999',
+  'P 1000000000000000000 -1 1 -1',
+  'P 999999999999999989 999999999999999999 999999999999999988 999999999999999998',
+  'H 4 2\n1000000000000000000 999999999999999999\n-1000000000000000000 -999999999999999999\n2 3\n400000000000000000 600000000000000000\n1000000000000000000 999999999999999999\n2 3'
+]);
+
+return [
+  t0,
+  t1,
+  t2,
+  t3,
+  randOps(200, 100),
+  randOps(2000, 1000000),
+  randBigCmp(4000),
+  hashTest(20000, 5000),
+  randOps(30000, 1000000000),
+  randOps(100000, 1000000000)
+];

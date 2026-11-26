@@ -1,0 +1,1478 @@
+=== meta
+{"id":"variant","title":"Type-safe variant","kg":25,"ch":"08","langs":["cpp"],"tl":2000,"forbid":[{"msg":"Do not include <variant> or <any>","raw":true,"re":"<\\s*(variant|any)\\s*>"},{"msg":"Do not use std::variant or std::any","raw":false,"re":"\\bstd\\s*::\\s*(variant|any|visit|get_if|holds_alternative|monostate)\\b"}]}
+=== text
+`variant.hpp` declares:
+
+```cpp
+inline constexpr std::size_t variant_npos = static_cast<std::size_t>(-1);
+
+struct BadVariantAccess : std::exception {
+    const char* what() const noexcept override;
+};
+```
+
+Implement a type-safe discriminated union `template <class... Ts> class Variant` in C++20, where `Ts...` is a non-empty pack of distinct, non-cv-qualified object types.
+
+Store the active object in an aligned raw byte buffer (`alignas` for all `Ts...`, sized to the largest alternative) together with a `std::size_t` index. `sizeof(Variant<Ts...>)` must stay bounded by the size of the largest alternative plus the index and alignment padding (do not store separate fields for every alternative).
+
+Required interface and behavior:
+- `Variant()`: value-initializes the first alternative when it is default-constructible.
+- `Variant(U&& value)`: converting constructor constrained so `std::remove_cvref_t<U>` is an exact type in `Ts...` (not `Variant` itself).
+- Copy and move constructors and copy and move assignment operators, supporting trivial, non-trivial, over-aligned, and move-only alternatives (move leaves the source holding the same alternative in its moved-from state).
+- `~Variant()`: trivially destructible whenever all `Ts...` are trivially destructible; otherwise destroys the active alternative if not valueless.
+- `index()` and `valueless_by_exception()`: `index()` returns the 0-based active index, or `variant_npos` when valueless.
+- `holds<T>()`: returns `true` iff `T` is currently active.
+- `emplace<T>(args...)`: destroys the current value (if any), constructs `T` in place, and returns `T&`. If construction (or cross-alternative assignment) throws, the variant remains in the valueless state without leaking.
+- `get<T>()` and `get_if<T>()` (both mutable and `const`): `get` returns a reference or throws `BadVariantAccess`; `get_if` returns a pointer or `nullptr`.
+- `visit(f)` (mutable and `const`): throws `BadVariantAccess` if valueless; otherwise dispatches through a function-pointer table (no `if` chain or recursive index loop) to invoke `f` on the active alternative and return `std::common_type_t<...>`.
+- `operator==`: equal iff both are valueless, or both hold the same alternative and compare equal with `==`.
+
+Do not include `<variant>` or `<any>`, and do not use `std::variant` or `std::any`. Avoid undefined behavior and memory leaks.
+=== header variant.hpp
+#ifndef VARIANT_HPP
+#define VARIANT_HPP
+
+#include <cstddef>
+#include <exception>
+
+inline constexpr std::size_t variant_npos = static_cast<std::size_t>(-1);
+
+struct BadVariantAccess : std::exception {
+    const char* what() const noexcept override {
+        return "bad variant access";
+    }
+};
+
+#endif
+=== starter cpp
+#include "variant.hpp"
+#include <cstddef>
+
+template <class... Ts>
+class Variant {
+public:
+    Variant() {
+        
+    }
+
+    template <class U>
+    Variant(U&& value) {
+        
+    }
+
+    Variant(const Variant& other) {
+        
+    }
+
+    Variant(Variant&& other) noexcept {
+        
+    }
+
+    ~Variant() {
+        
+    }
+
+    Variant& operator=(const Variant& other) {
+        
+    }
+
+    Variant& operator=(Variant&& other) noexcept {
+        
+    }
+
+    std::size_t index() const noexcept {
+        
+    }
+
+    bool valueless_by_exception() const noexcept {
+        
+    }
+
+    template <class T>
+    bool holds() const noexcept {
+        
+    }
+
+    template <class T, class... Args>
+    T& emplace(Args&&... args) {
+        
+    }
+
+    template <class T>
+    T* get_if() noexcept {
+        
+    }
+
+    template <class T>
+    const T* get_if() const noexcept {
+        
+    }
+
+    template <class T>
+    T& get() {
+        
+    }
+
+    template <class T>
+    const T& get() const {
+        
+    }
+
+    template <class F>
+    decltype(auto) visit(F&& f) {
+        
+    }
+
+    template <class F>
+    decltype(auto) visit(F&& f) const {
+        
+    }
+
+    friend bool operator==(const Variant& a, const Variant& b) {
+        
+    }
+};
+=== grader
+#include "variant.hpp"
+#include "solution.cpp"
+
+#include <cstddef>
+#include <cstdio>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+struct Tracked {
+    int* ptr;
+
+    Tracked(int v = 0) : ptr(new int(v)) {}
+    Tracked(const Tracked& o) : ptr(o.ptr ? new int(*o.ptr) : nullptr) {}
+    Tracked(Tracked&& o) noexcept : ptr(std::exchange(o.ptr, nullptr)) {}
+
+    Tracked& operator=(const Tracked& o) {
+        if (this == &o) return *this;
+        int* np = o.ptr ? new int(*o.ptr) : nullptr;
+        delete ptr;
+        ptr = np;
+        return *this;
+    }
+
+    Tracked& operator=(Tracked&& o) noexcept {
+        if (this == &o) return *this;
+        delete ptr;
+        ptr = std::exchange(o.ptr, nullptr);
+        return *this;
+    }
+
+    ~Tracked() {
+        delete ptr;
+    }
+
+    int val() const { return ptr ? *ptr : -999999; }
+
+    friend bool operator==(const Tracked& a, const Tracked& b) {
+        return a.val() == b.val();
+    }
+};
+
+struct alignas(32) OverAligned {
+    long long x;
+    long long pad[3];
+
+    OverAligned(long long v = 0) : x(v), pad{v + 1, v + 2, v + 3} {}
+
+    friend bool operator==(const OverAligned& a, const OverAligned& b) {
+        return a.x == b.x && a.pad[0] == b.pad[0] &&
+               a.pad[1] == b.pad[1] && a.pad[2] == b.pad[2];
+    }
+};
+
+struct Bomb {
+    int v;
+    Bomb(int val, int thr) : v(val) {
+        if (thr) throw std::runtime_error("boom");
+    }
+    friend bool operator==(const Bomb& a, const Bomb& b) { return a.v == b.v; }
+};
+
+struct TrivSmall {
+    int a;
+    double b;
+};
+
+template <int K>
+struct Big {
+    char buf[64];
+};
+
+struct NoDefault {
+    int x;
+    NoDefault() = delete;
+    explicit NoDefault(int v) : x(v) {}
+    friend bool operator==(const NoDefault& a, const NoDefault& b) { return a.x == b.x; }
+};
+
+template <int K>
+struct Tag {
+    int v;
+    friend bool operator==(const Tag&, const Tag&) = default;
+};
+
+struct ThrowCopy {
+    int v;
+    bool arm;
+    ThrowCopy(int val, bool a) : v(val), arm(a) {}
+    ThrowCopy(const ThrowCopy& o) : v(o.v), arm(o.arm) {
+        if (arm) throw std::runtime_error("copy boom");
+    }
+    ThrowCopy(ThrowCopy&& o) noexcept : v(o.v), arm(false) { (void)o; }
+    ThrowCopy& operator=(const ThrowCopy& o) {
+        if (o.arm) throw std::runtime_error("copy assign boom");
+        v = o.v;
+        arm = o.arm;
+        return *this;
+    }
+    ThrowCopy& operator=(ThrowCopy&& o) noexcept {
+        v = o.v;
+        arm = false;
+        (void)o;
+        return *this;
+    }
+    friend bool operator==(const ThrowCopy& a, const ThrowCopy& b) { return a.v == b.v; }
+};
+
+static_assert(std::is_trivially_destructible_v<Variant<int, double, char>>);
+static_assert(std::is_trivially_destructible_v<Variant<TrivSmall, int>>);
+static_assert(!std::is_trivially_destructible_v<Variant<int, Tracked>>);
+static_assert(!std::is_trivially_destructible_v<Variant<int, std::string>>);
+static_assert(sizeof(Variant<Big<0>, Big<1>, Big<2>, Big<3>>) <= 80);
+static_assert(alignof(Variant<char, OverAligned>) >= 32);
+
+using V5 = Variant<int, double, Tracked, OverAligned, Bomb>;
+
+struct ValueVisitor {
+    int operator()(int x) const { return x; }
+    double operator()(double x) const { return x + 0.5; }
+    long long operator()(const Tracked& t) const { return t.val(); }
+    long long operator()(const OverAligned& o) const { return o.x; }
+    int operator()(const Bomb& b) const { return b.v; }
+};
+
+struct MutVisitor {
+    void operator()(int& x) const { x ^= 1; }
+    void operator()(double& x) const { x += 0.5; }
+    void operator()(Tracked& t) const { if (t.ptr) *t.ptr ^= 1; }
+    void operator()(OverAligned& o) const { o.x ^= 1; }
+    void operator()(Bomb& b) const { b.v ^= 1; }
+};
+
+static void dump_slot(const V5& v) {
+    int h0 = v.holds<int>();
+    int h1 = v.holds<double>();
+    int h2 = v.holds<Tracked>();
+    int h3 = v.holds<OverAligned>();
+    int h4 = v.holds<Bomb>();
+    int g0 = v.get_if<int>() != nullptr;
+    int g1 = v.get_if<double>() != nullptr;
+    int g2 = v.get_if<Tracked>() != nullptr;
+    int g3 = v.get_if<OverAligned>() != nullptr;
+    int g4 = v.get_if<Bomb>() != nullptr;
+
+    if (v.valueless_by_exception()) {
+        std::printf("valueless %d %d%d%d%d%d %d%d%d%d%d\n",
+                    v.index() == variant_npos ? 1 : 0,
+                    h0, h1, h2, h3, h4, g0, g1, g2, g3, g4);
+        return;
+    }
+
+    std::printf("idx %zu %d%d%d%d%d %d%d%d%d%d ",
+                v.index(), h0, h1, h2, h3, h4, g0, g1, g2, g3, g4);
+    switch (v.index()) {
+    case 0: std::printf("int %d\n", v.get<int>()); break;
+    case 1: std::printf("dbl %.2f\n", v.get<double>()); break;
+    case 2: std::printf("trk %d\n", v.get<Tracked>().val()); break;
+    case 3: std::printf("oa %lld %lld\n", v.get<OverAligned>().x, v.get<OverAligned>().pad[2]); break;
+    case 4: std::printf("bmb %d\n", v.get<Bomb>().v); break;
+    default: std::printf("badidx\n"); break;
+    }
+}
+
+static void special_checks() {
+    Variant<int, std::unique_ptr<int>> a(std::make_unique<int>(42));
+    Variant<int, std::unique_ptr<int>> b(std::move(a));
+    std::printf("mo %d %d %d\n",
+                a.holds<std::unique_ptr<int>>() ? 1 : 0,
+                a.get<std::unique_ptr<int>>() == nullptr ? 1 : 0,
+                *b.get<std::unique_ptr<int>>());
+    a.emplace<int>(7);
+    a = std::move(b);
+    int vres = a.visit([](auto& x) -> int {
+        using X = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<X, int>) return x;
+        else return x ? *x : -1;
+    });
+    std::printf("mo2 %d\n", vres);
+
+    Variant<NoDefault, int> u(NoDefault(11));
+    Variant<NoDefault, int> w(NoDefault(11));
+    std::printf("nd %d %d\n", u == w ? 1 : 0, u.get<NoDefault>().x);
+    u.emplace<int>(5);
+    std::printf("nd2 %d %d\n", u == w ? 1 : 0, u.get<int>());
+
+    Variant<Tag<0>, Tag<1>, Tag<2>, Tag<3>, Tag<4>,
+            Tag<5>, Tag<6>, Tag<7>, Tag<8>, Tag<9>> t10(Tag<0>{3});
+    int sum = 0;
+    auto add_tag = [&](const auto& tg) -> int { return tg.v; };
+    sum += t10.visit(add_tag);
+    t10.emplace<Tag<5>>(53);
+    sum += t10.visit(add_tag);
+    t10.emplace<Tag<9>>(93);
+    sum += t10.visit(add_tag);
+    std::printf("t10 %d\n", sum);
+
+    Variant<int, ThrowCopy> p(10);
+    Variant<int, ThrowCopy> q(0);
+    q.emplace<ThrowCopy>(99, true);
+    try {
+        p = q;
+        std::printf("tc unexpected\n");
+    } catch (const std::runtime_error&) {
+        std::printf("tc %d %d\n",
+                    p.valueless_by_exception() ? 1 : 0,
+                    q.get<ThrowCopy>().v);
+    }
+}
+
+int main() {
+    int run_special = 0;
+    if (std::scanf("%d", &run_special) != 1) return 1;
+    if (run_special) special_checks();
+
+    int q = 0;
+    if (std::scanf("%d", &q) != 1) return 1;
+
+    {
+        V5 slots[8];
+        while (q--) {
+            char op;
+            int k;
+            if (std::scanf(" %c %d", &op, &k) != 2) return 1;
+            switch (op) {
+            case 'D':
+                dump_slot(slots[k]);
+                break;
+            case 'I': {
+                int v;
+                if (std::scanf("%d", &v) != 1) return 1;
+                std::printf("I %d\n", slots[k].emplace<int>(v));
+                break;
+            }
+            case 'F': {
+                int v;
+                if (std::scanf("%d", &v) != 1) return 1;
+                std::printf("F %.2f\n", slots[k].emplace<double>(v * 0.5));
+                break;
+            }
+            case 'T': {
+                int v;
+                if (std::scanf("%d", &v) != 1) return 1;
+                std::printf("T %d\n", slots[k].emplace<Tracked>(v).val());
+                break;
+            }
+            case 'O': {
+                int v;
+                if (std::scanf("%d", &v) != 1) return 1;
+                std::printf("O %lld\n", slots[k].emplace<OverAligned>(v).x);
+                break;
+            }
+            case 'B': {
+                int v, thr;
+                if (std::scanf("%d %d", &v, &thr) != 2) return 1;
+                try {
+                    std::printf("B ok %d\n", slots[k].emplace<Bomb>(v, thr).v);
+                } catch (const std::runtime_error&) {
+                    std::printf("B threw\n");
+                }
+                break;
+            }
+            case 'c': {
+                int tp, v;
+                if (std::scanf("%d %d", &tp, &v) != 2) return 1;
+                if (tp == 0) {
+                    V5 tmp(v);
+                    slots[k] = std::move(tmp);
+                } else if (tp == 1) {
+                    V5 tmp(v * 0.5);
+                    slots[k] = std::move(tmp);
+                } else if (tp == 2) {
+                    V5 tmp(Tracked{v});
+                    slots[k] = std::move(tmp);
+                } else if (tp == 3) {
+                    V5 tmp(OverAligned{v});
+                    slots[k] = std::move(tmp);
+                } else {
+                    V5 tmp(Bomb(v, 0));
+                    slots[k] = std::move(tmp);
+                }
+                std::printf("c %zu\n", slots[k].index());
+                break;
+            }
+            case 'G': {
+                int tp;
+                if (std::scanf("%d", &tp) != 1) return 1;
+                const V5& cv = slots[k];
+                try {
+                    if (tp == 0) std::printf("G %d %d\n", slots[k].get<int>(), cv.get<int>());
+                    else if (tp == 1) std::printf("G %.2f %.2f\n", slots[k].get<double>(), cv.get<double>());
+                    else if (tp == 2) std::printf("G %d %d\n", slots[k].get<Tracked>().val(), cv.get<Tracked>().val());
+                    else if (tp == 3) std::printf("G %lld %lld\n", slots[k].get<OverAligned>().x, cv.get<OverAligned>().x);
+                    else std::printf("G %d %d\n", slots[k].get<Bomb>().v, cv.get<Bomb>().v);
+                } catch (const BadVariantAccess&) {
+                    std::printf("G bad\n");
+                }
+                break;
+            }
+            case 'V': {
+                const V5& cv = slots[k];
+                try {
+                    double r = cv.visit(ValueVisitor{});
+                    std::printf("V %.2f\n", r);
+                } catch (const BadVariantAccess&) {
+                    std::printf("V bad\n");
+                }
+                break;
+            }
+            case 'M': {
+                try {
+                    slots[k].visit(MutVisitor{});
+                    std::printf("M ok\n");
+                } catch (const BadVariantAccess&) {
+                    std::printf("M bad\n");
+                }
+                break;
+            }
+            case 'A': {
+                int src;
+                if (std::scanf("%d", &src) != 1) return 1;
+                slots[k] = slots[src];
+                break;
+            }
+            case 'N': {
+                int src;
+                if (std::scanf("%d", &src) != 1) return 1;
+                slots[k] = std::move(slots[src]);
+                break;
+            }
+            case 'K': {
+                int src;
+                if (std::scanf("%d", &src) != 1) return 1;
+                V5 copy(slots[src]);
+                std::printf("K %d\n", copy == slots[src] ? 1 : 0);
+                slots[k] = copy;
+                break;
+            }
+            case 'L': {
+                int src;
+                if (std::scanf("%d", &src) != 1) return 1;
+                V5 moved(std::move(slots[src]));
+                slots[k] = std::move(moved);
+                break;
+            }
+            case 'E': {
+                int b;
+                if (std::scanf("%d", &b) != 1) return 1;
+                std::printf("E %d %d\n", slots[k] == slots[b] ? 1 : 0, slots[k] != slots[b] ? 1 : 0);
+                break;
+            }
+            default:
+                return 1;
+            }
+        }
+    }
+
+    return 0;
+}
+=== solution cpp
+#include "variant.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <new>
+#include <type_traits>
+#include <utility>
+
+namespace detail {
+
+template <class T, class... Us>
+struct TypeIndex;
+
+template <class T>
+struct TypeIndex<T> {
+    static constexpr std::size_t value = variant_npos;
+};
+
+template <class T, class U, class... Us>
+struct TypeIndex<T, U, Us...> {
+    static constexpr std::size_t value =
+        std::is_same_v<T, U> ? 0
+        : (TypeIndex<T, Us...>::value == variant_npos
+               ? variant_npos
+               : 1 + TypeIndex<T, Us...>::value);
+};
+
+template <std::size_t I, class... Us>
+struct NthType;
+
+template <class U, class... Us>
+struct NthType<0, U, Us...> {
+    using type = U;
+};
+
+template <std::size_t I, class U, class... Us>
+struct NthType<I, U, Us...> : NthType<I - 1, Us...> {};
+
+template <class T, class... Us>
+inline constexpr bool contains_v = (std::is_same_v<T, Us> || ...);
+
+} // namespace detail
+
+template <class... Ts>
+class Variant {
+    static_assert(sizeof...(Ts) > 0, "Variant requires at least one type");
+
+    using First = typename detail::NthType<0, Ts...>::type;
+    static constexpr std::size_t max_size = std::max({sizeof(Ts)...});
+    static constexpr std::size_t max_align = std::max({alignof(Ts)...});
+
+    alignas(max_align) std::byte storage_[max_size];
+    std::size_t index_ = variant_npos;
+
+    template <class T>
+    static void destroy_one(void* p) noexcept {
+        std::launder(reinterpret_cast<T*>(p))->~T();
+    }
+
+    template <class T>
+    static void copy_construct_one(void* dst, const void* src) {
+        ::new (dst) T(*std::launder(reinterpret_cast<const T*>(src)));
+    }
+
+    template <class T>
+    static void move_construct_one(void* dst, void* src) {
+        ::new (dst) T(std::move(*std::launder(reinterpret_cast<T*>(src))));
+    }
+
+    template <class T>
+    static void copy_assign_one(void* dst, const void* src) {
+        *std::launder(reinterpret_cast<T*>(dst)) =
+            *std::launder(reinterpret_cast<const T*>(src));
+    }
+
+    template <class T>
+    static void move_assign_one(void* dst, void* src) {
+        *std::launder(reinterpret_cast<T*>(dst)) =
+            std::move(*std::launder(reinterpret_cast<T*>(src)));
+    }
+
+    template <class T>
+    static bool eq_one(const void* a, const void* b) {
+        return *std::launder(reinterpret_cast<const T*>(a)) ==
+               *std::launder(reinterpret_cast<const T*>(b));
+    }
+
+    void destroy() noexcept {
+        if (index_ == variant_npos) return;
+        static constexpr void (*table[])(void*) noexcept = { &destroy_one<Ts>... };
+        table[index_](storage_);
+        index_ = variant_npos;
+    }
+
+public:
+    Variant() noexcept(std::is_nothrow_default_constructible_v<First>)
+        requires std::is_default_constructible_v<First>
+    {
+        ::new (static_cast<void*>(storage_)) First();
+        index_ = 0;
+    }
+
+    template <class U, class T = std::remove_cvref_t<U>>
+        requires (!std::is_same_v<T, Variant> &&
+                  detail::contains_v<T, Ts...> &&
+                  std::is_constructible_v<T, U&&>)
+    Variant(U&& value) noexcept(std::is_nothrow_constructible_v<T, U&&>) {
+        ::new (static_cast<void*>(storage_)) T(std::forward<U>(value));
+        index_ = detail::TypeIndex<T, Ts...>::value;
+    }
+
+    Variant(const Variant& other)
+        requires (std::is_copy_constructible_v<Ts> && ...)
+    {
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, const void*) = { &copy_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+    }
+
+    Variant(Variant&& other) noexcept((std::is_nothrow_move_constructible_v<Ts> && ...))
+        requires (std::is_move_constructible_v<Ts> && ...)
+    {
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, void*) = { &move_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+    }
+
+    ~Variant() requires (std::is_trivially_destructible_v<Ts> && ...) = default;
+
+    ~Variant() {
+        destroy();
+    }
+
+    Variant& operator=(const Variant& other)
+        requires ((std::is_copy_constructible_v<Ts> && ...) && (std::is_copy_assignable_v<Ts> && ...))
+    {
+        if (this == &other) return *this;
+        if (other.index_ == variant_npos) {
+            destroy();
+            return *this;
+        }
+        if (index_ == other.index_) {
+            static constexpr void (*assign_table[])(void*, const void*) = { &copy_assign_one<Ts>... };
+            assign_table[index_](storage_, other.storage_);
+            return *this;
+        }
+        destroy();
+        static constexpr void (*copy_table[])(void*, const void*) = { &copy_construct_one<Ts>... };
+        copy_table[other.index_](storage_, other.storage_);
+        index_ = other.index_;
+        return *this;
+    }
+
+    Variant& operator=(Variant&& other) noexcept((std::is_nothrow_move_constructible_v<Ts> && ...) &&
+                                                 (std::is_nothrow_move_assignable_v<Ts> && ...))
+        requires ((std::is_move_constructible_v<Ts> && ...) && (std::is_move_assignable_v<Ts> && ...))
+    {
+        if (this == &other) return *this;
+        if (other.index_ == variant_npos) {
+            destroy();
+            return *this;
+        }
+        if (index_ == other.index_) {
+            static constexpr void (*assign_table[])(void*, void*) = { &move_assign_one<Ts>... };
+            assign_table[index_](storage_, other.storage_);
+            return *this;
+        }
+        destroy();
+        static constexpr void (*move_table[])(void*, void*) = { &move_construct_one<Ts>... };
+        move_table[other.index_](storage_, other.storage_);
+        index_ = other.index_;
+        return *this;
+    }
+
+    std::size_t index() const noexcept { return index_; }
+    bool valueless_by_exception() const noexcept { return index_ == variant_npos; }
+
+    template <class T>
+        requires detail::contains_v<T, Ts...>
+    bool holds() const noexcept {
+        return index_ == detail::TypeIndex<T, Ts...>::value;
+    }
+
+    template <class T, class... Args>
+        requires (detail::contains_v<T, Ts...> && std::is_constructible_v<T, Args&&...>)
+    T& emplace(Args&&... args) {
+        destroy();
+        T* ptr = ::new (static_cast<void*>(storage_)) T(std::forward<Args>(args)...);
+        index_ = detail::TypeIndex<T, Ts...>::value;
+        return *ptr;
+    }
+
+    template <class T>
+        requires detail::contains_v<T, Ts...>
+    T* get_if() noexcept {
+        if (index_ != detail::TypeIndex<T, Ts...>::value) return nullptr;
+        return std::launder(reinterpret_cast<T*>(storage_));
+    }
+
+    template <class T>
+        requires detail::contains_v<T, Ts...>
+    const T* get_if() const noexcept {
+        if (index_ != detail::TypeIndex<T, Ts...>::value) return nullptr;
+        return std::launder(reinterpret_cast<const T*>(storage_));
+    }
+
+    template <class T>
+        requires detail::contains_v<T, Ts...>
+    T& get() {
+        T* p = get_if<T>();
+        if (!p) throw BadVariantAccess{};
+        return *p;
+    }
+
+    template <class T>
+        requires detail::contains_v<T, Ts...>
+    const T& get() const {
+        const T* p = get_if<T>();
+        if (!p) throw BadVariantAccess{};
+        return *p;
+    }
+
+    template <class F>
+    decltype(auto) visit(F&& f) {
+        if (index_ == variant_npos) throw BadVariantAccess{};
+        using R = std::common_type_t<std::invoke_result_t<F&&, Ts&>...>;
+        using Fn = R (*)(std::remove_reference_t<F>*, void*);
+        static constexpr Fn table[] = {
+            +[](std::remove_reference_t<F>* vis, void* p) -> R {
+                return static_cast<R>(
+                    std::invoke(static_cast<F&&>(*vis), *std::launder(reinterpret_cast<Ts*>(p)))
+                );
+            }...
+        };
+        return table[index_](std::addressof(f), storage_);
+    }
+
+    template <class F>
+    decltype(auto) visit(F&& f) const {
+        if (index_ == variant_npos) throw BadVariantAccess{};
+        using R = std::common_type_t<std::invoke_result_t<F&&, const Ts&>...>;
+        using Fn = R (*)(std::remove_reference_t<F>*, const void*);
+        static constexpr Fn table[] = {
+            +[](std::remove_reference_t<F>* vis, const void* p) -> R {
+                return static_cast<R>(
+                    std::invoke(static_cast<F&&>(*vis), *std::launder(reinterpret_cast<const Ts*>(p)))
+                );
+            }...
+        };
+        return table[index_](std::addressof(f), storage_);
+    }
+
+    friend bool operator==(const Variant& a, const Variant& b) {
+        if (a.index_ != b.index_) return false;
+        if (a.index_ == variant_npos) return true;
+        static constexpr bool (*table[])(const void*, const void*) = { &eq_one<Ts>... };
+        return table[a.index_](a.storage_, b.storage_);
+    }
+};
+=== wrong LEAK cpp
+#include "variant.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <new>
+#include <type_traits>
+#include <utility>
+
+namespace detail {
+
+template <class T, class... Us>
+struct TypeIndex;
+
+template <class T>
+struct TypeIndex<T> {
+    static constexpr std::size_t value = variant_npos;
+};
+
+template <class T, class U, class... Us>
+struct TypeIndex<T, U, Us...> {
+    static constexpr std::size_t value =
+        std::is_same_v<T, U> ? 0
+        : (TypeIndex<T, Us...>::value == variant_npos
+               ? variant_npos
+               : 1 + TypeIndex<T, Us...>::value);
+};
+
+template <std::size_t I, class... Us>
+struct NthType;
+
+template <class U, class... Us>
+struct NthType<0, U, Us...> {
+    using type = U;
+};
+
+template <std::size_t I, class U, class... Us>
+struct NthType<I, U, Us...> : NthType<I - 1, Us...> {};
+
+template <class T, class... Us>
+inline constexpr bool contains_v = (std::is_same_v<T, Us> || ...);
+
+} // namespace detail
+
+template <class... Ts>
+class Variant {
+    using First = typename detail::NthType<0, Ts...>::type;
+    static constexpr std::size_t max_size = std::max({sizeof(Ts)...});
+    static constexpr std::size_t max_align = std::max({alignof(Ts)...});
+
+    alignas(max_align) std::byte storage_[max_size];
+    std::size_t index_ = variant_npos;
+
+    template <class T>
+    static void destroy_one(void* p) noexcept {
+        std::launder(reinterpret_cast<T*>(p))->~T();
+    }
+
+    template <class T>
+    static void copy_construct_one(void* dst, const void* src) {
+        ::new (dst) T(*std::launder(reinterpret_cast<const T*>(src)));
+    }
+
+    template <class T>
+    static void move_construct_one(void* dst, void* src) {
+        ::new (dst) T(std::move(*std::launder(reinterpret_cast<T*>(src))));
+    }
+
+    template <class T>
+    static bool eq_one(const void* a, const void* b) {
+        return *std::launder(reinterpret_cast<const T*>(a)) ==
+               *std::launder(reinterpret_cast<const T*>(b));
+    }
+
+    void destroy() noexcept {
+        if (index_ == variant_npos) return;
+        static constexpr void (*table[])(void*) noexcept = { &destroy_one<Ts>... };
+        table[index_](storage_);
+        index_ = variant_npos;
+    }
+
+public:
+    Variant() requires std::is_default_constructible_v<First> {
+        ::new (static_cast<void*>(storage_)) First();
+        index_ = 0;
+    }
+
+    template <class U, class T = std::remove_cvref_t<U>>
+        requires (!std::is_same_v<T, Variant> && detail::contains_v<T, Ts...>)
+    Variant(U&& value) {
+        ::new (static_cast<void*>(storage_)) T(std::forward<U>(value));
+        index_ = detail::TypeIndex<T, Ts...>::value;
+    }
+
+    Variant(const Variant& other) requires (std::is_copy_constructible_v<Ts> && ...) {
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, const void*) = { &copy_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+    }
+
+    Variant(Variant&& other) noexcept((std::is_nothrow_move_constructible_v<Ts> && ...))
+        requires (std::is_move_constructible_v<Ts> && ...)
+    {
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, void*) = { &move_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+    }
+
+    ~Variant() requires (std::is_trivially_destructible_v<Ts> && ...) = default;
+    ~Variant() {
+        // Bug: forgets to destroy active alternative when Variant goes out of scope.
+    }
+
+    Variant& operator=(const Variant& other) requires (std::is_copy_constructible_v<Ts> && ...) {
+        if (this == &other) return *this;
+        destroy();
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, const void*) = { &copy_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+        return *this;
+    }
+
+    Variant& operator=(Variant&& other) noexcept((std::is_nothrow_move_constructible_v<Ts> && ...))
+        requires (std::is_move_constructible_v<Ts> && ...)
+    {
+        if (this == &other) return *this;
+        destroy();
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, void*) = { &move_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+        return *this;
+    }
+
+    std::size_t index() const noexcept { return index_; }
+    bool valueless_by_exception() const noexcept { return index_ == variant_npos; }
+
+    template <class T>
+    bool holds() const noexcept { return index_ == detail::TypeIndex<T, Ts...>::value; }
+
+    template <class T, class... Args>
+    T& emplace(Args&&... args) {
+        destroy();
+        T* ptr = ::new (static_cast<void*>(storage_)) T(std::forward<Args>(args)...);
+        index_ = detail::TypeIndex<T, Ts...>::value;
+        return *ptr;
+    }
+
+    template <class T>
+    T* get_if() noexcept {
+        if (index_ != detail::TypeIndex<T, Ts...>::value) return nullptr;
+        return std::launder(reinterpret_cast<T*>(storage_));
+    }
+
+    template <class T>
+    const T* get_if() const noexcept {
+        if (index_ != detail::TypeIndex<T, Ts...>::value) return nullptr;
+        return std::launder(reinterpret_cast<const T*>(storage_));
+    }
+
+    template <class T>
+    T& get() {
+        T* p = get_if<T>();
+        if (!p) throw BadVariantAccess{};
+        return *p;
+    }
+
+    template <class T>
+    const T& get() const {
+        const T* p = get_if<T>();
+        if (!p) throw BadVariantAccess{};
+        return *p;
+    }
+
+    template <class F>
+    decltype(auto) visit(F&& f) {
+        if (index_ == variant_npos) throw BadVariantAccess{};
+        using R = std::common_type_t<std::invoke_result_t<F&&, Ts&>...>;
+        using Fn = R (*)(std::remove_reference_t<F>*, void*);
+        static constexpr Fn table[] = {
+            +[](std::remove_reference_t<F>* vis, void* p) -> R {
+                return static_cast<R>(std::invoke(static_cast<F&&>(*vis), *std::launder(reinterpret_cast<Ts*>(p))));
+            }...
+        };
+        return table[index_](std::addressof(f), storage_);
+    }
+
+    template <class F>
+    decltype(auto) visit(F&& f) const {
+        if (index_ == variant_npos) throw BadVariantAccess{};
+        using R = std::common_type_t<std::invoke_result_t<F&&, const Ts&>...>;
+        using Fn = R (*)(std::remove_reference_t<F>*, const void*);
+        static constexpr Fn table[] = {
+            +[](std::remove_reference_t<F>* vis, const void* p) -> R {
+                return static_cast<R>(std::invoke(static_cast<F&&>(*vis), *std::launder(reinterpret_cast<const Ts*>(p))));
+            }...
+        };
+        return table[index_](std::addressof(f), storage_);
+    }
+
+    friend bool operator==(const Variant& a, const Variant& b) {
+        if (a.index_ != b.index_) return false;
+        if (a.index_ == variant_npos) return true;
+        static constexpr bool (*table[])(const void*, const void*) = { &eq_one<Ts>... };
+        return table[a.index_](a.storage_, b.storage_);
+    }
+};
+=== wrong WA cpp
+#include "variant.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <new>
+#include <type_traits>
+#include <utility>
+
+namespace detail {
+
+template <class T, class... Us>
+struct TypeIndex;
+
+template <class T>
+struct TypeIndex<T> {
+    static constexpr std::size_t value = variant_npos;
+};
+
+template <class T, class U, class... Us>
+struct TypeIndex<T, U, Us...> {
+    static constexpr std::size_t value =
+        std::is_same_v<T, U> ? 0
+        : (TypeIndex<T, Us...>::value == variant_npos
+               ? variant_npos
+               : 1 + TypeIndex<T, Us...>::value);
+};
+
+template <std::size_t I, class... Us>
+struct NthType;
+
+template <class U, class... Us>
+struct NthType<0, U, Us...> {
+    using type = U;
+};
+
+template <std::size_t I, class U, class... Us>
+struct NthType<I, U, Us...> : NthType<I - 1, Us...> {};
+
+template <class T, class... Us>
+inline constexpr bool contains_v = (std::is_same_v<T, Us> || ...);
+
+} // namespace detail
+
+template <class... Ts>
+class Variant {
+    using First = typename detail::NthType<0, Ts...>::type;
+    static constexpr std::size_t max_size = std::max({sizeof(Ts)...});
+    static constexpr std::size_t max_align = std::max({alignof(Ts)...});
+
+    alignas(max_align) std::byte storage_[max_size];
+    std::size_t index_ = variant_npos;
+
+    template <class T>
+    static void destroy_one(void* p) noexcept {
+        std::launder(reinterpret_cast<T*>(p))->~T();
+    }
+
+    template <class T>
+    static void copy_construct_one(void* dst, const void* src) {
+        ::new (dst) T(*std::launder(reinterpret_cast<const T*>(src)));
+    }
+
+    template <class T>
+    static void move_construct_one(void* dst, void* src) {
+        ::new (dst) T(std::move(*std::launder(reinterpret_cast<T*>(src))));
+    }
+
+    template <class T>
+    static bool eq_one(const void* a, const void* b) {
+        return *std::launder(reinterpret_cast<const T*>(a)) ==
+               *std::launder(reinterpret_cast<const T*>(b));
+    }
+
+    void destroy() noexcept {
+        if (index_ == variant_npos) return;
+        static constexpr void (*table[])(void*) noexcept = { &destroy_one<Ts>... };
+        table[index_](storage_);
+        index_ = variant_npos;
+    }
+
+public:
+    Variant() requires std::is_default_constructible_v<First> {
+        ::new (static_cast<void*>(storage_)) First();
+        index_ = 0;
+    }
+
+    template <class U, class T = std::remove_cvref_t<U>>
+        requires (!std::is_same_v<T, Variant> && detail::contains_v<T, Ts...>)
+    Variant(U&& value) {
+        ::new (static_cast<void*>(storage_)) T(std::forward<U>(value));
+        index_ = detail::TypeIndex<T, Ts...>::value;
+    }
+
+    Variant(const Variant& other) requires (std::is_copy_constructible_v<Ts> && ...) {
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, const void*) = { &copy_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+    }
+
+    Variant(Variant&& other) noexcept((std::is_nothrow_move_constructible_v<Ts> && ...))
+        requires (std::is_move_constructible_v<Ts> && ...)
+    {
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, void*) = { &move_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+    }
+
+    ~Variant() requires (std::is_trivially_destructible_v<Ts> && ...) = default;
+    ~Variant() { destroy(); }
+
+    Variant& operator=(const Variant& other) requires (std::is_copy_constructible_v<Ts> && ...) {
+        if (this == &other) return *this;
+        destroy();
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, const void*) = { &copy_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+        return *this;
+    }
+
+    Variant& operator=(Variant&& other) noexcept((std::is_nothrow_move_constructible_v<Ts> && ...))
+        requires (std::is_move_constructible_v<Ts> && ...)
+    {
+        if (this == &other) return *this;
+        destroy();
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, void*) = { &move_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+        return *this;
+    }
+
+    std::size_t index() const noexcept { return index_; }
+    bool valueless_by_exception() const noexcept { return index_ == variant_npos; }
+
+    template <class T>
+    bool holds() const noexcept { return index_ == detail::TypeIndex<T, Ts...>::value; }
+
+    template <class T, class... Args>
+    T& emplace(Args&&... args) {
+        destroy();
+        T* ptr = ::new (static_cast<void*>(storage_)) T(std::forward<Args>(args)...);
+        index_ = detail::TypeIndex<T, Ts...>::value;
+        return *ptr;
+    }
+
+    template <class T>
+    T* get_if() noexcept {
+        if (index_ != detail::TypeIndex<T, Ts...>::value) return nullptr;
+        return std::launder(reinterpret_cast<T*>(storage_));
+    }
+
+    template <class T>
+    const T* get_if() const noexcept {
+        if (index_ != detail::TypeIndex<T, Ts...>::value) return nullptr;
+        return std::launder(reinterpret_cast<const T*>(storage_));
+    }
+
+    template <class T>
+    T& get() {
+        T* p = get_if<T>();
+        if (!p) throw BadVariantAccess{};
+        return *p;
+    }
+
+    template <class T>
+    const T& get() const {
+        const T* p = get_if<T>();
+        if (!p) throw BadVariantAccess{};
+        return *p;
+    }
+
+    template <class F>
+    decltype(auto) visit(F&& f) {
+        if (index_ == variant_npos) throw BadVariantAccess{};
+        using R = std::common_type_t<std::invoke_result_t<F&&, Ts&>...>;
+        using Fn = R (*)(std::remove_reference_t<F>*, void*);
+        static constexpr Fn table[] = {
+            +[](std::remove_reference_t<F>* vis, void* p) -> R {
+                return static_cast<R>(std::invoke(static_cast<F&&>(*vis), *std::launder(reinterpret_cast<Ts*>(p))));
+            }...
+        };
+        return table[index_](std::addressof(f), storage_);
+    }
+
+    template <class F>
+    decltype(auto) visit(F&& f) const {
+        if (index_ == variant_npos) throw BadVariantAccess{};
+        using R = std::common_type_t<std::invoke_result_t<F&&, const Ts&>...>;
+        using Fn = R (*)(std::remove_reference_t<F>*, const void*);
+        static constexpr Fn table[] = {
+            +[](std::remove_reference_t<F>* vis, const void* p) -> R {
+                return static_cast<R>(std::invoke(static_cast<F&&>(*vis), *std::launder(reinterpret_cast<const Ts*>(p))));
+            }...
+        };
+        return table[index_](std::addressof(f), storage_);
+    }
+
+    friend bool operator==(const Variant& a, const Variant& b) {
+        // Bug: treats valueless variants as unequal to everything, even another valueless variant.
+        if (a.index_ == variant_npos || b.index_ == variant_npos) return false;
+        if (a.index_ != b.index_) return false;
+        static constexpr bool (*table[])(const void*, const void*) = { &eq_one<Ts>... };
+        return table[a.index_](a.storage_, b.storage_);
+    }
+};
+=== wrong RE cpp
+#include "variant.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <new>
+#include <type_traits>
+#include <utility>
+
+namespace detail {
+
+template <class T, class... Us>
+struct TypeIndex;
+
+template <class T>
+struct TypeIndex<T> {
+    static constexpr std::size_t value = variant_npos;
+};
+
+template <class T, class U, class... Us>
+struct TypeIndex<T, U, Us...> {
+    static constexpr std::size_t value =
+        std::is_same_v<T, U> ? 0
+        : (TypeIndex<T, Us...>::value == variant_npos
+               ? variant_npos
+               : 1 + TypeIndex<T, Us...>::value);
+};
+
+template <std::size_t I, class... Us>
+struct NthType;
+
+template <class U, class... Us>
+struct NthType<0, U, Us...> {
+    using type = U;
+};
+
+template <std::size_t I, class U, class... Us>
+struct NthType<I, U, Us...> : NthType<I - 1, Us...> {};
+
+template <class T, class... Us>
+inline constexpr bool contains_v = (std::is_same_v<T, Us> || ...);
+
+} // namespace detail
+
+template <class... Ts>
+class Variant {
+    using First = typename detail::NthType<0, Ts...>::type;
+    static constexpr std::size_t max_size = std::max({sizeof(Ts)...});
+    static constexpr std::size_t max_align = std::max({alignof(Ts)...});
+
+    alignas(max_align) std::byte storage_[max_size];
+    std::size_t index_ = variant_npos;
+
+    template <class T>
+    static void destroy_one(void* p) noexcept {
+        std::launder(reinterpret_cast<T*>(p))->~T();
+    }
+
+    template <class T>
+    static void copy_construct_one(void* dst, const void* src) {
+        ::new (dst) T(*std::launder(reinterpret_cast<const T*>(src)));
+    }
+
+    template <class T>
+    static void move_construct_one(void* dst, void* src) {
+        ::new (dst) T(std::move(*std::launder(reinterpret_cast<T*>(src))));
+    }
+
+    template <class T>
+    static bool eq_one(const void* a, const void* b) {
+        return *std::launder(reinterpret_cast<const T*>(a)) ==
+               *std::launder(reinterpret_cast<const T*>(b));
+    }
+
+    void destroy() noexcept {
+        if (index_ == variant_npos) return;
+        static constexpr void (*table[])(void*) noexcept = { &destroy_one<Ts>... };
+        table[index_](storage_);
+        index_ = variant_npos;
+    }
+
+public:
+    Variant() requires std::is_default_constructible_v<First> {
+        ::new (static_cast<void*>(storage_)) First();
+        index_ = 0;
+    }
+
+    template <class U, class T = std::remove_cvref_t<U>>
+        requires (!std::is_same_v<T, Variant> && detail::contains_v<T, Ts...>)
+    Variant(U&& value) {
+        ::new (static_cast<void*>(storage_)) T(std::forward<U>(value));
+        index_ = detail::TypeIndex<T, Ts...>::value;
+    }
+
+    Variant(const Variant& other) requires (std::is_copy_constructible_v<Ts> && ...) {
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, const void*) = { &copy_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+    }
+
+    Variant(Variant&& other) noexcept((std::is_nothrow_move_constructible_v<Ts> && ...))
+        requires (std::is_move_constructible_v<Ts> && ...)
+    {
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, void*) = { &move_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+    }
+
+    ~Variant() requires (std::is_trivially_destructible_v<Ts> && ...) = default;
+    ~Variant() { destroy(); }
+
+    Variant& operator=(const Variant& other) requires (std::is_copy_constructible_v<Ts> && ...) {
+        if (this == &other) return *this;
+        destroy();
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, const void*) = { &copy_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+        return *this;
+    }
+
+    Variant& operator=(Variant&& other) noexcept((std::is_nothrow_move_constructible_v<Ts> && ...))
+        requires (std::is_move_constructible_v<Ts> && ...)
+    {
+        if (this == &other) return *this;
+        destroy();
+        if (other.index_ != variant_npos) {
+            static constexpr void (*table[])(void*, void*) = { &move_construct_one<Ts>... };
+            table[other.index_](storage_, other.storage_);
+            index_ = other.index_;
+        }
+        return *this;
+    }
+
+    std::size_t index() const noexcept { return index_; }
+    bool valueless_by_exception() const noexcept { return index_ == variant_npos; }
+
+    template <class T>
+    bool holds() const noexcept { return index_ == detail::TypeIndex<T, Ts...>::value; }
+
+    template <class T, class... Args>
+    T& emplace(Args&&... args) {
+        destroy();
+        T* ptr = ::new (static_cast<void*>(storage_)) T(std::forward<Args>(args)...);
+        index_ = detail::TypeIndex<T, Ts...>::value;
+        return *ptr;
+    }
+
+    template <class T>
+    T* get_if() noexcept {
+        if (index_ != detail::TypeIndex<T, Ts...>::value) return nullptr;
+        return std::launder(reinterpret_cast<T*>(storage_));
+    }
+
+    template <class T>
+    const T* get_if() const noexcept {
+        if (index_ != detail::TypeIndex<T, Ts...>::value) return nullptr;
+        return std::launder(reinterpret_cast<const T*>(storage_));
+    }
+
+    template <class T>
+    T& get() {
+        T* p = get_if<T>();
+        if (!p) throw BadVariantAccess{};
+        return *p;
+    }
+
+    template <class T>
+    const T& get() const {
+        const T* p = get_if<T>();
+        if (!p) throw BadVariantAccess{};
+        return *p;
+    }
+
+    template <class F>
+    decltype(auto) visit(F&& f) {
+        // Bug: forgets valueless check and indexes table[variant_npos].
+        using R = std::common_type_t<std::invoke_result_t<F&&, Ts&>...>;
+        using Fn = R (*)(std::remove_reference_t<F>*, void*);
+        static constexpr Fn table[] = {
+            +[](std::remove_reference_t<F>* vis, void* p) -> R {
+                return static_cast<R>(std::invoke(static_cast<F&&>(*vis), *std::launder(reinterpret_cast<Ts*>(p))));
+            }...
+        };
+        return table[index_](std::addressof(f), storage_);
+    }
+
+    template <class F>
+    decltype(auto) visit(F&& f) const {
+        // Bug: forgets valueless check and indexes table[variant_npos].
+        using R = std::common_type_t<std::invoke_result_t<F&&, const Ts&>...>;
+        using Fn = R (*)(std::remove_reference_t<F>*, const void*);
+        static constexpr Fn table[] = {
+            +[](std::remove_reference_t<F>* vis, const void* p) -> R {
+                return static_cast<R>(std::invoke(static_cast<F&&>(*vis), *std::launder(reinterpret_cast<const Ts*>(p))));
+            }...
+        };
+        return table[index_](std::addressof(f), storage_);
+    }
+
+    friend bool operator==(const Variant& a, const Variant& b) {
+        if (a.index_ != b.index_) return false;
+        if (a.index_ == variant_npos) return true;
+        static constexpr bool (*table[])(const void*, const void*) = { &eq_one<Ts>... };
+        return table[a.index_](a.storage_, b.storage_);
+    }
+};
+=== mutants
+[["        index_ = variant_npos;\n    }","    }"],["        if (index_ == variant_npos) throw BadVariantAccess{};\n        using R = std::common_type_t<std::invoke_result_t<F&&, Ts&>...>;","        using R = std::common_type_t<std::invoke_result_t<F&&, Ts&>...>;"],["        if (a.index_ == variant_npos) return true;","        if (a.index_ == variant_npos) return false;"],["        if (other.index_ != variant_npos) {\n            static constexpr void (*table[])(void*, const void*) = { &copy_construct_one<Ts>... };\n            table[other.index_](storage_, other.storage_);\n            index_ = other.index_;\n        }","        static constexpr void (*table[])(void*, const void*) = { &copy_construct_one<Ts>... };\n        table[other.index_](storage_, other.storage_);\n        index_ = other.index_;"],["        destroy();\n        static constexpr void (*copy_table[])(void*, const void*) = { &copy_construct_one<Ts>... };","        static constexpr void (*copy_table[])(void*, const void*) = { &copy_construct_one<Ts>... };"],["    T& emplace(Args&&... args) {\n        destroy();","    T& emplace(Args&&... args) {\n        index_ = variant_npos;"],["        ::new (static_cast<void*>(storage_)) First();\n        index_ = 0;","        ::new (static_cast<void*>(storage_)) First();"]]
+=== hints
+Store the active object in an `alignas` `std::byte` buffer sized to `max(sizeof(Ts)...)`, paired with a `std::size_t` index (`variant_npos` when valueless).
+---
+In `emplace` and cross-type assignment, destroy the current value and set the index to `variant_npos` *before* running placement `new`, so a throwing constructor leaves the variant safely valueless. Use `std::launder` when casting the buffer back to `T*`.
+---
+Implement `visit`, destruction, copy/move operations, and `operator==` with `static constexpr` arrays of function pointers (`+[]...`), and declare a C++20 `requires`-constrained `= default` destructor for trivial destructibility.
+=== editorial
+A `Variant<Ts...>` overlays all alternatives in a single `alignas(max_align)` buffer of `std::byte` sized to `max(sizeof(Ts)...)`, paired with a `std::size_t` index (`variant_npos` when valueless). Because the storage is a raw byte array rather than separate fields or a tuple, `sizeof` stays bounded by one alternative plus the tag and padding, and `std::launder` yields valid pointers to the placement-newed object.
+
+In C++20, declaring `~Variant() requires (std::is_trivially_destructible_v<Ts> && ...) = default;` alongside the fallback `~Variant() { destroy(); }` preserves trivial destructibility whenever every alternative is trivially destructible. Calling `destroy()` and resetting `index_ = variant_npos` before constructing a new object in `emplace` or cross-type assignment ensures no leaks or double-destructions if construction throws, leaving the variant cleanly in the valueless state.
+
+Runtime dispatch for `visit`, destruction, copy/move, and `==` uses `static constexpr` tables of function pointers built via pack expansions (`+[]...`), achieving O(1) indirect dispatch without `if`/recursive index chains and returning `std::common_type_t<std::invoke_result_t<F&&, ...>...>` from `visit`.
+=== gen
+const genOps = (n, allowThrow) => {
+    const out = [];
+    const cmds = allowThrow
+        ? ['I', 'F', 'T', 'O', 'B', 'c', 'G', 'V', 'M', 'A', 'N', 'K', 'L', 'E', 'D']
+        : ['I', 'F', 'T', 'O', 'c', 'G', 'V', 'M', 'A', 'N', 'K', 'L', 'E'];
+    for (let i = 0; i < n; i++) {
+        const op = r.pick(cmds);
+        const k = r.int(0, 7);
+        if (op === 'I' || op === 'F' || op === 'T' || op === 'O') {
+            out.push(`${op} ${k} ${r.int(-100000, 100000)}`);
+        } else if (op === 'B') {
+            const thr = r.int(0, 3) === 0 ? 1 : 0;
+            out.push(`B ${k} ${r.int(-1000, 1000)} ${thr}`);
+        } else if (op === 'c') {
+            out.push(`c ${k} ${r.int(0, 4)} ${r.int(-1000, 1000)}`);
+        } else if (op === 'G') {
+            out.push(`G ${k} ${r.int(0, 4)}`);
+        } else if (op === 'A' || op === 'N' || op === 'K' || op === 'L' || op === 'E') {
+            out.push(`${op} ${k} ${r.int(0, 7)}`);
+        } else {
+            out.push(`${op} ${k}`);
+        }
+    }
+    return `1\n${out.length}\n${out.join('\n')}\n`;
+};
+
+const matrix = [];
+const put = (k, t, v) => {
+    if (t === 0) matrix.push(`I ${k} ${v}`);
+    else if (t === 1) matrix.push(`F ${k} ${v}`);
+    else if (t === 2) matrix.push(`T ${k} ${v}`);
+    else if (t === 3) matrix.push(`O ${k} ${v}`);
+    else matrix.push(`B ${k} ${v} 0`);
+};
+for (let a = 0; a < 5; a++) {
+    for (let b = 0; b < 5; b++) {
+        put(0, a, a * 10 + 1);
+        put(1, b, b * 10 + 2);
+        matrix.push('A 0 1', 'D 0', 'E 0 1');
+        put(0, a, a * 10 + 3);
+        matrix.push('N 0 1', 'D 0', 'V 0');
+    }
+}
+
+return [
+    '0\n9\nI 0 10\nF 1 5\nT 2 42\nV 0\nV 1\nG 2 2\nG 2 0\nE 0 1\nD 2\n',
+    '1\n1\nD 0\n',
+    '1\n18\nT 0 100\nB 0 5 1\nD 0\nV 0\nM 0\nG 0 0\nG 0 4\nK 1 0\nD 1\nE 0 1\nI 2 7\nE 0 2\nA 2 0\nD 2\nN 3 0\nD 3\nI 0 55\nD 0\n',
+    '1\n14\nI 0 -2147483648\nV 0\nM 0\nD 0\nI 1 2147483647\nV 1\nM 1\nD 1\nO 2 987654321\nK 3 2\nL 4 3\nE 2 4\nV 4\nD 4\n',
+    '1\n15\nc 0 0 12\nc 1 1 -7\nc 2 2 33\nc 3 3 44\nc 4 4 55\nA 2 2\nN 2 2\nA 4 4\nN 4 4\nD 0\nD 1\nD 2\nD 3\nD 4\nE 2 2\n',
+    `1\n${matrix.length}\n${matrix.join('\n')}\n`,
+    genOps(80, true),
+    genOps(500, true),
+    genOps(5000, true),
+    genOps(50000, true)
+];

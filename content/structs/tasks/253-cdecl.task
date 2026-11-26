@@ -1,0 +1,1568 @@
+=== meta
+{"id": "cdecl", "title": "Struct layout engine", "kg": 25, "ch": "02", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Write the part of a compiler that lays out structures: given C definitions of `struct` and `union`, answer `sizeof` and `offsetof` queries exactly as GCC does on x86-64 Linux (System V ABI).
+
+**Input.** First come definitions, then a line `%%`, then queries, one per line. Definitions are free-form text, tokens may be separated by any whitespace. Every top-level definition has the form
+
+    struct TAG { members };      or      union TAG { members };
+
+A member is one of:
+
+- `TYPE d1, d2, ...;` where each declarator is `*...* NAME [N1][N2]...`, optionally followed by `: WIDTH` (a bit-field; then there are no `*` and no `[]`);
+- `TYPE : WIDTH;` an unnamed bit-field, `WIDTH` may be `0`;
+- `struct { members } d1, ...;` or `union { ... } ...;` a member of an unnamed nested type;
+- `struct { members };` or `union { members };` an anonymous member: its fields are accessed as if they were fields of the enclosing record.
+
+`TYPE` is `struct TAG`, `union TAG`, or one of `char`, `signed char`, `unsigned char`, `short`, `short int`, `unsigned short`, `int`, `signed`, `unsigned`, `unsigned int`, `long`, `long int`, `unsigned long`, `long long`, `unsigned long long`, `float`, `double`.
+
+The definitions are valid C: tags are unique, a record type is used without `*` only after its definition is complete, pointers may point to tags that are defined later or never, bit-fields have integer types and widths from `1` to the bit size of the type (unnamed ones from `0`), names inside one record (including fields of anonymous members) are unique, and every record has at least one named field. No type is larger than `10^15` bytes.
+
+**Layout rules.**
+
+- Sizes and alignments: `char` 1, `short` 2, `int` and `float` 4, `long`, `long long`, `double` and every pointer 8; signedness does not matter. An array has the alignment of its element.
+- A `struct` places members in order. An ordinary member goes to the next offset that is a multiple of its alignment. A `union` places every member at offset 0.
+- A bit-field of type `T` with width `w` is placed at the current *bit* offset if bits `[off, off + w)` stay within one aligned unit of `sizeof(T)` bytes; otherwise it starts at the next multiple of `8 * sizeof(T)` bits. The next member starts right after its last bit (an ordinary member then rounds up to its alignment as usual).
+- An unnamed bit-field of width `0` moves the current offset up to the next multiple of `8 * sizeof(T)` bits.
+- A named bit-field raises the alignment of the record to `alignof(T)`. Unnamed bit-fields, including zero-width ones, do not affect the alignment.
+- The alignment of a record is the largest alignment of its members (at least 1). Its size is the number of bytes up to the last used bit, rounded up to a multiple of its alignment.
+
+**Queries.**
+
+- `sizeof TAG`: print the size and the alignment.
+- `offsetof TAG PATH`: `PATH` is `name`, optionally followed by indices `[i]`, then optionally `.name` and so on, with no spaces, for example `hdr.items[2][0].len`. Indexing may stop early (`m[1]` of `int m[3][4]` is a row). Print the byte offset of the selected object from the start of `TAG`. If the path ends at a bit-field, print `B.b`: its first bit is bit `b` (0 = least significant) of byte `B`.
+
+If the tag is unknown or incomplete, a name is missing, an index is out of range, or you index or select `.` from something that is not an array or a record (a pointer, a bit-field, a scalar), print `error`.
+
+Input is at most 2 MB, there are at most `10^5` queries, every line is at most 64 KB.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main(void) {
+    // Read the whole input, parse the definitions up to "%%", then answer the queries.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <sstream>
+#include <string>
+
+int main() {
+    std::stringstream in;
+    in << std::cin.rdbuf();
+    std::string text = in.str();
+    // Parse the definitions up to "%%", then answer the queries.
+
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+/* Every allocation is remembered and freed at exit. */
+static void **pool;
+static size_t npool, cpool;
+static void *xalloc(size_t n) {
+    void *p = calloc(1, n ? n : 1);
+    if (!p) exit(1);
+    if (npool == cpool) {
+        cpool = cpool ? cpool * 2 : 256;
+        void **q = realloc(pool, cpool * sizeof *pool);
+        if (!q) exit(1);
+        pool = q;
+    }
+    return pool[npool++] = p;
+}
+static void free_all(void) {
+    for (size_t i = 0; i < npool; i++) free(pool[i]);
+    free(pool);
+}
+
+enum { T_PRIM, T_PTR, T_ARRAY, T_REC };
+typedef struct Rec Rec;
+typedef struct Type {
+    int kind, is_int;
+    long long size, align, n;   /* n: array length */
+    struct Type *elem;
+    Rec *rec;
+} Type;
+typedef struct Member {
+    const char *name;           /* NULL: unnamed bit-field or anonymous struct/union */
+    Type *type;
+    long long bit;              /* offset in bits from the start of the record */
+    int width;                  /* -1: not a bit-field */
+} Member;
+struct Rec {
+    const char *tag;
+    int is_union, complete;
+    Member *m;
+    int nm, cm;
+    long long bits, align, size;
+};
+
+/* ---------- tokens ---------- */
+static char *src;
+static size_t pos;
+static char tok[256];
+static void next(void) {
+    while (src[pos] && isspace((unsigned char)src[pos])) pos++;
+    size_t n = 0;
+    if (isalnum((unsigned char)src[pos]) || src[pos] == '_')
+        while ((isalnum((unsigned char)src[pos]) || src[pos] == '_') && n < sizeof tok - 1) tok[n++] = src[pos++];
+    else if (src[pos]) tok[n++] = src[pos++];
+    tok[n] = 0;
+}
+static int is(const char *s) { return strcmp(tok, s) == 0; }
+static char *dup(const char *s) { size_t n = strlen(s) + 1; char *p = xalloc(n); memcpy(p, s, n); return p; }
+
+/* ---------- records ---------- */
+static Rec **recs;
+static int nrecs, crecs;
+static Rec *find_tag(const char *tag) {
+    for (int i = 0; i < nrecs; i++) if (strcmp(recs[i]->tag, tag) == 0) return recs[i];
+    return NULL;
+}
+static Rec *tag_rec(const char *tag, int is_union) {
+    Rec *r = find_tag(tag);
+    if (r) return r;
+    r = xalloc(sizeof *r);
+    r->tag = dup(tag);
+    r->is_union = is_union;
+    if (nrecs == crecs) {
+        crecs = crecs ? crecs * 2 : 64;
+        Rec **q = realloc(recs, crecs * sizeof *q);
+        if (!q) exit(1);
+        recs = q;
+    }
+    return recs[nrecs++] = r;
+}
+static Type *rec_type(Rec *r) {
+    Type *t = xalloc(sizeof *t);
+    t->kind = T_REC;
+    t->rec = r;
+    t->size = r->size;
+    t->align = r->align;
+    return t;
+}
+static long long up(long long x, long long a) { return (x + a - 1) / a * a; }
+
+static void add(Rec *r, const char *name, Type *t, int width) {
+    if (r->nm == r->cm) {
+        int c = r->cm ? r->cm * 2 : 8;
+        Member *q = xalloc(c * sizeof *q);
+        if (r->nm) memcpy(q, r->m, r->nm * sizeof *q);
+        r->m = q;
+        r->cm = c;
+    }
+    Member *m = &r->m[r->nm++];
+    m->name = name;
+    m->type = t;
+    m->width = width;
+    long long at = r->is_union ? 0 : r->bits, unit = 8 * t->size, end;
+    if (width < 0) {                      /* ordinary member */
+        at = up(at, 8 * t->align);
+        end = at + 8 * t->size;
+        if (t->align > r->align) r->align = t->align;
+    } else if (width == 0) {              /* closes the current unit */
+        at = up(at, unit);
+        end = at;
+    } else {
+        if (at / unit != (at + width - 1) / unit) at = up(at, unit);
+        end = at + width;
+        if (name && t->align > r->align) r->align = t->align;
+    }
+    m->bit = at;
+    if (end > r->bits) r->bits = end;
+}
+static void finish(Rec *r) {
+    if (!r->align) r->align = 1;
+    r->size = up((r->bits + 7) / 8, r->align);
+    r->complete = 1;
+}
+
+/* ---------- declarations ---------- */
+static Type *prim(void) {
+    int sign = 0, uns = 0, c = 0, s = 0, i = 0, l = 0, f = 0, d = 0, any = 0;
+    for (;; next(), any = 1) {
+        if (is("signed")) sign++;
+        else if (is("unsigned")) uns++;
+        else if (is("char")) c++;
+        else if (is("short")) s++;
+        else if (is("int")) i++;
+        else if (is("long")) l++;
+        else if (is("float")) f++;
+        else if (is("double")) d++;
+        else break;
+    }
+    if (!any) return NULL;
+    Type *t = xalloc(sizeof *t);
+    t->kind = T_PRIM;
+    t->is_int = !(f || d);
+    t->size = c ? 1 : s ? 2 : l ? 8 : d ? 8 : 4;
+    t->align = t->size;
+    (void)sign; (void)uns; (void)i;
+    return t;
+}
+static void members(Rec *r);
+static Rec *anon_rec(int is_union) {
+    Rec *r = xalloc(sizeof *r);
+    r->is_union = is_union;
+    next();                               /* { */
+    members(r);
+    next();                               /* } */
+    finish(r);
+    return r;
+}
+static Type *declarator(Type *base, const char **name, int *width) {
+    Type *t = base;
+    while (is("*")) {
+        Type *p = xalloc(sizeof *p);
+        p->kind = T_PTR;
+        p->size = p->align = 8;
+        t = p;
+        next();
+    }
+    *name = dup(tok);
+    next();
+    long long dims[64];
+    int nd = 0;
+    while (is("[")) {
+        next();
+        dims[nd++] = atoll(tok);
+        next(); next();                   /* number ] */
+    }
+    for (int k = nd - 1; k >= 0; k--) {
+        Type *a = xalloc(sizeof *a);
+        a->kind = T_ARRAY;
+        a->n = dims[k];
+        a->elem = t;
+        a->size = dims[k] * t->size;
+        a->align = t->align;
+        t = a;
+    }
+    *width = -1;
+    if (is(":")) { next(); *width = atoi(tok); next(); }
+    return t;
+}
+static void members(Rec *r) {
+    while (!is("}")) {
+        Type *base;
+        if (is("struct") || is("union")) {
+            int u = is("union");
+            next();
+            if (is("{")) {
+                base = rec_type(anon_rec(u));
+                if (is(";")) { add(r, NULL, base, -1); next(); continue; }
+            } else {
+                Rec *x = tag_rec(tok, u);
+                next();
+                base = rec_type(x);
+            }
+        } else base = prim();
+        if (is(":")) {                    /* unnamed bit-field */
+            next();
+            add(r, NULL, base, atoi(tok));
+            next(); next();               /* width ; */
+            continue;
+        }
+        for (;;) {
+            const char *name;
+            int width;
+            Type *t = declarator(base, &name, &width);
+            add(r, name, t, width);
+            if (is(",")) { next(); continue; }
+            next();                       /* ; */
+            break;
+        }
+    }
+}
+static void definitions(void) {
+    next();
+    while (tok[0]) {
+        int u = is("union");
+        next();
+        Rec *r = tag_rec(tok, u);
+        next(); next();                   /* tag { */
+        members(r);
+        next(); next();                   /* } ; */
+        finish(r);
+    }
+}
+
+/* ---------- queries ---------- */
+static Member *lookup(Rec *r, const char *name, size_t len, long long *bit) {
+    for (int i = 0; i < r->nm; i++) {
+        Member *m = &r->m[i];
+        if (m->name) {
+            if (strlen(m->name) == len && memcmp(m->name, name, len) == 0) { *bit += m->bit; return m; }
+        } else if (m->width < 0) {        /* anonymous struct or union */
+            long long b = *bit + m->bit;
+            Member *x = lookup(m->type->rec, name, len, &b);
+            if (x) { *bit = b; return x; }
+        }
+    }
+    return NULL;
+}
+static int offset(Rec *r, const char *p, long long *bit, int *bitfield) {
+    Type *t = NULL;
+    Member *m = NULL;
+    *bit = 0;
+    for (;;) {
+        if (!r) return 0;
+        size_t n = 0;
+        while (isalnum((unsigned char)p[n]) || p[n] == '_') n++;
+        if (!n) return 0;
+        m = lookup(r, p, n, bit);
+        if (!m) return 0;
+        t = m->type;
+        p += n;
+        while (*p == '[') {
+            if (m->width >= 0 || t->kind != T_ARRAY) return 0;
+            char *e;
+            long long i = strtoll(p + 1, &e, 10);
+            if (*e != ']' || i < 0 || i >= t->n) return 0;
+            t = t->elem;
+            *bit += i * 8 * t->size;
+            p = e + 1;
+        }
+        if (*p != '.') break;
+        if (m->width >= 0 || t->kind != T_REC || !t->rec->complete) return 0;
+        r = t->rec;
+        m = NULL;
+        p++;
+    }
+    if (*p) return 0;
+    *bitfield = m && m->width >= 0 && t == m->type;
+    return 1;
+}
+
+int main(void) {
+    size_t cap = 1 << 16, len = 0;
+    src = malloc(cap);
+    if (!src) return 1;
+    for (size_t k; (k = fread(src + len, 1, cap - len - 1, stdin)) > 0;) {
+        len += k;
+        if (cap - len < 2) {
+            char *q = realloc(src, cap *= 2);
+            if (!q) return 1;
+            src = q;
+        }
+    }
+    src[len] = 0;
+    char *sep = strstr(src, "%%");
+    char *q = sep ? sep + 2 : src + len;
+    if (sep) *sep = 0;
+    definitions();
+    for (char *line = strtok(q, "\n"); line; line = strtok(NULL, "\n")) {
+        static char cmd[16], name[256], path[1 << 16];
+        int k = sscanf(line, "%15s %255s %65535s", cmd, name, path);
+        if (k < 2) continue;
+        Rec *r = find_tag(name);
+        if (strcmp(cmd, "sizeof") == 0 && k == 2) {
+            if (r && r->complete) printf("%lld %lld\n", r->size, r->align);
+            else puts("error");
+        } else if (strcmp(cmd, "offsetof") == 0 && k == 3) {
+            long long bit;
+            int bf;
+            if (r && r->complete && offset(r, path, &bit, &bf)) {
+                if (bf) printf("%lld.%lld\n", bit / 8, bit % 8);
+                else printf("%lld\n", bit / 8);
+            } else puts("error");
+        }
+    }
+    free(src);
+    free(recs);
+    free_all();
+    return 0;
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+/* Every allocation is remembered and freed at exit. */
+static void **pool;
+static size_t npool, cpool;
+static void *xalloc(size_t n) {
+    void *p = calloc(1, n ? n : 1);
+    if (!p) exit(1);
+    if (npool == cpool) {
+        cpool = cpool ? cpool * 2 : 256;
+        void **q = realloc(pool, cpool * sizeof *pool);
+        if (!q) exit(1);
+        pool = q;
+    }
+    return pool[npool++] = p;
+}
+static void free_all(void) {
+    for (size_t i = 0; i < npool; i++) free(pool[i]);
+    free(pool);
+}
+
+enum { T_PRIM, T_PTR, T_ARRAY, T_REC };
+typedef struct Rec Rec;
+typedef struct Type {
+    int kind, is_int;
+    long long size, align, n;   /* n: array length */
+    struct Type *elem;
+    Rec *rec;
+} Type;
+typedef struct Member {
+    const char *name;           /* NULL: unnamed bit-field or anonymous struct/union */
+    Type *type;
+    long long bit;              /* offset in bits from the start of the record */
+    int width;                  /* -1: not a bit-field */
+} Member;
+struct Rec {
+    const char *tag;
+    int is_union, complete;
+    Member *m;
+    int nm, cm;
+    long long bits, align, size;
+};
+
+/* ---------- tokens ---------- */
+static char *src;
+static size_t pos;
+static char tok[256];
+static void next(void) {
+    while (src[pos] && isspace((unsigned char)src[pos])) pos++;
+    size_t n = 0;
+    if (isalnum((unsigned char)src[pos]) || src[pos] == '_')
+        while ((isalnum((unsigned char)src[pos]) || src[pos] == '_') && n < sizeof tok - 1) tok[n++] = src[pos++];
+    else if (src[pos]) tok[n++] = src[pos++];
+    tok[n] = 0;
+}
+static int is(const char *s) { return strcmp(tok, s) == 0; }
+static char *dup(const char *s) { size_t n = strlen(s) + 1; char *p = xalloc(n); memcpy(p, s, n); return p; }
+
+/* ---------- records ---------- */
+static Rec **recs;
+static int nrecs, crecs;
+static Rec *find_tag(const char *tag) {
+    for (int i = 0; i < nrecs; i++) if (strcmp(recs[i]->tag, tag) == 0) return recs[i];
+    return NULL;
+}
+static Rec *tag_rec(const char *tag, int is_union) {
+    Rec *r = find_tag(tag);
+    if (r) return r;
+    r = xalloc(sizeof *r);
+    r->tag = dup(tag);
+    r->is_union = is_union;
+    if (nrecs == crecs) {
+        crecs = crecs ? crecs * 2 : 64;
+        Rec **q = realloc(recs, crecs * sizeof *q);
+        if (!q) exit(1);
+        recs = q;
+    }
+    return recs[nrecs++] = r;
+}
+static Type *rec_type(Rec *r) {
+    Type *t = xalloc(sizeof *t);
+    t->kind = T_REC;
+    t->rec = r;
+    t->size = r->size;
+    t->align = r->align;
+    return t;
+}
+static long long up(long long x, long long a) { return (x + a - 1) / a * a; }
+
+static void add(Rec *r, const char *name, Type *t, int width) {
+    if (r->nm == r->cm) {
+        int c = r->cm ? r->cm * 2 : 8;
+        Member *q = xalloc(c * sizeof *q);
+        if (r->nm) memcpy(q, r->m, r->nm * sizeof *q);
+        r->m = q;
+        r->cm = c;
+    }
+    Member *m = &r->m[r->nm++];
+    m->name = name;
+    m->type = t;
+    m->width = width;
+    long long at = r->is_union ? 0 : r->bits, unit = 8 * t->size, end;
+    if (width < 0) {                      /* ordinary member */
+        at = up(at, 8 * t->align);
+        end = at + 8 * t->size;
+        if (t->align > r->align) r->align = t->align;
+    } else if (width == 0) {              /* closes the current unit */
+        at = up(at, unit);
+        end = at;
+    } else {
+        if (at / unit != (at + width - 1) / unit) at = up(at, unit);
+        end = at + width;
+        if (t->align > r->align) r->align = t->align;
+    }
+    m->bit = at;
+    if (end > r->bits) r->bits = end;
+}
+static void finish(Rec *r) {
+    if (!r->align) r->align = 1;
+    r->size = up((r->bits + 7) / 8, r->align);
+    r->complete = 1;
+}
+
+/* ---------- declarations ---------- */
+static Type *prim(void) {
+    int sign = 0, uns = 0, c = 0, s = 0, i = 0, l = 0, f = 0, d = 0, any = 0;
+    for (;; next(), any = 1) {
+        if (is("signed")) sign++;
+        else if (is("unsigned")) uns++;
+        else if (is("char")) c++;
+        else if (is("short")) s++;
+        else if (is("int")) i++;
+        else if (is("long")) l++;
+        else if (is("float")) f++;
+        else if (is("double")) d++;
+        else break;
+    }
+    if (!any) return NULL;
+    Type *t = xalloc(sizeof *t);
+    t->kind = T_PRIM;
+    t->is_int = !(f || d);
+    t->size = c ? 1 : s ? 2 : l ? 8 : d ? 8 : 4;
+    t->align = t->size;
+    (void)sign; (void)uns; (void)i;
+    return t;
+}
+static void members(Rec *r);
+static Rec *anon_rec(int is_union) {
+    Rec *r = xalloc(sizeof *r);
+    r->is_union = is_union;
+    next();                               /* { */
+    members(r);
+    next();                               /* } */
+    finish(r);
+    return r;
+}
+static Type *declarator(Type *base, const char **name, int *width) {
+    Type *t = base;
+    while (is("*")) {
+        Type *p = xalloc(sizeof *p);
+        p->kind = T_PTR;
+        p->size = p->align = 8;
+        t = p;
+        next();
+    }
+    *name = dup(tok);
+    next();
+    long long dims[64];
+    int nd = 0;
+    while (is("[")) {
+        next();
+        dims[nd++] = atoll(tok);
+        next(); next();                   /* number ] */
+    }
+    for (int k = nd - 1; k >= 0; k--) {
+        Type *a = xalloc(sizeof *a);
+        a->kind = T_ARRAY;
+        a->n = dims[k];
+        a->elem = t;
+        a->size = dims[k] * t->size;
+        a->align = t->align;
+        t = a;
+    }
+    *width = -1;
+    if (is(":")) { next(); *width = atoi(tok); next(); }
+    return t;
+}
+static void members(Rec *r) {
+    while (!is("}")) {
+        Type *base;
+        if (is("struct") || is("union")) {
+            int u = is("union");
+            next();
+            if (is("{")) {
+                base = rec_type(anon_rec(u));
+                if (is(";")) { add(r, NULL, base, -1); next(); continue; }
+            } else {
+                Rec *x = tag_rec(tok, u);
+                next();
+                base = rec_type(x);
+            }
+        } else base = prim();
+        if (is(":")) {                    /* unnamed bit-field */
+            next();
+            add(r, NULL, base, atoi(tok));
+            next(); next();               /* width ; */
+            continue;
+        }
+        for (;;) {
+            const char *name;
+            int width;
+            Type *t = declarator(base, &name, &width);
+            add(r, name, t, width);
+            if (is(",")) { next(); continue; }
+            next();                       /* ; */
+            break;
+        }
+    }
+}
+static void definitions(void) {
+    next();
+    while (tok[0]) {
+        int u = is("union");
+        next();
+        Rec *r = tag_rec(tok, u);
+        next(); next();                   /* tag { */
+        members(r);
+        next(); next();                   /* } ; */
+        finish(r);
+    }
+}
+
+/* ---------- queries ---------- */
+static Member *lookup(Rec *r, const char *name, size_t len, long long *bit) {
+    for (int i = 0; i < r->nm; i++) {
+        Member *m = &r->m[i];
+        if (m->name) {
+            if (strlen(m->name) == len && memcmp(m->name, name, len) == 0) { *bit += m->bit; return m; }
+        } else if (m->width < 0) {        /* anonymous struct or union */
+            long long b = *bit + m->bit;
+            Member *x = lookup(m->type->rec, name, len, &b);
+            if (x) { *bit = b; return x; }
+        }
+    }
+    return NULL;
+}
+static int offset(Rec *r, const char *p, long long *bit, int *bitfield) {
+    Type *t = NULL;
+    Member *m = NULL;
+    *bit = 0;
+    for (;;) {
+        if (!r) return 0;
+        size_t n = 0;
+        while (isalnum((unsigned char)p[n]) || p[n] == '_') n++;
+        if (!n) return 0;
+        m = lookup(r, p, n, bit);
+        if (!m) return 0;
+        t = m->type;
+        p += n;
+        while (*p == '[') {
+            if (m->width >= 0 || t->kind != T_ARRAY) return 0;
+            char *e;
+            long long i = strtoll(p + 1, &e, 10);
+            if (*e != ']' || i < 0 || i >= t->n) return 0;
+            t = t->elem;
+            *bit += i * 8 * t->size;
+            p = e + 1;
+        }
+        if (*p != '.') break;
+        if (m->width >= 0 || t->kind != T_REC || !t->rec->complete) return 0;
+        r = t->rec;
+        m = NULL;
+        p++;
+    }
+    if (*p) return 0;
+    *bitfield = m && m->width >= 0 && t == m->type;
+    return 1;
+}
+
+int main(void) {
+    size_t cap = 1 << 16, len = 0;
+    src = malloc(cap);
+    if (!src) return 1;
+    for (size_t k; (k = fread(src + len, 1, cap - len - 1, stdin)) > 0;) {
+        len += k;
+        if (cap - len < 2) {
+            char *q = realloc(src, cap *= 2);
+            if (!q) return 1;
+            src = q;
+        }
+    }
+    src[len] = 0;
+    char *sep = strstr(src, "%%");
+    char *q = sep ? sep + 2 : src + len;
+    if (sep) *sep = 0;
+    definitions();
+    for (char *line = strtok(q, "\n"); line; line = strtok(NULL, "\n")) {
+        static char cmd[16], name[256], path[1 << 16];
+        int k = sscanf(line, "%15s %255s %65535s", cmd, name, path);
+        if (k < 2) continue;
+        Rec *r = find_tag(name);
+        if (strcmp(cmd, "sizeof") == 0 && k == 2) {
+            if (r && r->complete) printf("%lld %lld\n", r->size, r->align);
+            else puts("error");
+        } else if (strcmp(cmd, "offsetof") == 0 && k == 3) {
+            long long bit;
+            int bf;
+            if (r && r->complete && offset(r, path, &bit, &bf)) {
+                if (bf) printf("%lld.%lld\n", bit / 8, bit % 8);
+                else printf("%lld\n", bit / 8);
+            } else puts("error");
+        }
+    }
+    free(src);
+    free(recs);
+    free_all();
+    return 0;
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+/* Every allocation is remembered and freed at exit. */
+static void **pool;
+static size_t npool, cpool;
+static void *xalloc(size_t n) {
+    void *p = calloc(1, n ? n : 1);
+    if (!p) exit(1);
+    if (npool == cpool) {
+        cpool = cpool ? cpool * 2 : 256;
+        void **q = realloc(pool, cpool * sizeof *pool);
+        if (!q) exit(1);
+        pool = q;
+    }
+    return pool[npool++] = p;
+}
+static void free_all(void) {
+    for (size_t i = 0; i < npool; i++) free(pool[i]);
+    free(pool);
+}
+
+enum { T_PRIM, T_PTR, T_ARRAY, T_REC };
+typedef struct Rec Rec;
+typedef struct Type {
+    int kind, is_int;
+    long long size, align, n;   /* n: array length */
+    struct Type *elem;
+    Rec *rec;
+} Type;
+typedef struct Member {
+    const char *name;           /* NULL: unnamed bit-field or anonymous struct/union */
+    Type *type;
+    long long bit;              /* offset in bits from the start of the record */
+    int width;                  /* -1: not a bit-field */
+} Member;
+struct Rec {
+    const char *tag;
+    int is_union, complete;
+    Member *m;
+    int nm, cm;
+    long long bits, align, size;
+};
+
+/* ---------- tokens ---------- */
+static char *src;
+static size_t pos;
+static char tok[256];
+static void next(void) {
+    while (src[pos] && isspace((unsigned char)src[pos])) pos++;
+    size_t n = 0;
+    if (isalnum((unsigned char)src[pos]) || src[pos] == '_')
+        while ((isalnum((unsigned char)src[pos]) || src[pos] == '_') && n < sizeof tok - 1) tok[n++] = src[pos++];
+    else if (src[pos]) tok[n++] = src[pos++];
+    tok[n] = 0;
+}
+static int is(const char *s) { return strcmp(tok, s) == 0; }
+static char *dup(const char *s) { size_t n = strlen(s) + 1; char *p = xalloc(n); memcpy(p, s, n); return p; }
+
+/* ---------- records ---------- */
+static Rec **recs;
+static int nrecs, crecs;
+static Rec *find_tag(const char *tag) {
+    for (int i = 0; i < nrecs; i++) if (strcmp(recs[i]->tag, tag) == 0) return recs[i];
+    return NULL;
+}
+static Rec *tag_rec(const char *tag, int is_union) {
+    Rec *r = find_tag(tag);
+    if (r) return r;
+    r = xalloc(sizeof *r);
+    r->tag = dup(tag);
+    r->is_union = is_union;
+    if (nrecs == crecs) {
+        crecs = crecs ? crecs * 2 : 64;
+        Rec **q = realloc(recs, crecs * sizeof *q);
+        if (!q) exit(1);
+        recs = q;
+    }
+    return recs[nrecs++] = r;
+}
+static Type *rec_type(Rec *r) {
+    Type *t = xalloc(sizeof *t);
+    t->kind = T_REC;
+    t->rec = r;
+    t->size = r->size;
+    t->align = r->align;
+    return t;
+}
+static long long up(long long x, long long a) { return (x + a - 1) / a * a; }
+
+static void add(Rec *r, const char *name, Type *t, int width) {
+    if (r->nm == r->cm) {
+        int c = r->cm ? r->cm * 2 : 8;
+        Member *q = xalloc(c * sizeof *q);
+        if (r->nm) memcpy(q, r->m, r->nm * sizeof *q);
+        r->m = q;
+        r->cm = c;
+    }
+    Member *m = &r->m[r->nm++];
+    m->name = name;
+    m->type = t;
+    m->width = width;
+    long long at = r->is_union ? 0 : r->bits, unit = 8 * t->size, end;
+    if (width < 0) {                      /* ordinary member */
+        at = up(at, 8 * t->align);
+        end = at + 8 * t->size;
+        if (t->align > r->align) r->align = t->align;
+    } else if (width == 0) {              /* closes the current unit */
+        at = up(at, unit);
+        end = at;
+    } else {
+        
+        end = at + width;
+        if (name && t->align > r->align) r->align = t->align;
+    }
+    m->bit = at;
+    if (end > r->bits) r->bits = end;
+}
+static void finish(Rec *r) {
+    if (!r->align) r->align = 1;
+    r->size = up((r->bits + 7) / 8, r->align);
+    r->complete = 1;
+}
+
+/* ---------- declarations ---------- */
+static Type *prim(void) {
+    int sign = 0, uns = 0, c = 0, s = 0, i = 0, l = 0, f = 0, d = 0, any = 0;
+    for (;; next(), any = 1) {
+        if (is("signed")) sign++;
+        else if (is("unsigned")) uns++;
+        else if (is("char")) c++;
+        else if (is("short")) s++;
+        else if (is("int")) i++;
+        else if (is("long")) l++;
+        else if (is("float")) f++;
+        else if (is("double")) d++;
+        else break;
+    }
+    if (!any) return NULL;
+    Type *t = xalloc(sizeof *t);
+    t->kind = T_PRIM;
+    t->is_int = !(f || d);
+    t->size = c ? 1 : s ? 2 : l ? 8 : d ? 8 : 4;
+    t->align = t->size;
+    (void)sign; (void)uns; (void)i;
+    return t;
+}
+static void members(Rec *r);
+static Rec *anon_rec(int is_union) {
+    Rec *r = xalloc(sizeof *r);
+    r->is_union = is_union;
+    next();                               /* { */
+    members(r);
+    next();                               /* } */
+    finish(r);
+    return r;
+}
+static Type *declarator(Type *base, const char **name, int *width) {
+    Type *t = base;
+    while (is("*")) {
+        Type *p = xalloc(sizeof *p);
+        p->kind = T_PTR;
+        p->size = p->align = 8;
+        t = p;
+        next();
+    }
+    *name = dup(tok);
+    next();
+    long long dims[64];
+    int nd = 0;
+    while (is("[")) {
+        next();
+        dims[nd++] = atoll(tok);
+        next(); next();                   /* number ] */
+    }
+    for (int k = nd - 1; k >= 0; k--) {
+        Type *a = xalloc(sizeof *a);
+        a->kind = T_ARRAY;
+        a->n = dims[k];
+        a->elem = t;
+        a->size = dims[k] * t->size;
+        a->align = t->align;
+        t = a;
+    }
+    *width = -1;
+    if (is(":")) { next(); *width = atoi(tok); next(); }
+    return t;
+}
+static void members(Rec *r) {
+    while (!is("}")) {
+        Type *base;
+        if (is("struct") || is("union")) {
+            int u = is("union");
+            next();
+            if (is("{")) {
+                base = rec_type(anon_rec(u));
+                if (is(";")) { add(r, NULL, base, -1); next(); continue; }
+            } else {
+                Rec *x = tag_rec(tok, u);
+                next();
+                base = rec_type(x);
+            }
+        } else base = prim();
+        if (is(":")) {                    /* unnamed bit-field */
+            next();
+            add(r, NULL, base, atoi(tok));
+            next(); next();               /* width ; */
+            continue;
+        }
+        for (;;) {
+            const char *name;
+            int width;
+            Type *t = declarator(base, &name, &width);
+            add(r, name, t, width);
+            if (is(",")) { next(); continue; }
+            next();                       /* ; */
+            break;
+        }
+    }
+}
+static void definitions(void) {
+    next();
+    while (tok[0]) {
+        int u = is("union");
+        next();
+        Rec *r = tag_rec(tok, u);
+        next(); next();                   /* tag { */
+        members(r);
+        next(); next();                   /* } ; */
+        finish(r);
+    }
+}
+
+/* ---------- queries ---------- */
+static Member *lookup(Rec *r, const char *name, size_t len, long long *bit) {
+    for (int i = 0; i < r->nm; i++) {
+        Member *m = &r->m[i];
+        if (m->name) {
+            if (strlen(m->name) == len && memcmp(m->name, name, len) == 0) { *bit += m->bit; return m; }
+        } else if (m->width < 0) {        /* anonymous struct or union */
+            long long b = *bit + m->bit;
+            Member *x = lookup(m->type->rec, name, len, &b);
+            if (x) { *bit = b; return x; }
+        }
+    }
+    return NULL;
+}
+static int offset(Rec *r, const char *p, long long *bit, int *bitfield) {
+    Type *t = NULL;
+    Member *m = NULL;
+    *bit = 0;
+    for (;;) {
+        if (!r) return 0;
+        size_t n = 0;
+        while (isalnum((unsigned char)p[n]) || p[n] == '_') n++;
+        if (!n) return 0;
+        m = lookup(r, p, n, bit);
+        if (!m) return 0;
+        t = m->type;
+        p += n;
+        while (*p == '[') {
+            if (m->width >= 0 || t->kind != T_ARRAY) return 0;
+            char *e;
+            long long i = strtoll(p + 1, &e, 10);
+            if (*e != ']' || i < 0 || i >= t->n) return 0;
+            t = t->elem;
+            *bit += i * 8 * t->size;
+            p = e + 1;
+        }
+        if (*p != '.') break;
+        if (m->width >= 0 || t->kind != T_REC || !t->rec->complete) return 0;
+        r = t->rec;
+        m = NULL;
+        p++;
+    }
+    if (*p) return 0;
+    *bitfield = m && m->width >= 0 && t == m->type;
+    return 1;
+}
+
+int main(void) {
+    size_t cap = 1 << 16, len = 0;
+    src = malloc(cap);
+    if (!src) return 1;
+    for (size_t k; (k = fread(src + len, 1, cap - len - 1, stdin)) > 0;) {
+        len += k;
+        if (cap - len < 2) {
+            char *q = realloc(src, cap *= 2);
+            if (!q) return 1;
+            src = q;
+        }
+    }
+    src[len] = 0;
+    char *sep = strstr(src, "%%");
+    char *q = sep ? sep + 2 : src + len;
+    if (sep) *sep = 0;
+    definitions();
+    for (char *line = strtok(q, "\n"); line; line = strtok(NULL, "\n")) {
+        static char cmd[16], name[256], path[1 << 16];
+        int k = sscanf(line, "%15s %255s %65535s", cmd, name, path);
+        if (k < 2) continue;
+        Rec *r = find_tag(name);
+        if (strcmp(cmd, "sizeof") == 0 && k == 2) {
+            if (r && r->complete) printf("%lld %lld\n", r->size, r->align);
+            else puts("error");
+        } else if (strcmp(cmd, "offsetof") == 0 && k == 3) {
+            long long bit;
+            int bf;
+            if (r && r->complete && offset(r, path, &bit, &bf)) {
+                if (bf) printf("%lld.%lld\n", bit / 8, bit % 8);
+                else printf("%lld\n", bit / 8);
+            } else puts("error");
+        }
+    }
+    free(src);
+    free(recs);
+    free_all();
+    return 0;
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+/* Every allocation is remembered and freed at exit. */
+static void **pool;
+static size_t npool, cpool;
+static void *xalloc(size_t n) {
+    void *p = calloc(1, n ? n : 1);
+    if (!p) exit(1);
+    if (npool == cpool) {
+        cpool = cpool ? cpool * 2 : 256;
+        void **q = realloc(pool, cpool * sizeof *pool);
+        if (!q) exit(1);
+        pool = q;
+    }
+    return pool[npool++] = p;
+}
+static void free_all(void) {
+    for (size_t i = 0; i < npool; i++) free(pool[i]);
+    free(pool);
+}
+
+enum { T_PRIM, T_PTR, T_ARRAY, T_REC };
+typedef struct Rec Rec;
+typedef struct Type {
+    int kind, is_int;
+    long long size, align, n;   /* n: array length */
+    struct Type *elem;
+    Rec *rec;
+} Type;
+typedef struct Member {
+    const char *name;           /* NULL: unnamed bit-field or anonymous struct/union */
+    Type *type;
+    long long bit;              /* offset in bits from the start of the record */
+    int width;                  /* -1: not a bit-field */
+} Member;
+struct Rec {
+    const char *tag;
+    int is_union, complete;
+    Member *m;
+    int nm, cm;
+    long long bits, align, size;
+};
+
+/* ---------- tokens ---------- */
+static char *src;
+static size_t pos;
+static char tok[256];
+static void next(void) {
+    while (src[pos] && isspace((unsigned char)src[pos])) pos++;
+    size_t n = 0;
+    if (isalnum((unsigned char)src[pos]) || src[pos] == '_')
+        while ((isalnum((unsigned char)src[pos]) || src[pos] == '_') && n < sizeof tok - 1) tok[n++] = src[pos++];
+    else if (src[pos]) tok[n++] = src[pos++];
+    tok[n] = 0;
+}
+static int is(const char *s) { return strcmp(tok, s) == 0; }
+static char *dup(const char *s) { size_t n = strlen(s) + 1; char *p = xalloc(n); memcpy(p, s, n); return p; }
+
+/* ---------- records ---------- */
+static Rec **recs;
+static int nrecs, crecs;
+static Rec *find_tag(const char *tag) {
+    for (int i = 0; i < nrecs; i++) if (strcmp(recs[i]->tag, tag) == 0) return recs[i];
+    return NULL;
+}
+static Rec *tag_rec(const char *tag, int is_union) {
+    Rec *r = find_tag(tag);
+    if (r) return r;
+    r = xalloc(sizeof *r);
+    r->tag = dup(tag);
+    r->is_union = is_union;
+    if (nrecs == crecs) {
+        crecs = crecs ? crecs * 2 : 64;
+        Rec **q = realloc(recs, crecs * sizeof *q);
+        if (!q) exit(1);
+        recs = q;
+    }
+    return recs[nrecs++] = r;
+}
+static Type *rec_type(Rec *r) {
+    Type *t = xalloc(sizeof *t);
+    t->kind = T_REC;
+    t->rec = r;
+    t->size = r->size;
+    t->align = r->align;
+    return t;
+}
+static long long up(long long x, long long a) { return (x + a - 1) / a * a; }
+
+static void add(Rec *r, const char *name, Type *t, int width) {
+    if (r->nm == r->cm) {
+        int c = r->cm ? r->cm * 2 : 8;
+        Member *q = xalloc(c * sizeof *q);
+        if (r->nm) memcpy(q, r->m, r->nm * sizeof *q);
+        r->m = q;
+        r->cm = c;
+    }
+    Member *m = &r->m[r->nm++];
+    m->name = name;
+    m->type = t;
+    m->width = width;
+    long long at = r->is_union ? 0 : r->bits, unit = 8 * t->size, end;
+    if (width < 0) {                      /* ordinary member */
+        at = up(at, 8 * t->align);
+        end = at + 8 * t->size;
+        if (t->align > r->align) r->align = t->align;
+    } else if (width == 0) {              /* closes the current unit */
+        end = at;
+    } else {
+        if (at / unit != (at + width - 1) / unit) at = up(at, unit);
+        end = at + width;
+        if (name && t->align > r->align) r->align = t->align;
+    }
+    m->bit = at;
+    if (end > r->bits) r->bits = end;
+}
+static void finish(Rec *r) {
+    if (!r->align) r->align = 1;
+    r->size = up((r->bits + 7) / 8, r->align);
+    r->complete = 1;
+}
+
+/* ---------- declarations ---------- */
+static Type *prim(void) {
+    int sign = 0, uns = 0, c = 0, s = 0, i = 0, l = 0, f = 0, d = 0, any = 0;
+    for (;; next(), any = 1) {
+        if (is("signed")) sign++;
+        else if (is("unsigned")) uns++;
+        else if (is("char")) c++;
+        else if (is("short")) s++;
+        else if (is("int")) i++;
+        else if (is("long")) l++;
+        else if (is("float")) f++;
+        else if (is("double")) d++;
+        else break;
+    }
+    if (!any) return NULL;
+    Type *t = xalloc(sizeof *t);
+    t->kind = T_PRIM;
+    t->is_int = !(f || d);
+    t->size = c ? 1 : s ? 2 : l ? 8 : d ? 8 : 4;
+    t->align = t->size;
+    (void)sign; (void)uns; (void)i;
+    return t;
+}
+static void members(Rec *r);
+static Rec *anon_rec(int is_union) {
+    Rec *r = xalloc(sizeof *r);
+    r->is_union = is_union;
+    next();                               /* { */
+    members(r);
+    next();                               /* } */
+    finish(r);
+    return r;
+}
+static Type *declarator(Type *base, const char **name, int *width) {
+    Type *t = base;
+    while (is("*")) {
+        Type *p = xalloc(sizeof *p);
+        p->kind = T_PTR;
+        p->size = p->align = 8;
+        t = p;
+        next();
+    }
+    *name = dup(tok);
+    next();
+    long long dims[64];
+    int nd = 0;
+    while (is("[")) {
+        next();
+        dims[nd++] = atoll(tok);
+        next(); next();                   /* number ] */
+    }
+    for (int k = nd - 1; k >= 0; k--) {
+        Type *a = xalloc(sizeof *a);
+        a->kind = T_ARRAY;
+        a->n = dims[k];
+        a->elem = t;
+        a->size = dims[k] * t->size;
+        a->align = t->align;
+        t = a;
+    }
+    *width = -1;
+    if (is(":")) { next(); *width = atoi(tok); next(); }
+    return t;
+}
+static void members(Rec *r) {
+    while (!is("}")) {
+        Type *base;
+        if (is("struct") || is("union")) {
+            int u = is("union");
+            next();
+            if (is("{")) {
+                base = rec_type(anon_rec(u));
+                if (is(";")) { add(r, NULL, base, -1); next(); continue; }
+            } else {
+                Rec *x = tag_rec(tok, u);
+                next();
+                base = rec_type(x);
+            }
+        } else base = prim();
+        if (is(":")) {                    /* unnamed bit-field */
+            next();
+            add(r, NULL, base, atoi(tok));
+            next(); next();               /* width ; */
+            continue;
+        }
+        for (;;) {
+            const char *name;
+            int width;
+            Type *t = declarator(base, &name, &width);
+            add(r, name, t, width);
+            if (is(",")) { next(); continue; }
+            next();                       /* ; */
+            break;
+        }
+    }
+}
+static void definitions(void) {
+    next();
+    while (tok[0]) {
+        int u = is("union");
+        next();
+        Rec *r = tag_rec(tok, u);
+        next(); next();                   /* tag { */
+        members(r);
+        next(); next();                   /* } ; */
+        finish(r);
+    }
+}
+
+/* ---------- queries ---------- */
+static Member *lookup(Rec *r, const char *name, size_t len, long long *bit) {
+    for (int i = 0; i < r->nm; i++) {
+        Member *m = &r->m[i];
+        if (m->name) {
+            if (strlen(m->name) == len && memcmp(m->name, name, len) == 0) { *bit += m->bit; return m; }
+        } else if (m->width < 0) {        /* anonymous struct or union */
+            long long b = *bit + m->bit;
+            Member *x = lookup(m->type->rec, name, len, &b);
+            if (x) { *bit = b; return x; }
+        }
+    }
+    return NULL;
+}
+static int offset(Rec *r, const char *p, long long *bit, int *bitfield) {
+    Type *t = NULL;
+    Member *m = NULL;
+    *bit = 0;
+    for (;;) {
+        if (!r) return 0;
+        size_t n = 0;
+        while (isalnum((unsigned char)p[n]) || p[n] == '_') n++;
+        if (!n) return 0;
+        m = lookup(r, p, n, bit);
+        if (!m) return 0;
+        t = m->type;
+        p += n;
+        while (*p == '[') {
+            if (m->width >= 0 || t->kind != T_ARRAY) return 0;
+            char *e;
+            long long i = strtoll(p + 1, &e, 10);
+            if (*e != ']' || i < 0 || i >= t->n) return 0;
+            t = t->elem;
+            *bit += i * 8 * t->size;
+            p = e + 1;
+        }
+        if (*p != '.') break;
+        if (m->width >= 0 || t->kind != T_REC || !t->rec->complete) return 0;
+        r = t->rec;
+        m = NULL;
+        p++;
+    }
+    if (*p) return 0;
+    *bitfield = m && m->width >= 0 && t == m->type;
+    return 1;
+}
+
+int main(void) {
+    size_t cap = 1 << 16, len = 0;
+    src = malloc(cap);
+    if (!src) return 1;
+    for (size_t k; (k = fread(src + len, 1, cap - len - 1, stdin)) > 0;) {
+        len += k;
+        if (cap - len < 2) {
+            char *q = realloc(src, cap *= 2);
+            if (!q) return 1;
+            src = q;
+        }
+    }
+    src[len] = 0;
+    char *sep = strstr(src, "%%");
+    char *q = sep ? sep + 2 : src + len;
+    if (sep) *sep = 0;
+    definitions();
+    for (char *line = strtok(q, "\n"); line; line = strtok(NULL, "\n")) {
+        static char cmd[16], name[256], path[1 << 16];
+        int k = sscanf(line, "%15s %255s %65535s", cmd, name, path);
+        if (k < 2) continue;
+        Rec *r = find_tag(name);
+        if (strcmp(cmd, "sizeof") == 0 && k == 2) {
+            if (r && r->complete) printf("%lld %lld\n", r->size, r->align);
+            else puts("error");
+        } else if (strcmp(cmd, "offsetof") == 0 && k == 3) {
+            long long bit;
+            int bf;
+            if (r && r->complete && offset(r, path, &bit, &bf)) {
+                if (bf) printf("%lld.%lld\n", bit / 8, bit % 8);
+                else printf("%lld\n", bit / 8);
+            } else puts("error");
+        }
+    }
+    free(src);
+    free(recs);
+    free_all();
+    return 0;
+}
+=== mutants
+[["r->size = up((r->bits + 7) / 8, r->align);", "r->size = (r->bits + 7) / 8;"], ["if (*e != ']' || i < 0 || i >= t->n) return 0;", "if (*e != ']' || i < 0 || i > t->n) return 0;"], ["*bitfield = m && m->width >= 0 && t == m->type;", "*bitfield = 0;"], ["long long at = r->is_union ? 0 : r->bits", "long long at = r->bits"], ["long long b = *bit + m->bit;", "long long b = *bit;"], ["at = up(at, 8 * t->align);", "at = up(at, 8 * t->size);"], ["t->size = c ? 1 : s ? 2 : l ? 8 : d ? 8 : 4;", "t->size = c ? 1 : s ? 2 : l ? 4 : d ? 8 : 4;"], ["} else if (m->width < 0) {        /* anonymous struct or union */", "} else if (m->width < -1) {        /* anonymous struct or union */"]]
+=== hints
+Keep every offset inside a record in bits. Then ordinary members, bit-fields and unions all follow one rule: compute where the member starts, then where it ends; the record's size is the largest end.
+---
+For a bit-field of type `T`: `unit = 8 * sizeof(T)`; if `off / unit != (off + w - 1) / unit`, round `off` up to a multiple of `unit`. A width of 0 always rounds up and occupies nothing. Only named bit-fields raise the alignment.
+---
+An anonymous member is laid out like any member of its record type. To find a name, search the record's own fields, and for each anonymous member search inside it recursively, adding its offset.
+=== editorial
+Parse with a tiny tokenizer: identifiers, numbers, and single punctuation characters. A type is one of four kinds: scalar, pointer, array (element type and length) or record. A record keeps its members with their bit offsets and widths, plus its current end in bits and its alignment.
+
+Adding a member to a record:
+
+- start: `0` in a union, otherwise the record's current end;
+- ordinary member: round the start up to `8 * align`, the end is `start + 8 * size`, raise the record's alignment;
+- zero-width bit-field: round up to `8 * sizeof(T)`, the end equals the start;
+- bit-field: if `[start, start + w)` crosses a multiple of `8 * sizeof(T)`, round up to it; the end is `start + w`; raise the alignment only for a named one.
+
+The record's end is the maximum of the ends, its size is `ceil(end / 8)` rounded up to the alignment. Nested and anonymous records are finished first and then added as ordinary members. A type that is used through a pointer may still be incomplete, so the pointer type does not need the record's size.
+
+A query walks the path: look the name up (recursing into anonymous members and adding their offsets), apply indices by adding `i * size(element)`, and step into a record with `.`. Use 64-bit integers: offsets in bits reach `8 * 10^15`.
+
+These rules are exactly GCC's on x86-64; the tests were checked against offsets computed by GCC itself. The classic traps are making unnamed bit-fields affect alignment, letting a bit-field straddle its unit, ignoring zero-width bit-fields, and forgetting that a union restarts at 0 for every member.
+=== gen
+const PRIMS = [['char', 1], ['signed char', 1], ['unsigned char', 1], ['short', 2], ['short int', 2], ['unsigned short', 2], ['int', 4], ['signed', 4], ['unsigned', 4], ['unsigned int', 4], ['long', 8], ['long int', 8], ['unsigned long', 8], ['long long', 8], ['unsigned long long', 8], ['float', 4, 1], ['double', 8, 1]];
+const INTS = PRIMS.filter(p => !p[2]);
+const WORDS = ['x', 'y', 'len', 'next', 'data', 'flags', 'tag', 'id', 'buf', 'lo', 'hi', 'kind', 'mode', 'val', 'count', 'head', 'tail', 'left', 'right', 'key', 'ok', 'cap', 'sz', 'pad', 'crc', 'ver'];
+const sp = () => r.pick([' ', ' ', ' ', '  ', '\n', '\t']);
+let tagNo = 0;
+// A record: { tag, union, members: [{ name, prim | ptr | rec, dims, bf }] }, ub: an upper bound of its size.
+function makeRec(o, defined, depth, used, union = r.int(0, 3) === 0) {
+  const rec = { union, members: [], ub: 8 };
+  const n = r.int(1, o.maxMembers);
+  const fresh = () => { let w = r.pick(WORDS); while (used.has(w)) w = r.pick(WORDS) + r.int(0, 99); used.add(w); return w; };
+  for (let i = 0; i < n; i++) {
+    const roll = r.int(0, 99);
+    let m;
+    if (roll < 25 && o.bitfields) {
+      const p = r.pick(INTS), named = r.int(0, 4) > 0, w = named ? r.int(1, 8 * p[1]) : r.int(0, 8 * p[1]);
+      m = { name: named ? fresh() : null, prim: p, bf: named && w === 0 ? 1 : w, dims: [] };
+    } else if (roll < 33 && depth < o.depth) {
+      const inner = makeRec(o, defined, depth + 1, used);
+      m = { name: r.int(0, 2) ? null : fresh(), rec: inner, dims: [] };
+      if (m.name && r.int(0, 2) === 0) m.dims = r.ints(r.int(1, 2), 1, 3);
+    } else if (roll < 45 && defined.length) {
+      m = { name: fresh(), rec: r.pick(defined), dims: r.int(0, 1) ? r.ints(r.int(1, 2), 1, 4) : [] };
+    } else if (roll < 53) {
+      m = { name: fresh(), ptr: r.int(1, 2), to: r.int(0, 1) ? r.pick(PRIMS)[0] : (t => `${o.kinds[t] ? 'union' : 'struct'} ${t}`)(r.pick(o.tags)), dims: r.int(0, 2) ? [] : [r.int(1, 3)] };
+    } else {
+      m = { name: fresh(), prim: r.pick(PRIMS), dims: r.int(0, 2) ? [] : r.ints(r.int(1, 3), 1, 5) };
+    }
+    const one = m.rec ? m.rec.ub : m.ptr ? 8 : m.prim[1];
+    rec.ub += 2 * one * m.dims.reduce((a, b) => a * b, 1) + 8;
+    rec.members.push(m);
+  }
+  if (!rec.members.some(m => m.name || (m.rec && !m.name))) rec.members.push({ name: fresh(), prim: r.pick(PRIMS), dims: [] });
+  return rec;
+}
+function print(rec, tag) {
+  const body = rec.members.map(m => {
+    const dims = m.dims.map(d => `[${d}]`).join('');
+    if (m.rec) return `${m.rec.tag ? `${m.rec.union ? 'union' : 'struct'} ${m.rec.tag}` : print(m.rec, '')}${m.name ? sp() + m.name + dims : ''};`;
+    if (m.ptr) return `${m.to}${sp()}${'*'.repeat(m.ptr)}${m.name}${dims};`;
+    if (m.bf !== undefined) return `${m.prim[0]}${m.name ? ' ' + m.name : ''} : ${m.bf};`;
+    return `${m.prim[0]} ${m.name}${dims};`;
+  });
+  return `${rec.union ? 'union' : 'struct'}${tag ? ' ' + tag : ''} {${sp()}${body.join(sp())}${sp()}}`;
+}
+// Names visible in a record, with anonymous members flattened.
+const visible = rec => rec.members.flatMap(m => m.name ? [m] : m.rec ? visible(m.rec) : []);
+function path(rec, depth = 0) {
+  const v = visible(rec), m = r.pick(v);
+  let p = m.name;
+  const k = r.int(0, m.dims.length);
+  for (let i = 0; i < k; i++) p += `[${r.int(0, m.dims[i] - 1)}]`;
+  if (k === m.dims.length && m.rec && depth < 6 && r.int(0, 2)) p += '.' + path(m.rec, depth + 1);
+  return p;
+}
+function broken(rec) {
+  const v = visible(rec), m = r.pick(v), kind = r.int(0, 4);
+  if (kind === 0) return 'nosuch' + r.int(0, 9);
+  if (kind === 1 && m.dims.length) return `${m.name}[${m.dims[0] + r.int(0, 2)}]`;
+  if (kind === 2) return `${m.name}${m.dims.map(() => '[0]').join('')}[0]`;
+  if (kind === 3 && !m.rec) return `${m.name}${m.dims.map(() => '[0]').join('')}.x`;
+  return `${m.name}.${r.pick(WORDS)}${r.int(0, 9)}`;
+}
+function program(o) {
+  const defined = [], text = [], tags = Array.from({ length: o.defs + 2 }, () => `t${tagNo++}`);
+  o.tags = tags;
+  o.kinds = Object.fromEntries(tags.map(t => [t, r.int(0, 3) === 0]));
+  for (let i = 0; i < o.defs; i++) {
+    const rec = makeRec(o, defined.filter(d => d.ub < o.maxSize), 0, new Set(), o.kinds[tags[i]]);
+    rec.tag = tags[i];
+    text.push(print(rec, rec.tag) + ';');
+    defined.push(rec);
+  }
+  const q = [];
+  for (let i = 0; i < o.queries; i++) {
+    const rec = r.pick(defined), roll = r.int(0, 9);
+    if (roll === 0) q.push(`sizeof ${r.int(0, 1) ? rec.tag : tags[o.defs + r.int(0, 1)]}`);
+    else if (roll === 1) q.push(`offsetof ${rec.tag} ${broken(rec)}`);
+    else if (roll === 2) q.push(`sizeof ${rec.tag}`);
+    else q.push(`offsetof ${rec.tag} ${path(rec)}`);
+  }
+  return `${text.join('\n')}\n%%\n${q.join('\n')}\n`;
+}
+const tests = [
+`struct a { char c; int : 0; char d; };
+struct i {
+    char a;
+    short b : 9, c : 9;
+    struct { int x; union { char y; long z; }; };
+    struct a arr[2][3];
+    char *p[2];
+};
+%%
+sizeof a
+sizeof i
+offsetof i c
+offsetof i z
+offsetof i arr[1][2].d
+offsetof i arr[1]
+offsetof i arr[2]
+offsetof i p[1]
+offsetof i c.x
+sizeof zz
+`,
+`struct a { char c; };
+%%
+sizeof a
+offsetof a c
+`,
+`union u { double d; };
+%%
+`,
+`struct g { char c; int : 0; };
+struct h { int : 0; char c; };
+struct c { char c; int : 4; char d; };
+struct d { char c; long b : 4; };
+union e { int a : 3; };
+union f { char c; int : 20; };
+union m { char c; long : 0; };
+struct k { char a; unsigned char b : 8; long : 0; };
+struct j { char a[3]; int b : 9; };
+struct full { unsigned long a : 64; int b : 32; char c : 8; short d : 16; signed char e : 1; };
+struct cross { char a : 7; char b : 2; short c : 15; short d : 2; int e : 31; int f : 2; long g : 63; long h : 2; };
+%%
+sizeof g
+sizeof h
+sizeof c
+offsetof c d
+sizeof d
+offsetof d b
+sizeof e
+offsetof e a
+sizeof f
+sizeof m
+sizeof k
+offsetof k b
+sizeof j
+offsetof j b
+sizeof full
+offsetof full a
+offsetof full b
+offsetof full c
+offsetof full d
+offsetof full e
+sizeof cross
+offsetof cross b
+offsetof cross c
+offsetof cross d
+offsetof cross e
+offsetof cross f
+offsetof cross g
+offsetof cross h
+offsetof c c[0]
+offsetof d b.x
+`,
+`struct big { char c; double d[100000][100000]; };
+struct huge { struct big b[1000]; int tail; };
+union wide { struct huge h; char x[3]; };
+%%
+sizeof big
+sizeof huge
+sizeof wide
+offsetof huge b[999].d[99999][99999]
+offsetof huge tail
+offsetof huge b[1000]
+offsetof huge b[999].d[100000]
+offsetof wide h.b[500].c
+offsetof wide x[2]
+`,
+`struct node { int val; struct node *next; struct tree *kids[4]; };
+struct list { struct node head, tail; unsigned n : 20; };
+%%
+sizeof node
+sizeof tree
+sizeof list
+offsetof list tail.kids[3]
+offsetof list n
+offsetof list head.next
+offsetof list head.next.val
+offsetof tree x
+offsetof list n[0]
+offsetof list nosuch
+`,
+];
+// A long chain of nested records and a long path through it.
+{
+  let s = 'struct c0 { char pad; int v; };\n', p = 'v';
+  for (let i = 1; i <= 120; i++) {
+    const two = i % 40 === 0;
+    s += `struct c${i} { char pad${i % 3 ? '' : '[3]'}; struct c${i - 1} in${two ? '[2]' : i % 2 ? '' : '[1]'}; };\n`;
+    p = `in${two ? '[1]' : i % 2 ? '' : '[0]'}.${p}`;
+  }
+  tests.push(`${s}%%\nsizeof c120\noffsetof c120 ${p}\noffsetof c120 ${p.replace('in[1]', 'in[2]')}\noffsetof c60 in[0].in.pad\noffsetof c59 in.in[0]\n`);
+}
+for (let i = 0; i < 10; i++) tests.push(program({ defs: r.int(1, 6), maxMembers: r.int(1, 8), depth: r.int(0, 3), bitfields: true, queries: r.int(5, 40), maxSize: 1e9 }));
+for (let i = 0; i < 4; i++) tests.push(program({ defs: r.int(10, 30), maxMembers: 12, depth: 3, bitfields: i !== 0, queries: 200, maxSize: 1e9 }));
+tests.push(program({ defs: 250, maxMembers: 25, depth: 2, bitfields: true, queries: 40000, maxSize: 1e9 }));
+return tests;

@@ -1,0 +1,136 @@
+=== meta
+{"id":"lru","title":"LRU cache on pointers","kg":25,"ch":"13","langs":["c","cpp"],"tl":4000,"samples":1,
+"forbid":[{"re":"#\\s*include\\s*<(list|map|set)>","raw":true,"msg":"list, map and set are forbidden: link the list yourself. unordered_map is allowed."},{"re":"\\b(unique_ptr|shared_ptr)\\b","msg":"Smart pointers are forbidden in this problem: we are practising manual ownership."}]}
+=== text
+The cache holds `c` "key, value" pairs. Operations run in O(1) on average:
+
+- `G k`: print the value for the key, or `-1`. The key becomes the most recent.
+- `P k v`: store. The key becomes the most recent. If the key is new and there is no room, the **least recent** one is evicted.
+- `D k`: remove the key and print `1`, or `0` if it was not there.
+- `R c2`: change the capacity to `c2`; the least recent extras are evicted.
+- `S n`: print up to `n` keys from most recent to least recent separated by spaces, or `EMPTY`.
+
+**Input.** `c` and `q`, then `q` operations. 1 ≤ c, c2 ≤ 100 000, q ≤ 200 000, 0 ≤ k ≤ 10⁹, 0 ≤ v ≤ 10⁹. The sum of `n` over all `S` is at most 200 000.
+
+Write the doubly linked list yourself on raw pointers. Hash table: in C++ you may use `std::unordered_map`, in C write your own. `std::list` and smart pointers are forbidden. There must be no leaks.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <unordered_map>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <unordered_map>
+
+struct Node {
+    Node *prev = this, *next = this;   // a lone node is linked to itself
+    int key = 0, val = 0;
+};
+
+class Lru {
+    std::size_t cap_;
+    Node sentinel_;                    // next is the most recent, prev is the least recent
+    std::unordered_map<int, Node *> map_;
+
+    static void unlink(Node *n) { n->prev->next = n->next; n->next->prev = n->prev; }
+    void to_front(Node *n) {
+        n->prev = &sentinel_;
+        n->next = sentinel_.next;
+        n->next->prev = n;
+        sentinel_.next = n;
+    }
+    void drop(Node *n) { unlink(n); map_.erase(n->key); delete n; }
+    void shrink() { while (map_.size() > cap_) drop(sentinel_.prev); }
+
+public:
+    explicit Lru(std::size_t c) : cap_(c) {}
+    Lru(const Lru &) = delete;
+    Lru &operator=(const Lru &) = delete;
+    ~Lru() { while (sentinel_.next != &sentinel_) drop(sentinel_.next); }
+
+    int get(int k) {
+        auto it = map_.find(k);
+        if (it == map_.end()) return -1;
+        unlink(it->second);
+        to_front(it->second);
+        return it->second->val;
+    }
+    void put(int k, int v) {
+        auto [it, fresh] = map_.try_emplace(k, nullptr);
+        if (fresh) { it->second = new Node; it->second->key = k; }
+        else unlink(it->second);
+        it->second->val = v;
+        to_front(it->second);
+        shrink();
+    }
+    bool erase(int k) {
+        auto it = map_.find(k);
+        if (it == map_.end()) return false;
+        drop(it->second);
+        return true;
+    }
+    void resize(std::size_t c) { cap_ = c; shrink(); }
+    void show(int n) const {
+        if (map_.empty()) { std::cout << "EMPTY\n"; return; }
+        for (const Node *p = sentinel_.next; p != &sentinel_ && n--; p = p->next) std::cout << p->key << ' ';
+        std::cout << '\n';
+    }
+};
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    std::size_t c;
+    int q;
+    std::cin >> c >> q;
+    Lru l(c);
+    while (q--) {
+        char op;
+        int a, b;
+        std::cin >> op >> a;
+        if (op == 'G') std::cout << l.get(a) << '\n';
+        else if (op == 'P') { std::cin >> b; l.put(a, b); }
+        else if (op == 'D') std::cout << l.erase(a) << '\n';
+        else if (op == 'R') l.resize(static_cast<std::size_t>(a));
+        else l.show(a);
+    }
+}
+=== wrong RE cpp
+#include <iostream>
+#include <unordered_map>
+struct N { N *p, *n; int k, v; };
+int main() { size_t c; int q; std::cin >> c >> q; N s{&s, &s, 0, 0}; std::unordered_map<int, N *> m; auto un = [](N *x) { x->p->n = x->n; x->n->p = x->p; }; auto fr = [&](N *x) { x->p = &s; x->n = s.n; s.n->p = x; s.n = x; };
+  while (q--) { char o; int a, b; std::cin >> o >> a; if (o == 'G') { if (!m.count(a)) std::cout << "-1\n"; else { un(m[a]); fr(m[a]); std::cout << m[a]->v << '\n'; } } else if (o == 'P') { std::cin >> b; if (m.count(a)) { m[a]->v = b; un(m[a]); fr(m[a]); } else { N *x = new N{nullptr, nullptr, a, b}; m[a] = x; fr(x); if (m.size() > c) { N *l = s.p; un(l); delete l; m.erase(l->k); } } } else if (o == 'D') { if (!m.count(a)) std::cout << "0\n"; else { un(m[a]); delete m[a]; m.erase(a); std::cout << "1\n"; } } else if (o == 'R') { c = a; while (m.size() > c) { N *l = s.p; un(l); delete l; m.erase(l->k); } } else { if (m.empty()) std::cout << "EMPTY"; for (N *p = s.n; p != &s && a--; p = p->n) std::cout << p->k << ' '; std::cout << '\n'; } } }
+=== wrong WA cpp
+#include <iostream>
+#include <unordered_map>
+struct N { N *p, *n; int k, v; };
+int main() { size_t c; int q; std::cin >> c >> q; N s{&s, &s, 0, 0}; std::unordered_map<int, N *> m; auto un = [](N *x) { x->p->n = x->n; x->n->p = x->p; }; auto fr = [&](N *x) { x->p = &s; x->n = s.n; s.n->p = x; s.n = x; }; auto drop = [&](N *x) { un(x); m.erase(x->k); delete x; };
+  while (q--) { char o; int a, b; std::cin >> o >> a; if (o == 'G') { std::cout << (m.count(a) ? m[a]->v : -1) << '\n'; } else if (o == 'P') { std::cin >> b; if (m.count(a)) { m[a]->v = b; un(m[a]); fr(m[a]); } else { N *x = new N{nullptr, nullptr, a, b}; m[a] = x; fr(x); if (m.size() > c) drop(s.p); } } else if (o == 'D') { int h = m.count(a); if (h) drop(m[a]); std::cout << h << '\n'; } else if (o == 'R') { c = a; while (m.size() > c) drop(s.p); } else { if (m.empty()) std::cout << "EMPTY"; for (N *p = s.n; p != &s && a--; p = p->n) std::cout << p->k << ' '; std::cout << '\n'; } } while (s.n != &s) drop(s.n); }
+=== mutants
+[["        unlink(it->second);\n        to_front(it->second);\n        return", "        return"], ["        shrink();\n    }\n    bool", "    }\n    bool"], ["void resize(std::size_t c) { cap_ = c; shrink(); }", "void resize(std::size_t c) { cap_ = c; }"], ["~Lru() { while (sentinel_.next != &sentinel_) drop(sentinel_.next); }", "~Lru() {}"], ["drop(sentinel_.prev)", "drop(sentinel_.next)"]]
+=== hints
+The hash table stores "key → node address", the list stores the order. Both structures look at the same nodes, and there is one owner.
+---
+A sentinel node removes the special cases: the most recent is `s.next`, the least recent is `s.prev`.
+---
+Before `delete` of a node, remember its key or remove it from the table first. ASan will catch reading `n->key` after `delete`.
+=== editorial
+List nodes do not move, so their addresses can be kept in the table. Moving a node to the front is four assignments with no allocation. For C a chained table works, with the field `hash_next` right inside the node: an intrusive structure from chapter 13.
+=== gen
+const ops = (q, K, w, sn = 5) => Array.from({ length: q }, () => { const c = r.pick(w), k = r.int(0, K); return c === 'P' ? `P ${k} ${r.int(0, 1e9)}` : c === 'R' ? `R ${r.int(1, Math.max(2, K))}` : c === 'S' ? `S ${r.int(1, sn)}` : `${c} ${k}`; }).join('\n');
+const t = (c, q, K, w, sn) => `${c} ${q}\n${ops(q, K, w, sn)}\n`;
+return ['2 9\nP 1 10\nP 2 20\nG 1\nP 3 30\nG 2\nS 5\nD 1\nR 1\nS 5\n', '1 5\nS 3\nG 5\nD 5\nP 5 1\nG 5\n', '3 7\nP 1 1\nP 2 2\nP 3 3\nP 1 9\nP 4 4\nS 10\nG 2\n', t(5, 200, 10, 'GPPDS'), t(3, 500, 8, 'GPPDRS'), t(50, 3000, 100, 'GPPPDRS'), t(1000, 50000, 2000, 'GPP'), t(100000, 200000, 1e9, 'GPP'), t(10, 200000, 30, 'GPPD')];

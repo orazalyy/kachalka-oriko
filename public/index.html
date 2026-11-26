@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oriko's Personal Gym</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script>try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/">Oriko's Personal Gym</a>
+  <nav id="crumbs" aria-label="Section"></nav>
+  <button id="theme" class="quiet" type="button">Theme</button>
+</header>
+<main id="app" tabindex="-1"><p class="loading">Loading…</p></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

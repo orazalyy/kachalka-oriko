@@ -1,0 +1,126 @@
+=== meta
+{"id":"anysort","title":"Generic stable sort","kg":20,"ch":"12","langs":["c"],"tl":4000,
+"forbid":[{"re":"\\b(qsort|qsort_r|bsearch)\\b","msg":"qsort is forbidden: write the sort yourself."}]}
+=== text
+Write the function
+
+```c
+int stable_sort(void *base, size_t n, size_t size,
+                int (*cmp)(const void *a, const void *b, void *ctx), void *ctx);
+```
+
+It sorts `n` elements of `size` bytes each **stably** (equal elements keep their order) in O(n log n) and returns 0. If there is not enough memory, return -1.
+
+- Elements may be of any size: 1, 3, 7, 24 bytes. Their addresses are **not necessarily** aligned.
+- `cmp` receives `ctx` as its third parameter. It is called only with addresses where whole elements lie; at most 4·10⁶ calls per test.
+- n ≤ 100 000; n may be zero, in which case `base` may be `NULL`.
+- `memcpy` and `malloc` are allowed.
+=== starter c
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+
+int stable_sort(void *base, size_t n, size_t size,
+                int (*cmp)(const void *a, const void *b, void *ctx), void *ctx) {
+    
+}
+=== grader
+#include "solution.c"
+#include <stdio.h>
+struct ctx { long calls; size_t size; };
+// element: the first byte is the key, then the index, the rest is filler
+static int by_key(const void *a, const void *b, void *c) {
+    struct ctx *x = c; x->calls++;
+    const unsigned char *p = a, *q = b;
+    for (size_t i = 3; i < x->size; i++) if (p[i] != (unsigned char)(p[0] + i) || q[i] != (unsigned char)(q[0] + i)) { printf("cmp received a broken element\n"); exit(0); }
+    return (p[0] > q[0]) - (p[0] < q[0]);
+}
+int main(void) {
+    size_t n, size, off; unsigned seed; int keys;
+    if (scanf("%zu %zu %zu %u %d", &n, &size, &off, &seed, &keys) != 5) return 1;
+    unsigned char *raw = malloc(n * size + off + 1), *b = raw + off;
+    for (size_t i = 0; i < n; i++) {
+        seed = seed * 1103515245u + 12345u;
+        unsigned char *e = b + i * size;
+        unsigned k = keys < 0 ? (unsigned)(n - 1 - i) * 256u / (unsigned)(n ? n : 1) : (seed >> 16) % (unsigned)keys;
+        e[0] = (unsigned char)k;
+        if (size > 1) e[1] = (unsigned char)(i & 255);
+        if (size > 2) e[2] = (unsigned char)(i >> 8);
+        for (size_t j = 3; j < size; j++) e[j] = (unsigned char)(e[0] + j);
+    }
+    struct ctx c = {0, size};
+    int rc = stable_sort(n ? b : NULL, n, size, by_key, &c);
+    unsigned long h = 0; int ord = 1;
+    for (size_t i = 0; i < n * size; i++) h = h * 131 + b[i];
+    for (size_t i = 1; i < n; i++) if (b[i * size] < b[(i - 1) * size]) ord = 0;
+    printf("rc=%d ordered=%d calls_ok=%d\nhash=%lu\n", rc, ord, c.calls <= 4000000, h);
+    free(raw);
+}
+=== solution c
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+
+int stable_sort(void *base, size_t n, size_t size,
+                int (*cmp)(const void *a, const void *b, void *ctx), void *ctx) {
+    if (n < 2) return 0;
+    unsigned char *src = base;
+    unsigned char *buf = malloc(n * size);
+    if (!buf) return -1;
+    unsigned char *dst = buf;
+    for (size_t w = 1; w < n; w *= 2) {
+        for (size_t lo = 0; lo < n; lo += 2 * w) {
+            size_t mid = lo + w < n ? lo + w : n;
+            size_t hi = lo + 2 * w < n ? lo + 2 * w : n;
+            const unsigned char *a = src + lo * size, *ae = src + mid * size;
+            const unsigned char *b = ae, *be = src + hi * size;
+            unsigned char *o = dst + lo * size;
+            while (a != ae && b != be) {
+                // on a tie take the left one: that is what stability is
+                if (cmp(b, a, ctx) < 0) { memcpy(o, b, size); b += size; }
+                else { memcpy(o, a, size); a += size; }
+                o += size;
+            }
+            memcpy(o, a, (size_t)(ae - a));
+            memcpy(o + (ae - a), b, (size_t)(be - b));
+        }
+        unsigned char *t = src; src = dst; dst = t;
+    }
+    if (src != base) memcpy(base, src, n * size);
+    free(buf);
+    return 0;
+}
+=== wrong WA c
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+int stable_sort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *, void *), void *ctx) {
+    if (n < 2) return 0;
+    unsigned char *a = base; size_t h = n / 2;
+    stable_sort(a, h, size, cmp, ctx); stable_sort(a + h * size, n - h, size, cmp, ctx);
+    unsigned char *t = malloc(n * size), *o = t, *p = a, *pe = a + h * size, *q = pe, *qe = a + n * size;
+    while (p < pe || q < qe) { if (q == qe || (p < pe && cmp(p, q, ctx) < 0)) { memcpy(o, p, size); p += size; } else { memcpy(o, q, size); q += size; } o += size; }
+    memcpy(a, t, n * size); free(t); return 0;
+}
+=== wrong TL c
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+int stable_sort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *, void *), void *ctx) {
+    unsigned char *a = base; unsigned char t[64];
+    for (size_t i = 1; i < n; i++) for (size_t j = i; j && cmp(a + j * size, a + (j - 1) * size, ctx) < 0; j--) { memcpy(t, a + j * size, size); memcpy(a + j * size, a + (j - 1) * size, size); memcpy(a + (j - 1) * size, t, size); }
+    return 0;
+}
+=== mutants
+[["cmp(b, a, ctx) < 0", "cmp(b, a, ctx) <= 0"], ["    free(buf);", ""], ["if (src != base) memcpy", "if (0) memcpy"], ["lo + w < n ? lo + w : n", "lo + w"]]
+=== hints
+Element number `i` is at the address `(unsigned char *)base + i * size`. It can only be copied byte by byte.
+---
+Merge sort: one buffer of `n * size` bytes, swapping the roles of "from" and "to" on each pass.
+---
+For the sort to be stable, on a tie take the element from the left half.
+=== editorial
+Bottom up: merge runs of length 1, 2, 4… The pointers `src` and `dst` swap places, so there is no extra copying, only a final `memcpy` if the result ended up in the buffer. The check `cmp(b, a) < 0` takes the right element only on strict inequality. Casting to `int *` would be UB: the elements are unaligned and of a different type.
+=== gen
+const t = (...a) => a.join(' ') + '\n';
+return [t(5, 4, 0, 1, 3), t(0, 8, 0, 1, 1), t(1, 1, 0, 5, 2), t(2, 3, 1, 9, 2), t(50, 7, 1, 77, 5), t(1000, 1, 0, 3, 256), t(1000, 24, 3, 4, 10), t(65000, 3, 1, 42, 4), t(100000, 16, 8, 7, 256), t(100000, 8, 0, 1, -1), t(99999, 5, 2, 12, 1)];

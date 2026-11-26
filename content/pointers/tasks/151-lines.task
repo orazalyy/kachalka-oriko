@@ -1,0 +1,93 @@
+=== meta
+{"id":"lines","title":"Lines in reverse","kg":15,"ch":"09","langs":["c"],"samples":2,"ml":128,
+"forbid":[{"re":"\\b(getline|getdelim|gets)\\b","msg":"Ready-made line reading is forbidden: you need your own growing buffer."}]}
+=== text
+Read all the input and print its lines in reverse order. Neither the length nor the number of lines is known in advance.
+
+You need your own growing buffer built on `realloc`. `getline` is forbidden. You may read with `getchar`, `fgets` or `fread`. All memory must be freed.
+
+**Input.** Up to 5 000 000 bytes. The last line may lack a newline. The input may be empty, and lines may be empty.
+
+**Output.** The lines in reverse order, each with its own newline. The final `\n` of the last input line does not create a new empty line.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Doubles the block. On failure the old block stays with the caller.
+static void *grow(void *p, size_t *cap, size_t elem) {
+    size_t c = *cap ? *cap * 2 : 64;
+    void *t = realloc(p, c * elem);
+    if (t) *cap = c;
+    return t;
+}
+
+int main(void) {
+    int rc = 1;
+    char *buf = NULL;
+    size_t len = 0, cap = 0;
+    size_t *start = NULL, n = 0, scap = 0;
+    int c, at_start = 1;
+    while ((c = getchar()) != EOF) {
+        if (at_start) {
+            if (n == scap) { void *t = grow(start, &scap, sizeof *start); if (!t) goto done; start = t; }
+            start[n++] = len;                    // an offset, not a pointer: buf may move
+            at_start = 0;
+        }
+        if (len == cap) { void *t = grow(buf, &cap, 1); if (!t) goto done; buf = t; }
+        if (c == '\n') { c = '\0'; at_start = 1; }
+        buf[len++] = (char)c;
+    }
+    if (n && !at_start) {
+        if (len == cap) { void *t = grow(buf, &cap, 1); if (!t) goto done; buf = t; }
+        buf[len++] = '\0';
+    }
+    while (n--) puts(buf + start[n]);
+    rc = 0;
+done:
+    free(start);
+    free(buf);
+    return rc;
+}
+=== wrong RE c
+#include <stdio.h>
+#include <stdlib.h>
+int main(void) {
+    char *buf = NULL; size_t len = 0, cap = 0; char **st = malloc(8 * 300000); size_t n = 0; int c, s = 1;
+    while ((c = getchar()) != EOF) {
+        if (len == cap) { cap = cap ? cap * 2 : 64; buf = realloc(buf, cap); }
+        if (s) { st[n++] = buf + len; s = 0; }
+        if (c == '\n') { c = 0; s = 1; }
+        buf[len++] = (char)c;
+    }
+    if (n && !s) { buf = realloc(buf, len + 1); buf[len] = 0; }
+    while (n--) puts(st[n]);
+    free(st); free(buf);
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(void) {
+    char b[1024]; char **v = NULL; size_t n = 0;
+    while (fgets(b, sizeof b, stdin)) { b[strcspn(b, "\n")] = 0; v = realloc(v, (n + 1) * sizeof *v); v[n++] = strdup(b); }
+    while (n--) { puts(v[n]); free(v[n]); }
+    free(v);
+}
+=== hints
+If you store pointers to line starts inside the growing buffer, they dangle after `realloc`. What should you store instead?
+---
+Check three cases: empty input, input consisting of a single `\n`, a last line without `\n`.
+=== editorial
+All the text is in one buffer, and line starts are stored as **offsets**. An offset survives the buffer moving, a pointer does not. The second option is a separate block for each line plus an array of pointers; then only the array moves and the lines stay put.
+=== gen
+const many = (k, m) => Array.from({ length: k }, () => r.str(r.int(0, m), 'abcdefgh ') + 'x').join('\n');
+return ['one\ntwo\nthree\n', 'a\n\nb', '', '\n', '\n\n\n', 'single', many(100, 20) + '\n', many(1000, 300), r.str(100000, 'abc') + '\nshort\n' + r.str(70000, 'xyz'), many(60000, 8) + '\n', many(20, 60000)];

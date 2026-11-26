@@ -1,0 +1,26 @@
+[
+ {"group":"Language basics","topics":[
+  {"id":"types","title":"Types, variables, number representation"},
+  {"id":"control","title":"Control flow and expressions"},
+  {"id":"functions","title":"Functions, call stack, recursion"},
+  {"id":"arrays","title":"Arrays and C strings"}]},
+ {"group":"Memory","topics":[
+  {"id":"pointers","title":"Pointers"},
+  {"id":"structs","title":"Structures, unions, bit-fields"},
+  {"id":"build","title":"Preprocessor, compilation, linking"},
+  {"id":"io","title":"Files and I/O"}]},
+ {"group":"Objects in C++","topics":[
+  {"id":"classes","title":"Classes, constructors, invariants"},
+  {"id":"raii","title":"RAII and the rule of five"},
+  {"id":"move","title":"Move semantics and value categories"},
+  {"id":"oop","title":"Inheritance and virtual functions"},
+  {"id":"exceptions","title":"Exceptions and safety guarantees"}]},
+ {"group":"Generic code","topics":[
+  {"id":"templates","title":"Templates and concepts"},
+  {"id":"stl","title":"STL containers and iterators"},
+  {"id":"algorithms","title":"Algorithms, lambdas, ranges"}]},
+ {"group":"Systems level","topics":[
+  {"id":"threads","title":"Threads and the memory model"},
+  {"id":"linux","title":"Processes and system calls"},
+  {"id":"perf","title":"Cache, profiling, optimization"}]}
+]

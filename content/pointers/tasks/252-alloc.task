@@ -1,0 +1,205 @@
+=== meta
+{"id":"alloc","title":"Your own malloc","kg":25,"ch":"09","langs":["c"],"tl":4000,
+"forbid":[{"re":"\\b(malloc|calloc|realloc|free|mmap|sbrk|alloca|aligned_alloc)\\s*\\(","msg":"The standard allocation functions are forbidden: all memory is in the block you are given."}]}
+=== text
+Write an allocator on top of a single block of memory:
+
+```c
+void  heap_init(void *mem, size_t size);
+void *heap_alloc(size_t n);
+void  heap_free(void *p);
+void *heap_realloc(void *p, size_t n);
+```
+
+- `heap_init` starts from a clean slate and is called several times. `mem` may be **unaligned**.
+- `heap_alloc` returns an address divisible by 16, or `NULL` if there is no room. `heap_alloc(0)` returns `NULL`.
+- `heap_free(NULL)` does nothing. Adjacent free blocks must be **merged**.
+- `heap_realloc` keeps the contents; with `NULL` it works like `alloc`; with `n == 0` it frees and returns `NULL`; on failure the old block is intact. If the next block is free and there is enough room, it grows **in place**.
+- The overhead is at most 48 bytes per block.
+- After everything is freed, at least 90% of the memory can be taken as one block.
+- Huge `n` (up to `SIZE_MAX`) give `NULL` with no overflow.
+
+The block is up to 1 MB, with up to 100 000 operations. You may not write outside `mem` or into other blocks: this is checked. All bookkeeping is inside `mem`, except for a few static variables.
+=== starter c
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+void heap_init(void *mem, size_t size) {
+    
+}
+
+void *heap_alloc(size_t n) {
+    
+}
+
+void heap_free(void *p) {
+    
+}
+
+void *heap_realloc(void *p, size_t n) {
+    
+}
+=== grader
+#include "solution.c"
+#include <stdio.h>
+#include <stdlib.h>
+#define MAXID 2000
+static unsigned char *P[MAXID]; static size_t L[MAXID]; static unsigned char V[MAXID];
+static unsigned char *lo, *hi;
+static void die(const char *m) { printf("ERROR: %s\n", m); exit(0); }
+static void fill(int i, size_t from) { memset(P[i] + from, V[i], L[i] - from); }
+static void verify(int i, size_t n) { for (size_t j = 0; j < n; j++) if (P[i][j] != V[i]) die("block data is corrupted"); }
+static void place(void *q, size_t n) { if ((uintptr_t)q % 16) die("the address is not a multiple of 16"); unsigned char *c = q; if (c < lo || c > hi || (size_t)(hi - c) < n) die("the block is outside the memory"); }
+int main(void) {
+    size_t size, off; int q, must;
+    if (scanf("%zu %zu %d %d", &size, &off, &q, &must) != 4) return 1;
+    unsigned char *raw = malloc(size + off);
+    for (int round = 0; round < 2; round++) { lo = raw + off; hi = lo + size; memset(raw, 0xAA, size + off); heap_init(lo, size); if (!round) { void *z = heap_alloc(100); if (!z) die("the first alloc returned NULL"); } }
+    heap_free(NULL);
+    if (heap_alloc(0) || heap_alloc(SIZE_MAX) || heap_alloc(SIZE_MAX - 15) || heap_alloc(SIZE_MAX / 2) || heap_alloc(size + 1)) die("an impossible request did not give NULL");
+    int failed = 0;
+    while (q--) {
+        char op; int id; size_t n = 0; if (scanf(" %c %d", &op, &id) != 2) return 1;
+        if (op != 'f') if (scanf("%zu", &n) != 1) return 1;
+        if (op == 'a') { if (P[id]) continue; void *r = heap_alloc(n); if (!r) { failed++; continue; } place(r, n); P[id] = r; L[id] = n; V[id] = (unsigned char)(id * 37 + q); fill(id, 0); }
+        else if (op == 'f') { if (P[id]) verify(id, L[id]); heap_free(P[id]); P[id] = NULL; }
+        else { void *r = heap_realloc(P[id], n); if (!r) { if (n == 0) P[id] = NULL; else { failed++; if (P[id]) verify(id, L[id]); } continue; } place(r, n); size_t keep = P[id] ? L[id] : 0; if (!P[id]) V[id] = (unsigned char)(id * 37 + q); P[id] = r; L[id] = n; verify(id, keep < n ? keep : n); if (n > keep) fill(id, keep); }
+    }
+    for (int i = 0; i < MAXID; i++) if (P[i]) { verify(i, L[i]); }
+    for (int i = 0; i < MAXID; i += 2) if (P[i]) { heap_free(P[i]); P[i] = NULL; }
+    for (int i = 1; i < MAXID; i += 2) if (P[i]) { verify(i, L[i]); heap_free(P[i]); P[i] = NULL; }
+    if (must && failed) die("a refusal although there was plenty of room");
+    void *big = heap_alloc(size / 10 * 9); if (!big) die("90% is not available after freeing everything: no merging?");
+    place(big, size / 10 * 9); memset(big, 1, size / 10 * 9); heap_free(big);
+    void *a = heap_alloc(64), *b = heap_alloc(64), *c = heap_alloc(64);
+    if (!a || !b || !c) die("small blocks cannot be allocated");
+    heap_free(b); memset(a, 7, 64);
+    void *g = heap_realloc(a, 120); if (g != a) die("realloc did not grow in place although the neighbour is free");
+    if (((unsigned char *)g)[63] != 7) die("realloc lost data");
+    heap_free(g); heap_free(c);
+    for (size_t i = 0; i < off; i++) if (raw[i] != 0xAA) die("write before the start of the block");
+    printf("OK\n");
+    free(raw);
+}
+=== solution c
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+// A 16-byte header: the size of the whole block (multiple of 16, low bit = used) and the size of the previous block.
+struct hdr { size_t size; size_t prev; };
+#define H sizeof(struct hdr)
+
+static unsigned char *base, *limit;
+
+static size_t sz(const struct hdr *h) { return h->size & ~(size_t)15; }
+static int used(const struct hdr *h) { return (int)(h->size & 1); }
+static struct hdr *next_of(struct hdr *h) {
+    unsigned char *p = (unsigned char *)h + sz(h);
+    return p == limit ? NULL : (struct hdr *)p;
+}
+static struct hdr *prev_of(struct hdr *h) {
+    return h->prev ? (struct hdr *)((unsigned char *)h - h->prev) : NULL;
+}
+static void set(struct hdr *h, size_t size, int u) {
+    h->size = size | (size_t)u;
+    struct hdr *n = next_of(h);
+    if (n) n->prev = size;
+}
+// Cuts off the tail of a block if it makes a block of its own.
+static void split(struct hdr *h, size_t need) {
+    size_t rest = sz(h) - need;
+    if (rest >= H + 16) {
+        set(h, need, 1);
+        struct hdr *t = (struct hdr *)((unsigned char *)h + need);
+        t->size = rest;
+        t->prev = need;
+        struct hdr *n = next_of(t);
+        if (n && !used(n)) rest += sz(n);
+        set(t, rest, 0);
+    } else {
+        h->size |= 1;
+    }
+}
+
+void heap_init(void *mem, size_t size) {
+    size_t pad = (16 - (uintptr_t)mem % 16) % 16;
+    base = limit = NULL;
+    if (size < pad + H + 16) return;
+    base = (unsigned char *)mem + pad;
+    size = (size - pad) & ~(size_t)15;
+    limit = base + size;
+    struct hdr *h = (struct hdr *)base;
+    h->size = size;
+    h->prev = 0;
+}
+
+static size_t need_for(size_t n) {          // 0 if the request is impossible
+    if (!base || n == 0 || n > (size_t)(limit - base)) return 0;
+    return H + ((n + 15) & ~(size_t)15);
+}
+
+void *heap_alloc(size_t n) {
+    size_t need = need_for(n);
+    if (!need) return NULL;
+    for (struct hdr *h = (struct hdr *)base; h; h = next_of(h))
+        if (!used(h) && sz(h) >= need) {
+            split(h, need);
+            return (unsigned char *)h + H;
+        }
+    return NULL;
+}
+
+void heap_free(void *p) {
+    if (!p) return;
+    struct hdr *h = (struct hdr *)((unsigned char *)p - H);
+    size_t size = sz(h);
+    struct hdr *n = next_of(h), *pr = prev_of(h);
+    if (n && !used(n)) size += sz(n);
+    if (pr && !used(pr)) { size += sz(pr); h = pr; }
+    h->size = size;
+    set(h, size, 0);
+}
+
+void *heap_realloc(void *p, size_t n) {
+    if (!p) return heap_alloc(n);
+    if (n == 0) { heap_free(p); return NULL; }
+    size_t need = need_for(n);
+    if (!need) return NULL;
+    struct hdr *h = (struct hdr *)((unsigned char *)p - H);
+    size_t have = sz(h);
+    if (have < need) {
+        struct hdr *nx = next_of(h);
+        if (nx && !used(nx) && have + sz(nx) >= need) set(h, have + sz(nx), 1);
+    }
+    if (sz(h) >= need) { split(h, need); return p; }
+    void *q = heap_alloc(n);
+    if (!q) return NULL;
+    memcpy(q, p, have - H);
+    heap_free(p);
+    return q;
+}
+=== wrong WA c
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+static unsigned char *c, *e;
+void heap_init(void *m, size_t s) { c = m; e = c + s; c += (16 - (uintptr_t)c % 16) % 16; }
+void *heap_alloc(size_t n) { if (!n || n > (size_t)(e - c)) return NULL; n = (n + 15) & ~(size_t)15; if (n > (size_t)(e - c)) return NULL; void *p = c; c += n; return p; }
+void heap_free(void *p) { (void)p; }
+void *heap_realloc(void *p, size_t n) { void *q = heap_alloc(n); if (p && q) memmove(q, p, n); return q; }
+=== mutants
+[["if (pr && !used(pr)) { size += sz(pr); h = pr; }", ""], ["if (n && !used(n)) size += sz(n);\n    if (pr", "if (pr"], ["n > (size_t)(limit - base)", "0"], ["size_t pad = (16 - (uintptr_t)mem % 16) % 16;", "size_t pad = 0;"], ["memcpy(q, p, have - H);", ""], ["    if (n) n->prev = size;", ""], ["if (nx && !used(nx) && have", "if (0 && nx && have"], ["    heap_free(p);\n    return q;", "    return q;"]]
+=== hints
+Keep a 16-byte header before each block: its size (the low bit holds the "used" flag) and the size of the previous block. Then the neighbours on both sides are found by arithmetic.
+---
+Round sizes up to 16: `(n + 15) & ~(size_t)15`. Before rounding, check that `n` is not greater than the whole memory, otherwise the addition overflows.
+---
+When allocating, cut off the spare tail as a separate block if it fits a header and at least 16 bytes.
+=== editorial
+This is a boundary-tag allocator. Storing the size of the previous block lets you merge a freed block with both neighbours in O(1). The first-fit search is linear; the next step is separate free lists by size, as in a real malloc. Notice how many lecture techniques are here: alignment through `uintptr_t`, a flag in the low bit, byte arithmetic, an overflow check before the addition.
+=== gen
+const ops = (n, ids, max, w = 'aaaffr') => Array.from({ length: n }, () => { const c = r.pick(w), i = r.int(0, ids - 1); return c === 'f' ? `f ${i}` : `${c} ${i} ${c === 'r' ? r.int(0, max) : r.int(1, max)}`; }).join('\n');
+const t = (size, off, n, ids, max, must, w) => `${size} ${off} ${n} ${must}\n${ops(n, ids, max, w)}\n`;
+return [`4096 0 3 1\na 0 100\na 1 200\nf 0\n`, t(65536, 0, 100, 10, 100, 1), t(65536, 3, 500, 20, 200, 1), t(65536, 13, 1000, 50, 64, 1), `65536 1 900 1\n${Array.from({ length: 900 }, (_, i) => `a ${i} 16`).join('\n')}\n`, t(16384, 5, 5000, 100, 600, 0), t(65536, 7, 20000, 300, 900, 0), t(1048576, 9, 30000, 200, 1000, 1), t(1048576, 0, 60000, 500, 8000, 0), t(4096, 15, 20000, 60, 300, 0, 'arrff')];

@@ -1,0 +1,800 @@
+=== meta
+{"id":"slotmap","title":"Generational slot map","kg":20,"ch":"14","langs":["cpp"],"tl":2000}
+=== text
+`slotmap.hpp` declares:
+
+```cpp
+struct Handle {
+    uint32_t index;
+    uint32_t gen;
+};
+```
+
+Implement the class template `template <typename T> class SlotMap` with:
+
+```cpp
+SlotMap() = default;
+Handle insert(T value);
+bool erase(Handle h);
+T* get(Handle h);
+const T* get(Handle h) const;
+size_t size() const;
+bool empty() const;
+void clear();
+T* data();
+const T* data() const;
+T* begin();
+T* end();
+const T* begin() const;
+const T* end() const;
+```
+
+- `insert` moves `value` into contiguous storage and returns a handle to it.
+- `erase` removes a live element by swap-remove (moving the last value into the vacated position and updating that element's slot), invalidates `h`, and returns `true`. If `h` is stale or out of range, `erase` returns `false`.
+- `get` returns a pointer to the live value for `h`, or `nullptr` if `h` is stale or out of range.
+- `data`, `begin`, and `end` expose the live values as a single contiguous array of `size()` elements (`end() - begin() == size()`, and `data() == begin()` when non-empty).
+- `clear` destroys all live values and invalidates every previously issued handle without resetting slot generations.
+- Maintain an intrusive free list inside the slot entries (for example, a `union` holding either the dense value index or the next free slot index, alongside an occupied flag and generation counter) so freed slots are reused in O(1) time without scanning.
+- Reusing a slot must never allow an old handle to match a later insertion.
+- `insert`, `erase`, and `get` are O(1) (amortized for `insert`); `clear` is O(size()).
+- `T` may be move-only and non-default-constructible. Destroy erased/cleared elements and free all memory on destruction. Up to 100 000 operations.
+=== header slotmap.hpp
+#ifndef SLOTMAP_HPP
+#define SLOTMAP_HPP
+
+#include <cstdint>
+
+struct Handle {
+    uint32_t index;
+    uint32_t gen;
+};
+
+#endif
+=== starter cpp
+#include "slotmap.hpp"
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+template <typename T>
+class SlotMap {
+public:
+    SlotMap() = default;
+
+    Handle insert(T value) {
+        
+    }
+
+    bool erase(Handle h) {
+        
+    }
+
+    T* get(Handle h) {
+        
+    }
+
+    const T* get(Handle h) const {
+        
+    }
+
+    size_t size() const {
+        
+    }
+
+    bool empty() const {
+        
+    }
+
+    void clear() {
+        
+    }
+
+    T* data() {
+        
+    }
+
+    const T* data() const {
+        
+    }
+
+    T* begin() {
+        
+    }
+
+    T* end() {
+        
+    }
+
+    const T* begin() const {
+        
+    }
+
+    const T* end() const {
+        
+    }
+};
+=== grader
+#include "slotmap.hpp"
+#include "solution.cpp"
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <vector>
+
+struct MoveOnly {
+    static inline long live = 0;
+    int* ptr;
+    MoveOnly() = delete;
+    explicit MoveOnly(int v) : ptr(new int(v)) { ++live; }
+    MoveOnly(const MoveOnly&) = delete;
+    MoveOnly& operator=(const MoveOnly&) = delete;
+    MoveOnly(MoveOnly&& o) noexcept : ptr(o.ptr) { o.ptr = nullptr; }
+    MoveOnly& operator=(MoveOnly&& o) noexcept {
+        if (this != &o) {
+            if (ptr) --live;
+            delete ptr;
+            ptr = o.ptr;
+            o.ptr = nullptr;
+        }
+        return *this;
+    }
+    ~MoveOnly() {
+        if (ptr) {
+            --live;
+            delete ptr;
+        }
+    }
+    int val() const { return *ptr; }
+};
+
+static int smoke_int() {
+    SlotMap<int> m;
+    int a = 7;
+    Handle ha = m.insert(a);
+    Handle hb = m.insert(13);
+    const SlotMap<int>& cm = m;
+    if (cm.size() != 2 || cm.empty()) return 0;
+    if (!cm.get(ha) || *cm.get(ha) != 7) return 0;
+    if (!m.erase(ha) || m.erase(ha)) return 0;
+    if (m.get(ha) != nullptr) return 0;
+    if (!cm.get(hb) || *cm.get(hb) != 13) return 0;
+    m.clear();
+    if (!m.empty() || m.get(hb) != nullptr) return 0;
+    Handle hc = m.insert(99);
+    if (m.get(hb) != nullptr || !m.get(hc) || *m.get(hc) != 99) return 0;
+    return 1;
+}
+
+static void dump(const SlotMap<MoveOnly>& cmap, SlotMap<MoveOnly>& map, const std::vector<Handle>& handles) {
+    size_t sz = cmap.size();
+    bool emp = cmap.empty();
+    const MoveOnly* cb = cmap.begin();
+    const MoveOnly* ce = cmap.end();
+    MoveOnly* b = map.begin();
+    MoveOnly* e = map.end();
+    bool ptr_ok = (b == cb) && (e == ce) && ((e - b) == static_cast<std::ptrdiff_t>(sz));
+    if (sz > 0) {
+        if (map.data() != b || cmap.data() != cb) ptr_ok = false;
+        for (size_t i = 0; i < sz; ++i) {
+            if (&map.data()[i] != b + i) { ptr_ok = false; break; }
+        }
+    }
+    uint64_t sum = 0, xorsum = 0, quad = 0;
+    size_t cnt = 0;
+    for (const MoveOnly& x : cmap) {
+        uint64_t u = static_cast<uint64_t>(static_cast<uint32_t>(x.val()));
+        sum += u;
+        xorsum ^= u + 0x9e3779b97f4a7c15ULL;
+        quad += u * u;
+        ++cnt;
+    }
+    std::vector<uint8_t> seen(sz, 0);
+    bool handles_ok = (cnt == sz);
+    uint64_t h_sum = 0, h_xor = 0, h_quad = 0;
+    size_t h_cnt = 0;
+    std::less<const MoveOnly*> lt;
+    for (Handle h : handles) {
+        MoveOnly* p = map.get(h);
+        const MoveOnly* cp = cmap.get(h);
+        if (p != cp) handles_ok = false;
+        if (p) {
+            if (lt(p, b) || !lt(p, e)) {
+                handles_ok = false;
+            } else {
+                size_t idx = static_cast<size_t>(p - b);
+                if (idx >= sz || seen[idx]) handles_ok = false;
+                else seen[idx] = 1;
+                uint64_t u = static_cast<uint64_t>(static_cast<uint32_t>(p->val()));
+                h_sum += u;
+                h_xor ^= u + 0x9e3779b97f4a7c15ULL;
+                h_quad += u * u;
+                ++h_cnt;
+            }
+        }
+    }
+    if (h_cnt != sz || h_sum != sum || h_xor != xorsum || h_quad != quad) handles_ok = false;
+    for (uint8_t s : seen) if (!s) handles_ok = false;
+    printf("D %zu %d %d %d %d %llu %llu %llu\n",
+           sz, emp ? 1 : 0, ptr_ok ? 1 : 0, handles_ok ? 1 : 0,
+           MoveOnly::live == static_cast<long>(sz) ? 1 : 0,
+           static_cast<unsigned long long>(sum),
+           static_cast<unsigned long long>(xorsum),
+           static_cast<unsigned long long>(quad));
+}
+
+int main() {
+    int q;
+    if (scanf("%d", &q) != 1) return 1;
+    {
+        SlotMap<MoveOnly> map;
+        const SlotMap<MoveOnly>& cmap = map;
+        std::vector<Handle> handles;
+        while (q--) {
+            char op;
+            if (scanf(" %c", &op) != 1) return 1;
+            if (op == 'I') {
+                int v;
+                if (scanf("%d", &v) != 1) return 1;
+                handles.push_back(map.insert(MoveOnly(v)));
+            } else if (op == 'E') {
+                uint32_t id;
+                if (scanf("%u", &id) != 1) return 1;
+                Handle h = id < handles.size() ? handles[id] : Handle{~uint32_t{0}, 0};
+                bool ok = map.erase(h);
+                printf("E %d %d\n", ok ? 1 : 0, MoveOnly::live == static_cast<long>(map.size()) ? 1 : 0);
+            } else if (op == 'G') {
+                uint32_t id;
+                if (scanf("%u", &id) != 1) return 1;
+                Handle h = id < handles.size() ? handles[id] : Handle{~uint32_t{0}, 0};
+                MoveOnly* p = map.get(h);
+                const MoveOnly* cp = cmap.get(h);
+                if (p != cp) printf("G mismatch\n");
+                else if (p) printf("G 1 %d\n", p->val());
+                else printf("G 0\n");
+            } else if (op == 'F') {
+                uint32_t id;
+                if (scanf("%u", &id) != 1) return 1;
+                if (id < handles.size()) {
+                    Handle bad{handles[id].index, handles[id].gen ^ 1u};
+                    printf("F %d %d\n", cmap.get(bad) != nullptr ? 1 : 0, map.erase(bad) ? 1 : 0);
+                }
+            } else if (op == 'O') {
+                uint32_t idx, gen;
+                if (scanf("%u %u", &idx, &gen) != 2) return 1;
+                Handle h{idx, gen};
+                printf("O %d %d\n", cmap.get(h) != nullptr ? 1 : 0, map.erase(h) ? 1 : 0);
+            } else if (op == 'C') {
+                map.clear();
+                printf("C %zu %d %d\n", map.size(), map.empty() ? 1 : 0, MoveOnly::live == static_cast<long>(map.size()) ? 1 : 0);
+            } else if (op == 'D') {
+                dump(cmap, map, handles);
+            }
+        }
+    }
+    int ok_int = smoke_int();
+    printf("END %d %d\n", MoveOnly::live == 0 ? 1 : 0, ok_int);
+    return 0;
+}
+=== solution cpp
+#include "slotmap.hpp"
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+template <typename T>
+class SlotMap {
+    static constexpr uint32_t NONE = ~uint32_t{0};
+    static constexpr uint32_t MAX_GEN = (1u << 31) - 1u;
+
+    struct Slot {
+        uint32_t occupied : 1;
+        uint32_t gen : 31;
+        union {
+            uint32_t dense_idx;
+            uint32_t next_free;
+        };
+    };
+
+    std::vector<Slot> slots_;
+    std::vector<T> values_;
+    std::vector<uint32_t> dense_to_slot_;
+    uint32_t free_head_ = NONE;
+
+    bool valid(Handle h) const {
+        return h.index < slots_.size() &&
+               slots_[h.index].occupied &&
+               slots_[h.index].gen == h.gen;
+    }
+
+public:
+    SlotMap() = default;
+
+    Handle insert(T value) {
+        uint32_t slot_idx;
+        if (free_head_ != NONE) {
+            slot_idx = free_head_;
+            free_head_ = slots_[slot_idx].next_free;
+            slots_[slot_idx].occupied = 1;
+        } else {
+            slot_idx = static_cast<uint32_t>(slots_.size());
+            Slot s{};
+            s.occupied = 1;
+            s.gen = 1;
+            s.dense_idx = 0;
+            slots_.push_back(s);
+        }
+        uint32_t dense_idx = static_cast<uint32_t>(values_.size());
+        slots_[slot_idx].dense_idx = dense_idx;
+        values_.push_back(std::move(value));
+        dense_to_slot_.push_back(slot_idx);
+        return Handle{slot_idx, slots_[slot_idx].gen};
+    }
+
+    bool erase(Handle h) {
+        if (!valid(h)) return false;
+        uint32_t dense_idx = slots_[h.index].dense_idx;
+        uint32_t last = static_cast<uint32_t>(values_.size() - 1);
+        if (dense_idx != last) {
+            uint32_t moved_slot = dense_to_slot_[last];
+            values_[dense_idx] = std::move(values_[last]);
+            dense_to_slot_[dense_idx] = moved_slot;
+            slots_[moved_slot].dense_idx = dense_idx;
+        }
+        values_.pop_back();
+        dense_to_slot_.pop_back();
+
+        Slot& s = slots_[h.index];
+        s.occupied = 0;
+        if (s.gen < MAX_GEN) {
+            ++s.gen;
+            s.next_free = free_head_;
+            free_head_ = h.index;
+        }
+        return true;
+    }
+
+    T* get(Handle h) {
+        if (!valid(h)) return nullptr;
+        return &values_[slots_[h.index].dense_idx];
+    }
+
+    const T* get(Handle h) const {
+        if (!valid(h)) return nullptr;
+        return &values_[slots_[h.index].dense_idx];
+    }
+
+    size_t size() const { return values_.size(); }
+    bool empty() const { return values_.empty(); }
+
+    void clear() {
+        for (uint32_t slot_idx : dense_to_slot_) {
+            Slot& s = slots_[slot_idx];
+            s.occupied = 0;
+            if (s.gen < MAX_GEN) {
+                ++s.gen;
+                s.next_free = free_head_;
+                free_head_ = slot_idx;
+            }
+        }
+        values_.clear();
+        dense_to_slot_.clear();
+    }
+
+    T* data() { return values_.data(); }
+    const T* data() const { return values_.data(); }
+
+    T* begin() { return values_.data(); }
+    T* end() { return values_.data() + values_.size(); }
+    const T* begin() const { return values_.data(); }
+    const T* end() const { return values_.data() + values_.size(); }
+};
+=== wrong WA cpp
+#include "slotmap.hpp"
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+template <typename T>
+class SlotMap {
+    static constexpr uint32_t NONE = ~uint32_t{0};
+    static constexpr uint32_t MAX_GEN = (1u << 31) - 1u;
+
+    struct Slot {
+        uint32_t occupied : 1;
+        uint32_t gen : 31;
+        union {
+            uint32_t dense_idx;
+            uint32_t next_free;
+        };
+    };
+
+    std::vector<Slot> slots_;
+    std::vector<T> values_;
+    std::vector<uint32_t> dense_to_slot_;
+    uint32_t free_head_ = NONE;
+
+    bool valid(Handle h) const {
+        return h.index < slots_.size() &&
+               slots_[h.index].occupied &&
+               slots_[h.index].gen == h.gen;
+    }
+
+public:
+    SlotMap() = default;
+
+    Handle insert(T value) {
+        uint32_t slot_idx;
+        if (free_head_ != NONE) {
+            slot_idx = free_head_;
+            free_head_ = slots_[slot_idx].next_free;
+            slots_[slot_idx].occupied = 1;
+        } else {
+            slot_idx = static_cast<uint32_t>(slots_.size());
+            Slot s{};
+            s.occupied = 1;
+            s.gen = 1;
+            s.dense_idx = 0;
+            slots_.push_back(s);
+        }
+        uint32_t dense_idx = static_cast<uint32_t>(values_.size());
+        slots_[slot_idx].dense_idx = dense_idx;
+        values_.push_back(std::move(value));
+        dense_to_slot_.push_back(slot_idx);
+        return Handle{slot_idx, slots_[slot_idx].gen};
+    }
+
+    bool erase(Handle h) {
+        if (!valid(h)) return false;
+        uint32_t dense_idx = slots_[h.index].dense_idx;
+        uint32_t last = static_cast<uint32_t>(values_.size() - 1);
+        if (dense_idx != last) {
+            uint32_t moved_slot = dense_to_slot_[last];
+            values_[dense_idx] = std::move(values_[last]);
+            dense_to_slot_[dense_idx] = moved_slot;
+            slots_[moved_slot].dense_idx = dense_idx;
+        }
+        values_.pop_back();
+        dense_to_slot_.pop_back();
+        Slot& s = slots_[h.index];
+        s.occupied = 0;
+        if (s.gen < MAX_GEN) {
+            ++s.gen;
+            s.next_free = free_head_;
+            free_head_ = h.index;
+        }
+        return true;
+    }
+
+    T* get(Handle h) { return valid(h) ? &values_[slots_[h.index].dense_idx] : nullptr; }
+    const T* get(Handle h) const { return valid(h) ? &values_[slots_[h.index].dense_idx] : nullptr; }
+    size_t size() const { return values_.size(); }
+    bool empty() const { return values_.empty(); }
+
+    void clear() {
+        slots_.clear();
+        values_.clear();
+        dense_to_slot_.clear();
+        free_head_ = NONE;
+    }
+
+    T* data() { return values_.data(); }
+    const T* data() const { return values_.data(); }
+    T* begin() { return values_.data(); }
+    T* end() { return values_.data() + values_.size(); }
+    const T* begin() const { return values_.data(); }
+    const T* end() const { return values_.data() + values_.size(); }
+};
+=== wrong RE cpp
+#include "slotmap.hpp"
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+template <typename T>
+class SlotMap {
+    static constexpr uint32_t NONE = ~uint32_t{0};
+    static constexpr uint32_t MAX_GEN = (1u << 31) - 1u;
+
+    struct Slot {
+        uint32_t occupied : 1;
+        uint32_t gen : 31;
+        union {
+            uint32_t dense_idx;
+            uint32_t next_free;
+        };
+    };
+
+    std::vector<Slot> slots_;
+    std::vector<T> values_;
+    std::vector<uint32_t> dense_to_slot_;
+    uint32_t free_head_ = NONE;
+
+    bool valid(Handle h) const {
+        return slots_[h.index].occupied && slots_[h.index].gen == h.gen;
+    }
+
+public:
+    SlotMap() = default;
+
+    Handle insert(T value) {
+        uint32_t slot_idx;
+        if (free_head_ != NONE) {
+            slot_idx = free_head_;
+            free_head_ = slots_[slot_idx].next_free;
+            slots_[slot_idx].occupied = 1;
+        } else {
+            slot_idx = static_cast<uint32_t>(slots_.size());
+            Slot s{};
+            s.occupied = 1;
+            s.gen = 1;
+            s.dense_idx = 0;
+            slots_.push_back(s);
+        }
+        uint32_t dense_idx = static_cast<uint32_t>(values_.size());
+        slots_[slot_idx].dense_idx = dense_idx;
+        values_.push_back(std::move(value));
+        dense_to_slot_.push_back(slot_idx);
+        return Handle{slot_idx, slots_[slot_idx].gen};
+    }
+
+    bool erase(Handle h) {
+        if (!valid(h)) return false;
+        uint32_t dense_idx = slots_[h.index].dense_idx;
+        uint32_t last = static_cast<uint32_t>(values_.size() - 1);
+        if (dense_idx != last) {
+            uint32_t moved_slot = dense_to_slot_[last];
+            values_[dense_idx] = std::move(values_[last]);
+            dense_to_slot_[dense_idx] = moved_slot;
+            slots_[moved_slot].dense_idx = dense_idx;
+        }
+        values_.pop_back();
+        dense_to_slot_.pop_back();
+        Slot& s = slots_[h.index];
+        s.occupied = 0;
+        if (s.gen < MAX_GEN) {
+            ++s.gen;
+            s.next_free = free_head_;
+            free_head_ = h.index;
+        }
+        return true;
+    }
+
+    T* get(Handle h) { return valid(h) ? &values_[slots_[h.index].dense_idx] : nullptr; }
+    const T* get(Handle h) const { return valid(h) ? &values_[slots_[h.index].dense_idx] : nullptr; }
+    size_t size() const { return values_.size(); }
+    bool empty() const { return values_.empty(); }
+
+    void clear() {
+        for (uint32_t slot_idx : dense_to_slot_) {
+            Slot& s = slots_[slot_idx];
+            s.occupied = 0;
+            if (s.gen < MAX_GEN) {
+                ++s.gen;
+                s.next_free = free_head_;
+                free_head_ = slot_idx;
+            }
+        }
+        values_.clear();
+        dense_to_slot_.clear();
+    }
+
+    T* data() { return values_.data(); }
+    const T* data() const { return values_.data(); }
+    T* begin() { return values_.data(); }
+    T* end() { return values_.data() + values_.size(); }
+    const T* begin() const { return values_.data(); }
+    const T* end() const { return values_.data() + values_.size(); }
+};
+=== wrong LEAK cpp
+#include "slotmap.hpp"
+#include <cstddef>
+#include <memory>
+#include <new>
+#include <utility>
+#include <vector>
+
+template <typename T>
+class SlotMap {
+    static constexpr uint32_t NONE = ~uint32_t{0};
+    static constexpr uint32_t MAX_GEN = (1u << 31) - 1u;
+
+    struct Slot {
+        uint32_t occupied : 1;
+        uint32_t gen : 31;
+        union {
+            uint32_t dense_idx;
+            uint32_t next_free;
+        };
+    };
+
+    std::vector<Slot> slots_;
+    std::vector<uint32_t> dense_to_slot_;
+    T* values_ = nullptr;
+    size_t size_ = 0;
+    size_t cap_ = 0;
+    uint32_t free_head_ = NONE;
+
+    void grow() {
+        size_t new_cap = cap_ ? cap_ * 2 : 8;
+        T* buf = static_cast<T*>(::operator new(new_cap * sizeof(T), std::align_val_t(alignof(T))));
+        for (size_t i = 0; i < size_; ++i) {
+            std::construct_at(buf + i, std::move(values_[i]));
+            std::destroy_at(values_ + i);
+        }
+        if (values_) ::operator delete(values_, std::align_val_t(alignof(T)));
+        values_ = buf;
+        cap_ = new_cap;
+    }
+
+    bool valid(Handle h) const {
+        return h.index < slots_.size() && slots_[h.index].occupied && slots_[h.index].gen == h.gen;
+    }
+
+public:
+    SlotMap() = default;
+
+    Handle insert(T value) {
+        if (size_ == cap_) grow();
+        uint32_t slot_idx;
+        if (free_head_ != NONE) {
+            slot_idx = free_head_;
+            free_head_ = slots_[slot_idx].next_free;
+            slots_[slot_idx].occupied = 1;
+        } else {
+            slot_idx = static_cast<uint32_t>(slots_.size());
+            Slot s{};
+            s.occupied = 1;
+            s.gen = 1;
+            s.dense_idx = 0;
+            slots_.push_back(s);
+        }
+        uint32_t dense_idx = static_cast<uint32_t>(size_);
+        slots_[slot_idx].dense_idx = dense_idx;
+        std::construct_at(values_ + size_, std::move(value));
+        ++size_;
+        dense_to_slot_.push_back(slot_idx);
+        return Handle{slot_idx, slots_[slot_idx].gen};
+    }
+
+    bool erase(Handle h) {
+        if (!valid(h)) return false;
+        uint32_t dense_idx = slots_[h.index].dense_idx;
+        uint32_t last = static_cast<uint32_t>(size_ - 1);
+        if (dense_idx != last) {
+            uint32_t moved_slot = dense_to_slot_[last];
+            values_[dense_idx] = std::move(values_[last]);
+            dense_to_slot_[dense_idx] = moved_slot;
+            slots_[moved_slot].dense_idx = dense_idx;
+        }
+        std::destroy_at(values_ + last);
+        --size_;
+        dense_to_slot_.pop_back();
+        Slot& s = slots_[h.index];
+        s.occupied = 0;
+        if (s.gen < MAX_GEN) {
+            ++s.gen;
+            s.next_free = free_head_;
+            free_head_ = h.index;
+        }
+        return true;
+    }
+
+    T* get(Handle h) { return valid(h) ? values_ + slots_[h.index].dense_idx : nullptr; }
+    const T* get(Handle h) const { return valid(h) ? values_ + slots_[h.index].dense_idx : nullptr; }
+    size_t size() const { return size_; }
+    bool empty() const { return size_ == 0; }
+
+    void clear() {
+        for (uint32_t slot_idx : dense_to_slot_) {
+            Slot& s = slots_[slot_idx];
+            s.occupied = 0;
+            if (s.gen < MAX_GEN) {
+                ++s.gen;
+                s.next_free = free_head_;
+                free_head_ = slot_idx;
+            }
+        }
+        std::destroy_n(values_, size_);
+        size_ = 0;
+        dense_to_slot_.clear();
+    }
+
+    T* data() { return values_; }
+    const T* data() const { return values_; }
+    T* begin() { return values_; }
+    T* end() { return values_ + size_; }
+    const T* begin() const { return values_; }
+    const T* end() const { return values_ + size_; }
+};
+=== mutants
+[["slots_[moved_slot].dense_idx = dense_idx;",""],["        if (!valid(h)) return false;\n        uint32_t dense_idx = slots_[h.index].dense_idx;","        if (h.index >= slots_.size()) return false;\n        uint32_t dense_idx = slots_[h.index].dense_idx;"],["               slots_[h.index].occupied &&\n               slots_[h.index].gen == h.gen;","               slots_[h.index].occupied;"],["        Slot& s = slots_[h.index];\n        s.occupied = 0;\n        if (s.gen < MAX_GEN) {\n            ++s.gen;","        Slot& s = slots_[h.index];\n        s.occupied = 0;\n        if (s.gen < MAX_GEN) {"],["            Slot& s = slots_[slot_idx];\n            s.occupied = 0;\n            if (s.gen < MAX_GEN) {\n                ++s.gen;","            Slot& s = slots_[slot_idx];\n            s.occupied = 0;\n            if (s.gen < MAX_GEN) {"],["            slot_idx = free_head_;\n            free_head_ = slots_[slot_idx].next_free;","            slot_idx = free_head_;"],["        values_.pop_back();\n        dense_to_slot_.pop_back();","        dense_to_slot_.pop_back();"],["            free_head_ = slots_[slot_idx].next_free;\n            slots_[slot_idx].occupied = 1;","            free_head_ = slots_[slot_idx].next_free;"]]
+=== hints
+Keep two parallel dense vectors: `values` storing live `T` objects contiguously, and `dense_to_slot` storing the slot index of each element in `values` so swap-remove knows which slot to update.
+---
+Each slot only needs a dense index while occupied and a next-free link while free, so both fields can share a `union` alongside an `occupied` bit-field and a generation counter.
+---
+In `clear()`, walk `dense_to_slot` rather than clearing the slot array: mark each live slot free, increment its generation, and push it onto the free list so `clear()` runs in O(size()) and old handles never alias future insertions.
+=== editorial
+A slot map pairs a stable sparse slot table with a dense contiguous array of values. Each slot packs an `occupied` bit-field, a generation counter, and a `union` holding `dense_idx` when occupied or `next_free` when free, giving an intrusive O(1) free list without extra memory. Removal swaps the last value into the erased element's dense index and updates `slots_[moved_slot].dense_idx` via `dense_to_slot_`. In `clear()`, walking only `dense_to_slot_` invalidates every live slot and increments its generation in O(size()) while keeping all previously issued handles stale.
+=== gen
+const fuzz = (n, clearProb) => {
+  const ops = [];
+  let nextId = 0;
+  const live = [];
+  const dead = [];
+  for (let i = 0; i < n; i++) {
+    const roll = r.int(1, 100);
+    if (live.length === 0 || roll <= 45) {
+      ops.push(`I ${r.int(-1000000000, 1000000000)}`);
+      live.push(nextId++);
+    } else if (roll <= 70) {
+      const k = r.int(0, live.length - 1);
+      const id = live[k];
+      live[k] = live[live.length - 1];
+      live.pop();
+      dead.push(id);
+      ops.push(`E ${id}`);
+    } else if (roll <= 82) {
+      ops.push(`G ${r.pick(live)}`);
+    } else if (roll <= 90 && dead.length > 0) {
+      const id = r.pick(dead);
+      ops.push(r.int(0, 1) ? `G ${id}` : `E ${id}`);
+    } else if (roll <= 96) {
+      ops.push(`F ${r.pick(live)}`);
+    } else if (roll <= 98 && clearProb > 0 && r.int(1, 100) <= clearProb) {
+      ops.push('C');
+      while (live.length > 0) dead.push(live.pop());
+    } else {
+      ops.push(`G ${r.pick(live)}`);
+    }
+    if (i > 0 && i % Math.max(50, Math.floor(n / 5)) === 0) ops.push('D');
+  }
+  ops.push('D');
+  return `${ops.length}\n${ops.join('\n')}\n`;
+};
+
+const clearChurn = () => {
+  const ops = [];
+  for (let i = 0; i < 20000; i++) ops.push(`I ${i}`);
+  ops.push('C');
+  for (let i = 0; i < 20000; i++) {
+    const id = 20000 + i;
+    ops.push(`I ${i}`);
+    ops.push(`G ${id}`);
+    ops.push('C');
+  }
+  ops.push('G 0');
+  ops.push('G 39999');
+  ops.push('D');
+  return `${ops.length}\n${ops.join('\n')}\n`;
+};
+
+const reuseStress = () => {
+  const ops = [];
+  for (let i = 0; i < 40000; i++) ops.push(`I ${i}`);
+  for (let i = 35000; i < 40000; i++) ops.push(`E ${i}`);
+  let nextId = 40000;
+  for (let i = 0; i < 25000; i++) {
+    const id = nextId++;
+    ops.push(`I ${i - 12500}`);
+    ops.push(`E ${id}`);
+  }
+  ops.push('G 0');
+  ops.push('G 35000');
+  ops.push('D');
+  return `${ops.length}\n${ops.join('\n')}\n`;
+};
+
+return [
+  '12\nI 10\nI 20\nI 30\nG 0\nE 1\nG 1\nG 2\nD\nI 40\nG 1\nC\nD\n',
+  '8\nO 0 0\nO 0 1\nO 4294967295 0\nO 4294967295 4294967295\nE 0\nG 0\nC\nD\n',
+  '16\nI -2147483648\nF 0\nG 0\nE 0\nE 0\nO 1000000 1\nI 2147483647\nG 0\nG 1\nC\nG 1\nE 1\nI 0\nG 1\nG 2\nD\n',
+  '25\nI 1\nI 2\nI 3\nI 4\nI 5\nE 0\nG 4\nF 4\nE 1\nD\nE 4\nE 2\nE 3\nD\nI 6\nI 7\nI 8\nC\nD\nI 9\nI 10\nG 5\nG 8\nG 9\nD\n',
+  '42\nI 0\nI 1\nI 2\nI 3\nI 4\nI 5\nI 6\nI 7\nI 8\nI 9\nE 0\nE 1\nE 2\nE 3\nE 4\nE 5\nE 6\nE 7\nE 8\nE 9\nI 100\nI 101\nI 102\nI 103\nI 104\nI 105\nI 106\nI 107\nI 108\nI 109\nG 0\nG 9\nG 10\nG 19\nF 10\nF 19\nD\nE 10\nE 15\nG 10\nG 19\nD\n',
+  fuzz(200, 10),
+  fuzz(2000, 5),
+  clearChurn(),
+  fuzz(30000, 0),
+  reuseStress()
+];

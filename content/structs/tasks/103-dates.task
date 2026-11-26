@@ -1,0 +1,491 @@
+=== meta
+{"id":"dates","title":"Calendar dates","kg":10,"ch":"04","langs":["c"],"tl":2000,"forbid":[{"msg":"Do not use <time.h>.","raw":true,"re":"time\\.h"}]}
+=== text
+`date.h` declares:
+
+```c
+struct date {
+    int year;
+    int month;
+    int day;
+};
+```
+
+Write five functions taking and returning `struct date` by value:
+
+```c
+bool        date_valid(struct date d);
+long        date_to_days(struct date d);
+struct date date_from_days(long days);
+int         date_weekday(struct date d);
+struct date date_add_months(struct date d, int delta);
+```
+
+All calculations use the proleptic Gregorian calendar (where a year `y` is a leap year if `y % 4 == 0` and `y % 100 != 0`, or `y % 400 == 0`) restricted to years `1` through `9999`.
+
+- `date_valid(d)` returns `true` if `1 <= d.year <= 9999`, `1 <= d.month <= 12`, and `1 <= d.day` up to the length of month `d.month` in year `d.year`; otherwise `false`.
+- `date_to_days(d)` returns the signed number of days from `1970-01-01` to `d` (`1970-01-01` maps to `0`, `1969-12-31` to `-1`, `1970-01-02` to `1`).
+- `date_from_days(days)` is the inverse of `date_to_days`, returning the date `days` days after `1970-01-01`.
+- `date_weekday(d)` returns the day of the week of `d` as `0` for Monday through `6` for Sunday.
+- `date_add_months(d, delta)` shifts `d` by `delta` calendar months (which may be negative, zero, or positive). If `d.day` exceeds the number of days in the resulting month, clamp the day to the last day of that month.
+
+Except for `date_valid`, every input date is valid, every `days` argument maps to a date in years `1..9999`, and `date_add_months` results stay within years `1..9999`.
+
+Do not include `<time.h>`. All functions must run in `O(1)` time (up to `100 000` queries per test).
+=== header date.h
+#ifndef DATE_H
+#define DATE_H
+#include <stdbool.h>
+struct date {
+    int year;
+    int month;
+    int day;
+};
+#endif
+=== starter c
+#include "date.h"
+
+bool date_valid(struct date d) {
+    
+}
+
+long date_to_days(struct date d) {
+    
+}
+
+struct date date_from_days(long days) {
+    
+}
+
+int date_weekday(struct date d) {
+    
+}
+
+struct date date_add_months(struct date d, int delta) {
+    
+}
+=== grader
+#include "date.h"
+#include "solution.c"
+#include <stdio.h>
+
+int main(void) {
+    int q;
+    if (scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        char op;
+        if (scanf(" %c", &op) != 1) return 1;
+        if (op == 'V') {
+            int y, m, d;
+            if (scanf("%d %d %d", &y, &m, &d) != 3) return 1;
+            struct date dt = {y, m, d};
+            printf("%d\n", date_valid(dt) ? 1 : 0);
+        } else if (op == 'T') {
+            int y, m, d;
+            if (scanf("%d %d %d", &y, &m, &d) != 3) return 1;
+            struct date dt = {y, m, d};
+            long days = date_to_days(dt);
+            struct date back = date_from_days(days);
+            printf("%ld %d-%02d-%02d\n", days, back.year, back.month, back.day);
+        } else if (op == 'F') {
+            long days;
+            if (scanf("%ld", &days) != 1) return 1;
+            struct date dt = date_from_days(days);
+            printf("%d-%02d-%02d\n", dt.year, dt.month, dt.day);
+        } else if (op == 'W') {
+            int y, m, d;
+            if (scanf("%d %d %d", &y, &m, &d) != 3) return 1;
+            struct date dt = {y, m, d};
+            printf("%d\n", date_weekday(dt));
+        } else if (op == 'M') {
+            int y, m, d, delta;
+            if (scanf("%d %d %d %d", &y, &m, &d, &delta) != 4) return 1;
+            struct date dt = {y, m, d};
+            struct date res = date_add_months(dt, delta);
+            printf("%d-%02d-%02d\n", res.year, res.month, res.day);
+        } else {
+            return 1;
+        }
+    }
+    return 0;
+}
+=== solution c
+#include "date.h"
+
+static bool is_leap(int year) {
+    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+static int month_days(int year, int month) {
+    static const int days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (month == 2 && is_leap(year)) return 29;
+    return days[month - 1];
+}
+
+bool date_valid(struct date d) {
+    if (d.year < 1 || d.year > 9999) return false;
+    if (d.month < 1 || d.month > 12) return false;
+    return d.day >= 1 && d.day <= month_days(d.year, d.month);
+}
+
+long date_to_days(struct date d) {
+    long y = d.year - (d.month <= 2);
+    long era = (y >= 0 ? y : y - 399) / 400;
+    long yoe = y - era * 400;
+    long doy = (153 * (d.month + (d.month > 2 ? -3 : 9)) + 2) / 5 + d.day - 1;
+    long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+struct date date_from_days(long days) {
+    long z = days + 719468;
+    long era = (z >= 0 ? z : z - 146096) / 146097;
+    long doe = z - era * 146097;
+    long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    long y = yoe + era * 400;
+    long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    long mp = (5 * doy + 2) / 153;
+    long day = doy - (153 * mp + 2) / 5 + 1;
+    long m = mp + (mp < 10 ? 3 : -9);
+    y += (m <= 2);
+    return (struct date){(int)y, (int)m, (int)day};
+}
+
+int date_weekday(struct date d) {
+    long w = (date_to_days(d) + 3) % 7;
+    if (w < 0) w += 7;
+    return (int)w;
+}
+
+struct date date_add_months(struct date d, int delta) {
+    long total = (long)d.year * 12 + (d.month - 1) + (long)delta;
+    int year = (int)(total / 12);
+    int month = (int)(total % 12) + 1;
+    int limit = month_days(year, month);
+    int day = d.day > limit ? limit : d.day;
+    return (struct date){year, month, day};
+}
+=== wrong WA c
+#include "date.h"
+
+static bool is_leap(int year) {
+    return year % 4 == 0;
+}
+
+static int month_days(int year, int month) {
+    static const int days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (month == 2 && is_leap(year)) return 29;
+    return days[month - 1];
+}
+
+bool date_valid(struct date d) {
+    if (d.year < 1 || d.year > 9999) return false;
+    if (d.month < 1 || d.month > 12) return false;
+    return d.day >= 1 && d.day <= month_days(d.year, d.month);
+}
+
+long date_to_days(struct date d) {
+    long y = d.year - (d.month <= 2);
+    long era = (y >= 0 ? y : y - 399) / 400;
+    long yoe = y - era * 400;
+    long doy = (153 * (d.month + (d.month > 2 ? -3 : 9)) + 2) / 5 + d.day - 1;
+    long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+struct date date_from_days(long days) {
+    long z = days + 719468;
+    long era = (z >= 0 ? z : z - 146096) / 146097;
+    long doe = z - era * 146097;
+    long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    long y = yoe + era * 400;
+    long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    long mp = (5 * doy + 2) / 153;
+    long day = doy - (153 * mp + 2) / 5 + 1;
+    long m = mp + (mp < 10 ? 3 : -9);
+    y += (m <= 2);
+    return (struct date){(int)y, (int)m, (int)day};
+}
+
+int date_weekday(struct date d) {
+    long w = (date_to_days(d) + 3) % 7;
+    if (w < 0) w += 7;
+    return (int)w;
+}
+
+struct date date_add_months(struct date d, int delta) {
+    long total = (long)d.year * 12 + (d.month - 1) + (long)delta;
+    int year = (int)(total / 12);
+    int month = (int)(total % 12) + 1;
+    int limit = month_days(year, month);
+    int day = d.day > limit ? limit : d.day;
+    return (struct date){year, month, day};
+}
+=== wrong RE c
+#include "date.h"
+
+static bool is_leap(int year) {
+    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+static int month_days(int year, int month) {
+    static const int days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int md = days[month - 1];
+    if (month == 2 && is_leap(year)) md = 29;
+    return md;
+}
+
+bool date_valid(struct date d) {
+    int md = month_days(d.year, d.month);
+    return d.year >= 1 && d.year <= 9999 && d.month >= 1 && d.month <= 12 && d.day >= 1 && d.day <= md;
+}
+
+long date_to_days(struct date d) {
+    long y = d.year - (d.month <= 2);
+    long era = (y >= 0 ? y : y - 399) / 400;
+    long yoe = y - era * 400;
+    long doy = (153 * (d.month + (d.month > 2 ? -3 : 9)) + 2) / 5 + d.day - 1;
+    long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+struct date date_from_days(long days) {
+    long z = days + 719468;
+    long era = (z >= 0 ? z : z - 146096) / 146097;
+    long doe = z - era * 146097;
+    long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    long y = yoe + era * 400;
+    long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    long mp = (5 * doy + 2) / 153;
+    long day = doy - (153 * mp + 2) / 5 + 1;
+    long m = mp + (mp < 10 ? 3 : -9);
+    y += (m <= 2);
+    return (struct date){(int)y, (int)m, (int)day};
+}
+
+int date_weekday(struct date d) {
+    long w = (date_to_days(d) + 3) % 7;
+    if (w < 0) w += 7;
+    return (int)w;
+}
+
+struct date date_add_months(struct date d, int delta) {
+    long total = (long)d.year * 12 + (d.month - 1) + (long)delta;
+    int year = (int)(total / 12);
+    int month = (int)(total % 12) + 1;
+    int limit = month_days(year, month);
+    int day = d.day > limit ? limit : d.day;
+    return (struct date){year, month, day};
+}
+=== wrong TL c
+#include "date.h"
+
+static bool is_leap(int year) {
+    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+static int month_days(int year, int month) {
+    static const int days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (month == 2 && is_leap(year)) return 29;
+    return days[month - 1];
+}
+
+bool date_valid(struct date d) {
+    if (d.year < 1 || d.year > 9999) return false;
+    if (d.month < 1 || d.month > 12) return false;
+    return d.day >= 1 && d.day <= month_days(d.year, d.month);
+}
+
+static int cmp_date(struct date a, struct date b) {
+    if (a.year != b.year) return a.year < b.year ? -1 : 1;
+    if (a.month != b.month) return a.month < b.month ? -1 : 1;
+    if (a.day != b.day) return a.day < b.day ? -1 : 1;
+    return 0;
+}
+
+static struct date next_day(struct date d) {
+    if (d.day < month_days(d.year, d.month)) { d.day++; return d; }
+    d.day = 1;
+    if (d.month < 12) { d.month++; return d; }
+    d.month = 1;
+    d.year++;
+    return d;
+}
+
+static struct date prev_day(struct date d) {
+    if (d.day > 1) { d.day--; return d; }
+    if (d.month > 1) { d.month--; d.day = month_days(d.year, d.month); return d; }
+    d.year--;
+    d.month = 12;
+    d.day = 31;
+    return d;
+}
+
+long date_to_days(struct date d) {
+    struct date cur = {1970, 1, 1};
+    long days = 0;
+    while (cmp_date(cur, d) < 0) { cur = next_day(cur); days++; }
+    while (cmp_date(cur, d) > 0) { cur = prev_day(cur); days--; }
+    return days;
+}
+
+struct date date_from_days(long days) {
+    struct date cur = {1970, 1, 1};
+    while (days > 0) { cur = next_day(cur); days--; }
+    while (days < 0) { cur = prev_day(cur); days++; }
+    return cur;
+}
+
+int date_weekday(struct date d) {
+    long w = (date_to_days(d) + 3) % 7;
+    if (w < 0) w += 7;
+    return (int)w;
+}
+
+struct date date_add_months(struct date d, int delta) {
+    long total = (long)d.year * 12 + (d.month - 1) + (long)delta;
+    int year = (int)(total / 12);
+    int month = (int)(total % 12) + 1;
+    int limit = month_days(year, month);
+    int day = d.day > limit ? limit : d.day;
+    return (struct date){year, month, day};
+}
+=== mutants
+[["return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;","return year % 4 == 0 && year % 100 != 0;"],["if (d.year < 1 || d.year > 9999) return false;","if (d.year < 0 || d.year > 9999) return false;"],["return d.day >= 1 && d.day <= month_days(d.year, d.month);","return d.day >= 0 && d.day <= month_days(d.year, d.month);"],["long y = d.year - (d.month <= 2);","long y = d.year;"],["long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;","long yoe = (doe - doe / 1460 + doe / 36524) / 365;"],["if (w < 0) w += 7;",""],["long total = (long)d.year * 12 + (d.month - 1) + (long)delta;","long total = (long)d.year * 12 + d.month + (long)delta;"],["int limit = month_days(year, month);\n    int day = d.day > limit ? limit : d.day;","int day = d.day;"]]
+=== hints
+Check year and month bounds before indexing a month-length table so invalid dates never read out of bounds.
+---
+Shifting the year so that March is month 0 puts February (the leap day) at the very end of the year, making day-count formulas linear.
+---
+In the 400-year Gregorian cycle there are exactly 146 097 days. Compute the era (400-year block) and day-of-era first, then extract year-of-era and day-of-year.
+---
+For date_weekday, note that 1970-01-01 was a Thursday (3), and in C the % operator can return negative values for negative operands.
+=== editorial
+Passing and returning `struct date` by value works naturally here because the struct is three `int`s (12 bytes).
+
+For $O(1)$ conversions between calendar dates and day counts since `1970-01-01`, shift the year so that March becomes month 0 (`y = year - (month <= 2)`). This puts the leap day (February 29) at the very end of the shifted year, making the cumulative days before each month a linear integer formula `(153 * m' + 2) / 5`.
+
+In the proleptic Gregorian calendar, every 400 years is a self-contained cycle ("era") of exactly `146 097` days (`400 * 365 + 100 - 4 + 1`). Splitting `y` into `era` and `yoe` (`0..399`) turns both `date_to_days` and `date_from_days` into exact integer division with no loops. The `- doe / 146096` term in `date_from_days` is essential so the 400th year's leap day (e.g. `2000-02-29`, `doe = 146096`) does not spill into `yoe = 400`.
+
+For `date_weekday`, `1970-01-01` was a Thursday (`3`), so `(date_to_days(d) + 3) % 7` gives the weekday up to sign; in C, `%` can be negative for pre-1970 dates, so add `7` if `w < 0`.
+
+For `date_add_months`, convert `(year, month)` to a zero-based month index `year * 12 + (month - 1)`, add `delta` in `long`, recover `(year, month)` with `/ 12` and `% 12 + 1`, and clamp `day` to `month_days(year, month)`.
+=== gen
+const leap = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+const mdays = (y, m) => [31, leap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+const randDate = (yLo, yHi) => {
+    const y = r.int(yLo, yHi);
+    const m = r.int(1, 12);
+    return [y, m, r.int(1, mdays(y, m))];
+};
+const addCase = (yLo, yHi, forceEnd) => {
+    const y = r.int(yLo, yHi);
+    const m = r.int(1, 12);
+    const lim = mdays(y, m);
+    const d = forceEnd ? r.int(Math.max(1, lim - 3), lim) : r.int(1, lim);
+    const ty = r.int(yLo, yHi);
+    const tm = r.int(1, 12);
+    const delta = (ty * 12 + tm - 1) - (y * 12 + m - 1);
+    return `M ${y} ${m} ${d} ${delta}`;
+};
+const wrap = ops => `${ops.length}\n${ops.join('\n')}\n`;
+
+const t1 = wrap([
+    'V 2024 2 29',
+    'V 2023 2 29',
+    'T 1970 1 1',
+    'T 1969 12 31',
+    'F 19723',
+    'W 1970 1 1',
+    'M 2023 1 31 1',
+    'M 2024 3 31 -1'
+]);
+
+const t2 = wrap(['T 1 1 1']);
+
+const t3 = wrap([
+    'V 1 1 1', 'V 9999 12 31', 'V 0 1 1', 'V -4 2 29', 'V 10000 1 1',
+    'V 2024 0 1', 'V 2024 13 1', 'V 2024 3 0', 'V 2024 4 31', 'V 2024 1 32',
+    'T 1 1 1', 'T 1 1 2', 'T 9999 12 31', 'T 9999 12 30',
+    'F -719162', 'F 2932896', 'F 0', 'F -1',
+    'W 1 1 1', 'W 1 1 2', 'W 9999 12 31', 'W 1969 12 28', 'W 1969 12 29',
+    'M 1 1 31 119987', 'M 9999 12 31 -119987', 'M 1 1 31 1', 'M 9999 12 31 -10'
+]);
+
+const t4 = wrap([
+    'V 100 2 29', 'V 400 2 29', 'V 1600 2 29', 'V 1700 2 29', 'V 1800 2 29',
+    'V 1900 2 29', 'V 2000 2 29', 'V 2024 2 29', 'V 2100 2 29', 'V 2400 2 29',
+    'T 400 2 29', 'T 400 3 1', 'T 1900 2 28', 'T 1900 3 1',
+    'T 2000 2 29', 'T 2000 3 1', 'T 2024 2 29',
+    'F 11016',
+    'W 400 2 29', 'W 1900 3 1', 'W 2000 2 29', 'W 2400 2 29',
+    'M 2024 2 29 12', 'M 2024 2 29 48', 'M 2024 2 29 -12', 'M 2024 2 29 -48',
+    'M 2000 2 29 1200', 'M 2000 2 29 -1200',
+    'M 1900 1 31 1', 'M 2000 1 31 1', 'M 2023 3 31 -1',
+    'M 2024 5 31 -1', 'M 2024 8 31 1', 'M 2024 1 31 0'
+]);
+
+const randOps = (n, yLo, yHi) => {
+    const ops = [];
+    for (let i = 0; i < n; i++) {
+        const k = r.pick(['V', 'T', 'F', 'W', 'M']);
+        if (k === 'V') {
+            if (r.int(0, 1)) {
+                const [y, m, d] = randDate(yLo, yHi);
+                ops.push(`V ${y} ${m} ${d}`);
+            } else {
+                ops.push(`V ${r.int(yLo - 5, yHi + 5)} ${r.int(0, 13)} ${r.int(0, 32)}`);
+            }
+        } else if (k === 'T' || k === 'W') {
+            const [y, m, d] = randDate(yLo, yHi);
+            ops.push(`${k} ${y} ${m} ${d}`);
+        } else if (k === 'F') {
+            ops.push(`F ${r.int(-719162, 2932896)}`);
+        } else {
+            ops.push(addCase(yLo, yHi, false));
+        }
+    }
+    return wrap(ops);
+};
+
+const t5 = randOps(200, 1960, 1980);
+const t6 = randOps(1000, 1800, 2200);
+const t7 = randOps(3000, 1, 9999);
+
+const t8ops = [];
+for (let i = 0; i < 5000; i++) t8ops.push(addCase(1, 9999, true));
+const t8 = wrap(t8ops);
+
+const t9ops = [];
+for (let i = 0; i < 5000; i++) {
+    if (r.int(0, 2) === 0) {
+        const [y, m, d] = randDate(1, 9999);
+        t9ops.push(`V ${y} ${m} ${d}`);
+    } else {
+        t9ops.push(`V ${r.int(-10, 10010)} ${r.int(-2, 15)} ${r.int(-2, 35)}`);
+    }
+}
+const t9 = wrap(t9ops);
+
+const t10ops = [];
+for (let i = 0; i < 100000; i++) {
+    const kind = i % 5;
+    if (kind === 0) {
+        const [y, m, d] = r.int(0, 1) ? randDate(1, 50) : randDate(9950, 9999);
+        t10ops.push(`T ${y} ${m} ${d}`);
+    } else if (kind === 1) {
+        const days = r.int(0, 1) ? r.int(-719162, -700000) : r.int(2910000, 2932896);
+        t10ops.push(`F ${days}`);
+    } else if (kind === 2) {
+        const [y, m, d] = randDate(1, 9999);
+        t10ops.push(`W ${y} ${m} ${d}`);
+    } else if (kind === 3) {
+        t10ops.push(addCase(1, 9999, true));
+    } else {
+        const [y, m, d] = randDate(1, 9999);
+        t10ops.push(`V ${y} ${m} ${d}`);
+    }
+}
+const t10 = wrap(t10ops);
+
+return [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10];

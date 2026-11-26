@@ -1,0 +1,155 @@
+=== meta
+{"id":"matrix","title":"Matrix in a single block","kg":15,"ch":"08","langs":["c"],
+"forbid":[{"re":"#\\s*(undef|define)\\s+(malloc|calloc|realloc|free)","raw":true,"msg":"Redefining the allocation functions is not allowed."}]}
+=== text
+Write functions for a matrix of `double`:
+
+```c
+double **mat_new(size_t r, size_t c);                       // zeros
+double **mat_transpose(double *const *m, size_t r, size_t c); // a new c×r matrix
+double **mat_mul(double *const *a, double *const *b, size_t n, size_t k, size_t m);
+void     mat_swap_rows(double **m, size_t i, size_t j);     // O(1)
+```
+
+Requirements:
+
+- each matrix is **one** call to `malloc` or `calloc`, released with a single `free(m)`;
+- an element is accessed as `m[i][j]`;
+- the rows of a new matrix are adjacent: `m[i + 1] == m[i] + c`;
+- the data is aligned for `double`;
+- on size overflow or lack of memory, return `NULL`;
+- `mat_mul` multiplies an n×k matrix by a k×m matrix;
+- `mat_swap_rows` swaps rows without copying numbers.
+
+Sizes are at least 1. The row pointers of an input matrix may be in any order.
+=== starter c
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+double **mat_new(size_t r, size_t c) {
+    
+}
+
+double **mat_transpose(double *const *m, size_t r, size_t c) {
+    
+}
+
+double **mat_mul(double *const *a, double *const *b, size_t n, size_t k, size_t m) {
+    
+}
+
+void mat_swap_rows(double **m, size_t i, size_t j) {
+    
+}
+=== grader
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+static int allocs;
+__attribute__((unused)) static void *cm(size_t n) { allocs++; return malloc(n); }
+__attribute__((unused)) static void *cc(size_t a, size_t b) { allocs++; return calloc(a, b); }
+__attribute__((unused)) static void *cr(void *p, size_t n) { allocs++; return realloc(p, n); }
+#define malloc cm
+#define calloc cc
+#define realloc cr
+#include "solution.c"
+static void check(double **m, size_t r, size_t c) {
+    if (!m) { printf("NULL\n"); exit(0); }
+    for (size_t i = 0; i + 1 < r; i++) if (m[i + 1] != m[i] + c) { printf("rows are not adjacent\n"); exit(0); }
+    if ((uintptr_t)m[0] % _Alignof(double)) { printf("bad alignment\n"); exit(0); }
+}
+static void print(double **m, size_t r, size_t c) { for (size_t i = 0; i < r; i++) { for (size_t j = 0; j < c; j++) printf("%.0f ", m[i][j]); printf("\n"); } }
+int main(void) {
+    size_t r, c, k; int big;
+    if (scanf("%zu %zu %zu %d", &r, &c, &k, &big) != 4) return 1;
+    if (big) { printf("%d %d\n", mat_new(SIZE_MAX / 8, 2) == NULL, mat_new(2, SIZE_MAX / 8) == NULL); }
+    allocs = 0;
+    double **a = mat_new(r, c); check(a, r, c);
+    printf("allocations %d\n", allocs);
+    double z = 0; for (size_t i = 0; i < r; i++) for (size_t j = 0; j < c; j++) z += a[i][j] != 0;
+    printf("nonzeros %.0f\n", z);
+    for (size_t i = 0; i < r; i++) for (size_t j = 0; j < c; j++) if (scanf("%lf", &a[i][j]) != 1) return 1;
+    double **b = mat_new(c, k); check(b, c, k);
+    for (size_t i = 0; i < c; i++) for (size_t j = 0; j < k; j++) if (scanf("%lf", &b[i][j]) != 1) return 1;
+    double *r0 = a[0], *rl = a[r - 1];
+    mat_swap_rows(a, 0, r - 1);
+    printf("swap %d\n", a[0] == rl && a[r - 1] == r0);
+    allocs = 0;
+    double **t = mat_transpose(a, r, c); check(t, c, r); print(t, c, r);
+    double **p = mat_mul(a, b, r, c, k); check(p, r, k); print(p, r, k);
+    printf("allocations %d\n", allocs);
+    free(a); free(b); free(t); free(p);
+}
+=== solution c
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+double **mat_new(size_t r, size_t c) {
+    // a header of r pointers, rounded up to the alignment of double
+    if (r > (SIZE_MAX - _Alignof(double)) / sizeof(double *)) return NULL;
+    size_t head = r * sizeof(double *);
+    head = (head + _Alignof(double) - 1) / _Alignof(double) * _Alignof(double);
+    if (c > SIZE_MAX / sizeof(double) / r) return NULL;
+    size_t body = r * c * sizeof(double);
+    if (body > SIZE_MAX - head) return NULL;
+    char *raw = malloc(head + body);
+    if (!raw) return NULL;
+    double **m = (double **)raw;
+    double *data = (double *)(raw + head);
+    for (size_t i = 0; i < r; i++) m[i] = data + i * c;
+    for (size_t i = 0; i < r * c; i++) data[i] = 0;
+    return m;
+}
+
+double **mat_transpose(double *const *m, size_t r, size_t c) {
+    double **t = mat_new(c, r);
+    if (!t) return NULL;
+    for (size_t i = 0; i < r; i++)
+        for (size_t j = 0; j < c; j++) t[j][i] = m[i][j];
+    return t;
+}
+
+double **mat_mul(double *const *a, double *const *b, size_t n, size_t k, size_t m) {
+    double **p = mat_new(n, m);
+    if (!p) return NULL;
+    for (size_t i = 0; i < n; i++)
+        for (size_t x = 0; x < k; x++) {          // the i-x-j order goes along rows, which the cache likes
+            double v = a[i][x];
+            for (size_t j = 0; j < m; j++) p[i][j] += v * b[x][j];
+        }
+    return p;
+}
+
+void mat_swap_rows(double **m, size_t i, size_t j) {
+    double *t = m[i]; m[i] = m[j]; m[j] = t;
+}
+=== wrong WA c
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+double **mat_new(size_t r, size_t c) { double **m = malloc(r * sizeof *m); double *d = calloc(r * c, sizeof *d); for (size_t i = 0; i < r; i++) m[i] = d + i * c; return m; }
+double **mat_transpose(double *const *m, size_t r, size_t c) { double **t = mat_new(c, r); for (size_t i = 0; i < r; i++) for (size_t j = 0; j < c; j++) t[j][i] = m[i][j]; return t; }
+double **mat_mul(double *const *a, double *const *b, size_t n, size_t k, size_t m) { double **p = mat_new(n, m); for (size_t i = 0; i < n; i++) for (size_t x = 0; x < k; x++) for (size_t j = 0; j < m; j++) p[i][j] += a[i][x] * b[x][j]; return p; }
+void mat_swap_rows(double **m, size_t i, size_t j) { double *t = m[i]; m[i] = m[j]; m[j] = t; }
+=== wrong RE c
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+double **mat_new(size_t r, size_t c) { if (c > 1000000 || r > 1000000) return NULL; double **m = calloc(1, r * c * sizeof(double)); double *d = (double *)(m + r); for (size_t i = 0; i < r; i++) m[i] = d + i * c; return m; }
+double **mat_transpose(double *const *m, size_t r, size_t c) { double **t = mat_new(c, r); for (size_t i = 0; i < r; i++) for (size_t j = 0; j < c; j++) t[j][i] = m[i][j]; return t; }
+double **mat_mul(double *const *a, double *const *b, size_t n, size_t k, size_t m) { double **p = mat_new(n, m); for (size_t i = 0; i < n; i++) for (size_t x = 0; x < k; x++) for (size_t j = 0; j < m; j++) p[i][j] += a[i][x] * b[x][j]; return p; }
+void mat_swap_rows(double **m, size_t i, size_t j) { double *t = m[i]; m[i] = m[j]; m[j] = t; }
+=== hints
+Layout: first `r` row pointers, right after them `r * c` numbers. Size: `r * sizeof(double *) + r * c * sizeof(double)`.
+---
+Start of the data: `(double *)((char *)m + head)`. Pointer to a row: `data + i * c`.
+---
+Overflow is checked by division: `c > SIZE_MAX / sizeof(double) / r`.
+=== editorial
+One block gives one `free` and rows adjacent in memory. The row pointers are needed for `m[i][j]` to work and for swapping rows in O(1). After a swap the row addresses are out of order, so the other functions access data only through `m[i]`.
+=== gen
+const t = (a, b, k, big) => `${a} ${b} ${k} ${big}\n${r.ints(a * b, -9, 9).join(' ')}\n${r.ints(b * k, -9, 9).join(' ')}\n`;
+return ['2 3 2 0\n1 2 3\n4 5 6\n1 0\n0 1\n1 1\n', t(1, 1, 1, 1), t(1, 5, 1, 0), t(5, 1, 5, 1), t(3, 3, 3, 1), t(7, 4, 6, 0), t(50, 60, 40, 0), t(150, 120, 100, 1)];

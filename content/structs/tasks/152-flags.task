@@ -1,0 +1,658 @@
+=== meta
+{"id":"flags","title":"Bit flags","kg":15,"ch":"11","langs":["c","cpp"],"samples":1,"tl":2000,"forbid":[{"msg":"std::bitset is forbidden.","raw":true,"re":"<bitset>"},{"msg":"std::bitset is forbidden.","re":"\\b(?:std\\s*::\\s*)?bitset\\s*<"},{"msg":"std::vector<bool> is forbidden.","re":"\\bvector\\s*<\\s*bool\\s*>"}]}
+=== text
+Maintain an array of `n` bit flags at indices `0, 1, ..., n - 1`, initially all `0`, under `q` operations (`0 <= n <= 1 000 000`, `0 <= q <= 100 000`).
+
+You must store the bits packed in 64-bit unsigned words (`uint64_t`) and process whole words at a time (`~0ULL`, bitmasks, popcount, count trailing zeros). Using `std::bitset` or `std::vector<bool>` is forbidden.
+
+The first line of input contains `n` and `q`. Each of the next `q` lines holds one operation on half-open ranges `[l, r)` (`0 <= l <= r <= n`):
+
+- `set l r`: set every bit at index `j` with `l <= j < r` to `1`.
+- `clear l r`: set every bit at index `j` with `l <= j < r` to `0`.
+- `flip l r`: invert every bit at index `j` with `l <= j < r` (`0` becomes `1`, `1` becomes `0`).
+- `count l r`: print the number of `1` bits at indices `j` with `l <= j < r`.
+- `next i` (`0 <= i <= n`): print the smallest index `j >= i` (`j < n`) whose bit is `1`, or `-1` if no such bit exists.
+- `kth k` (`1 <= k <= 1 000 000`): print the 0-based index of the `k`-th `1` bit overall (`k = 1` is the first set bit), or `-1` if fewer than `k` bits are set.
+
+If `l == r`, `set`, `clear`, and `flip` do nothing and `count` prints `0`. Both `n = 0` and `q = 0` are valid (`next 0` and `kth k` print `-1` when `n = 0`), and `next n` always prints `-1`.
+
+Print the answer to each `count`, `next`, and `kth` operation on its own line. Across any test, the total number of 64-bit words touched by `O(len / 64)` word-level operations is at most `6 * 10^7`, so a word-at-a-time solution passes while a bit-by-bit loop times out.
+=== starter c
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct bitset {
+    uint64_t *w;
+    size_t n;
+    size_t nw;
+};
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <cstdint>
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Bitset {
+    std::vector<uint64_t> w;
+    size_t n = 0;
+};
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    
+    return 0;
+}
+=== solution c
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { OP_SET, OP_CLEAR, OP_FLIP };
+
+struct bitset {
+    uint64_t *w;
+    size_t n;
+    size_t nw;
+};
+
+static void bs_init(struct bitset *b, size_t n) {
+    b->n = n;
+    b->nw = (n + 63) / 64;
+    b->w = NULL;
+    if (b->nw) {
+        b->w = calloc(b->nw, sizeof *b->w);
+        if (!b->w) exit(1);
+    }
+}
+
+static void bs_free(struct bitset *b) {
+    free(b->w);
+    b->w = NULL;
+    b->n = 0;
+    b->nw = 0;
+}
+
+static uint64_t word_mask(size_t lo, size_t hi) {
+    if (lo >= hi) return 0ULL;
+    uint64_t left = ~0ULL << lo;
+    uint64_t right = (hi == 64) ? ~0ULL : ((1ULL << hi) - 1ULL);
+    return left & right;
+}
+
+static void word_op(uint64_t *w, uint64_t mask, int op) {
+    if (op == OP_SET) *w |= mask;
+    else if (op == OP_CLEAR) *w &= ~mask;
+    else *w ^= mask;
+}
+
+static void bs_apply(struct bitset *b, size_t l, size_t r, int op) {
+    if (l >= r) return;
+    size_t wl = l >> 6, bl = l & 63;
+    size_t wr = (r - 1) >> 6, br = ((r - 1) & 63) + 1;
+    if (wl == wr) {
+        word_op(&b->w[wl], word_mask(bl, br), op);
+        return;
+    }
+    word_op(&b->w[wl], word_mask(bl, 64), op);
+    uint64_t full = (op == OP_SET) ? ~0ULL : 0ULL;
+    for (size_t w = wl + 1; w < wr; w++) {
+        if (op == OP_FLIP) b->w[w] ^= ~0ULL;
+        else b->w[w] = full;
+    }
+    word_op(&b->w[wr], word_mask(0, br), op);
+}
+
+static size_t bs_count(const struct bitset *b, size_t l, size_t r) {
+    if (l >= r) return 0;
+    size_t wl = l >> 6, bl = l & 63;
+    size_t wr = (r - 1) >> 6, br = ((r - 1) & 63) + 1;
+    if (wl == wr)
+        return (size_t)__builtin_popcountll((unsigned long long)(b->w[wl] & word_mask(bl, br)));
+    size_t ans = (size_t)__builtin_popcountll((unsigned long long)(b->w[wl] & word_mask(bl, 64)));
+    for (size_t w = wl + 1; w < wr; w++)
+        ans += (size_t)__builtin_popcountll((unsigned long long)b->w[w]);
+    ans += (size_t)__builtin_popcountll((unsigned long long)(b->w[wr] & word_mask(0, br)));
+    return ans;
+}
+
+static long long bs_next(const struct bitset *b, size_t i) {
+    if (i >= b->n) return -1;
+    size_t w = i >> 6;
+    uint64_t cur = b->w[w] & (~0ULL << (i & 63));
+    if (cur) return (long long)((w << 6) + (size_t)__builtin_ctzll((unsigned long long)cur));
+    for (w++; w < b->nw; w++) {
+        if (b->w[w]) return (long long)((w << 6) + (size_t)__builtin_ctzll((unsigned long long)b->w[w]));
+    }
+    return -1;
+}
+
+static long long bs_kth(const struct bitset *b, size_t k) {
+    if (k == 0) return -1;
+    for (size_t w = 0; w < b->nw; w++) {
+        size_t c = (size_t)__builtin_popcountll((unsigned long long)b->w[w]);
+        if (k <= c) {
+            uint64_t x = b->w[w];
+            while (--k > 0) x &= x - 1;
+            return (long long)((w << 6) + (size_t)__builtin_ctzll((unsigned long long)x));
+        }
+        k -= c;
+    }
+    return -1;
+}
+
+int main(void) {
+    size_t n, q;
+    if (scanf("%zu %zu", &n, &q) != 2) return 0;
+    struct bitset b;
+    bs_init(&b, n);
+    char op[16];
+    for (size_t qi = 0; qi < q; qi++) {
+        if (scanf("%15s", op) != 1) break;
+        if (strcmp(op, "set") == 0) {
+            size_t l, r;
+            if (scanf("%zu %zu", &l, &r) != 2) break;
+            bs_apply(&b, l, r, OP_SET);
+        } else if (strcmp(op, "clear") == 0) {
+            size_t l, r;
+            if (scanf("%zu %zu", &l, &r) != 2) break;
+            bs_apply(&b, l, r, OP_CLEAR);
+        } else if (strcmp(op, "flip") == 0) {
+            size_t l, r;
+            if (scanf("%zu %zu", &l, &r) != 2) break;
+            bs_apply(&b, l, r, OP_FLIP);
+        } else if (strcmp(op, "count") == 0) {
+            size_t l, r;
+            if (scanf("%zu %zu", &l, &r) != 2) break;
+            printf("%zu\n", bs_count(&b, l, r));
+        } else if (strcmp(op, "next") == 0) {
+            size_t i;
+            if (scanf("%zu", &i) != 1) break;
+            printf("%lld\n", bs_next(&b, i));
+        } else if (strcmp(op, "kth") == 0) {
+            size_t k;
+            if (scanf("%zu", &k) != 1) break;
+            printf("%lld\n", bs_kth(&b, k));
+        }
+    }
+    bs_free(&b);
+    return 0;
+}
+=== wrong TL cpp
+#include <cstdint>
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    size_t n, q;
+    if (!(std::cin >> n >> q)) return 0;
+    std::vector<uint8_t> bits(n, 0);
+    std::string op;
+    for (size_t qi = 0; qi < q; ++qi) {
+        std::cin >> op;
+        if (op == "set") {
+            size_t l, r;
+            std::cin >> l >> r;
+            for (size_t j = l; j < r; ++j) bits[j] = 1;
+        } else if (op == "clear") {
+            size_t l, r;
+            std::cin >> l >> r;
+            for (size_t j = l; j < r; ++j) bits[j] = 0;
+        } else if (op == "flip") {
+            size_t l, r;
+            std::cin >> l >> r;
+            for (size_t j = l; j < r; ++j) bits[j] ^= 1;
+        } else if (op == "count") {
+            size_t l, r, ans = 0;
+            std::cin >> l >> r;
+            for (size_t j = l; j < r; ++j) ans += bits[j];
+            std::cout << ans << '\n';
+        } else if (op == "next") {
+            size_t i;
+            std::cin >> i;
+            long long ans = -1;
+            for (size_t j = i; j < n; ++j) {
+                if (bits[j]) { ans = static_cast<long long>(j); break; }
+            }
+            std::cout << ans << '\n';
+        } else if (op == "kth") {
+            size_t k, seen = 0;
+            std::cin >> k;
+            long long ans = -1;
+            for (size_t j = 0; j < n; ++j) {
+                if (bits[j] && ++seen == k) { ans = static_cast<long long>(j); break; }
+            }
+            std::cout << ans << '\n';
+        }
+    }
+    return 0;
+}
+=== wrong WA cpp
+#include <cstdint>
+#include <iostream>
+#include <string>
+#include <vector>
+
+static uint64_t bad_mask(size_t lo, size_t hi) {
+    if (lo >= hi) return 0ULL;
+    uint64_t left = ~0ULL << lo;
+    uint64_t right = (hi == 64) ? ~0ULL : ((1ULL << hi) - 1ULL);
+    return left | right;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    size_t n, q;
+    if (!(std::cin >> n >> q)) return 0;
+    size_t nw = (n + 63) / 64;
+    std::vector<uint64_t> w(nw, 0ULL);
+    std::string op;
+    for (size_t qi = 0; qi < q; ++qi) {
+        std::cin >> op;
+        if (op == "set" || op == "clear" || op == "flip") {
+            size_t l, r;
+            std::cin >> l >> r;
+            if (l >= r) continue;
+            size_t wl = l >> 6, bl = l & 63;
+            size_t wr = (r - 1) >> 6, br = ((r - 1) & 63) + 1;
+            if (wl == wr) {
+                uint64_t m = bad_mask(bl, br);
+                if (op == "set") w[wl] |= m;
+                else if (op == "clear") w[wl] &= ~m;
+                else w[wl] ^= m;
+            } else {
+                uint64_t m1 = ~0ULL << bl;
+                uint64_t m2 = (br == 64) ? ~0ULL : ((1ULL << br) - 1ULL);
+                if (op == "set") {
+                    w[wl] |= m1;
+                    for (size_t k = wl + 1; k < wr; ++k) w[k] = ~0ULL;
+                    w[wr] |= m2;
+                } else if (op == "clear") {
+                    w[wl] &= ~m1;
+                    for (size_t k = wl + 1; k < wr; ++k) w[k] = 0ULL;
+                    w[wr] &= ~m2;
+                } else {
+                    w[wl] ^= m1;
+                    for (size_t k = wl + 1; k < wr; ++k) w[k] ^= ~0ULL;
+                    w[wr] ^= m2;
+                }
+            }
+        } else if (op == "count") {
+            size_t l, r;
+            std::cin >> l >> r;
+            if (l >= r) { std::cout << 0 << '\n'; continue; }
+            size_t wl = l >> 6, bl = l & 63;
+            size_t wr = (r - 1) >> 6, br = ((r - 1) & 63) + 1;
+            size_t ans = 0;
+            if (wl == wr) {
+                ans = __builtin_popcountll(w[wl] & bad_mask(bl, br));
+            } else {
+                ans += __builtin_popcountll(w[wl] & (~0ULL << bl));
+                for (size_t k = wl + 1; k < wr; ++k) ans += __builtin_popcountll(w[k]);
+                uint64_t m2 = (br == 64) ? ~0ULL : ((1ULL << br) - 1ULL);
+                ans += __builtin_popcountll(w[wr] & m2);
+            }
+            std::cout << ans << '\n';
+        } else if (op == "next") {
+            size_t i;
+            std::cin >> i;
+            long long ans = -1;
+            if (i < n) {
+                size_t k = i >> 6;
+                uint64_t cur = w[k] & (~0ULL << (i & 63));
+                if (cur) ans = static_cast<long long>((k << 6) + __builtin_ctzll(cur));
+                else {
+                    for (++k; k < nw; ++k) {
+                        if (w[k]) { ans = static_cast<long long>((k << 6) + __builtin_ctzll(w[k])); break; }
+                    }
+                }
+            }
+            std::cout << ans << '\n';
+        } else if (op == "kth") {
+            size_t k;
+            std::cin >> k;
+            long long ans = -1;
+            for (size_t idx = 0; idx < nw; ++idx) {
+                size_t c = __builtin_popcountll(w[idx]);
+                if (k <= c) {
+                    uint64_t x = w[idx];
+                    while (--k > 0) x &= x - 1;
+                    ans = static_cast<long long>((idx << 6) + __builtin_ctzll(x));
+                    break;
+                }
+                k -= c;
+            }
+            std::cout << ans << '\n';
+        }
+    }
+    return 0;
+}
+=== wrong LEAK c
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint64_t mask_range(size_t lo, size_t hi) {
+    if (lo >= hi) return 0ULL;
+    return (~0ULL << lo) & (hi == 64 ? ~0ULL : ((1ULL << hi) - 1ULL));
+}
+
+int main(void) {
+    size_t n, q;
+    if (scanf("%zu %zu", &n, &q) != 2) return 0;
+    size_t nw = (n + 63) / 64;
+    uint64_t *w = nw ? calloc(nw, sizeof *w) : NULL;
+    char op[16];
+    for (size_t qi = 0; qi < q; qi++) {
+        if (scanf("%15s", op) != 1) break;
+        if (!strcmp(op, "set") || !strcmp(op, "clear") || !strcmp(op, "flip")) {
+            size_t l, r;
+            if (scanf("%zu %zu", &l, &r) != 2) break;
+            if (l >= r) continue;
+            size_t wl = l >> 6, bl = l & 63, wr = (r - 1) >> 6, br = ((r - 1) & 63) + 1;
+            if (wl == wr) {
+                uint64_t m = mask_range(bl, br);
+                if (!strcmp(op, "set")) w[wl] |= m;
+                else if (!strcmp(op, "clear")) w[wl] &= ~m;
+                else w[wl] ^= m;
+            } else {
+                uint64_t m1 = mask_range(bl, 64), m2 = mask_range(0, br);
+                if (!strcmp(op, "set")) {
+                    w[wl] |= m1;
+                    for (size_t k = wl + 1; k < wr; k++) w[k] = ~0ULL;
+                    w[wr] |= m2;
+                } else if (!strcmp(op, "clear")) {
+                    w[wl] &= ~m1;
+                    for (size_t k = wl + 1; k < wr; k++) w[k] = 0ULL;
+                    w[wr] &= ~m2;
+                } else {
+                    w[wl] ^= m1;
+                    for (size_t k = wl + 1; k < wr; k++) w[k] ^= ~0ULL;
+                    w[wr] ^= m2;
+                }
+            }
+        } else if (!strcmp(op, "count")) {
+            size_t l, r, ans = 0;
+            if (scanf("%zu %zu", &l, &r) != 2) break;
+            if (l < r) {
+                size_t wl = l >> 6, bl = l & 63, wr = (r - 1) >> 6, br = ((r - 1) & 63) + 1;
+                if (wl == wr) ans = (size_t)__builtin_popcountll((unsigned long long)(w[wl] & mask_range(bl, br)));
+                else {
+                    ans += (size_t)__builtin_popcountll((unsigned long long)(w[wl] & mask_range(bl, 64)));
+                    for (size_t k = wl + 1; k < wr; k++) ans += (size_t)__builtin_popcountll((unsigned long long)w[k]);
+                    ans += (size_t)__builtin_popcountll((unsigned long long)(w[wr] & mask_range(0, br)));
+                }
+            }
+            printf("%zu\n", ans);
+        } else if (!strcmp(op, "next")) {
+            size_t i;
+            if (scanf("%zu", &i) != 1) break;
+            long long ans = -1;
+            if (i < n) {
+                size_t k = i >> 6;
+                uint64_t cur = w[k] & (~0ULL << (i & 63));
+                if (cur) ans = (long long)((k << 6) + (size_t)__builtin_ctzll((unsigned long long)cur));
+                else {
+                    for (k++; k < nw; k++) {
+                        if (w[k]) { ans = (long long)((k << 6) + (size_t)__builtin_ctzll((unsigned long long)w[k])); break; }
+                    }
+                }
+            }
+            printf("%lld\n", ans);
+        } else if (!strcmp(op, "kth")) {
+            size_t k;
+            if (scanf("%zu", &k) != 1) break;
+            long long ans = -1;
+            for (size_t idx = 0; idx < nw; idx++) {
+                size_t c = (size_t)__builtin_popcountll((unsigned long long)w[idx]);
+                if (k <= c) {
+                    uint64_t x = w[idx];
+                    while (--k > 0) x &= x - 1;
+                    ans = (long long)((idx << 6) + (size_t)__builtin_ctzll((unsigned long long)x));
+                    break;
+                }
+                k -= c;
+            }
+            printf("%lld\n", ans);
+        }
+    }
+    return 0;
+}
+=== mutants
+[["b->nw = (n + 63) / 64;","b->nw = n / 64;"],["uint64_t right = (hi == 64) ? ~0ULL : ((1ULL << hi) - 1ULL);","uint64_t right = (1ULL << hi) - 1ULL;"],["size_t wr = (r - 1) >> 6, br = ((r - 1) & 63) + 1;\n    if (wl == wr) {\n        word_op","size_t wr = r >> 6, br = (r & 63) + 1;\n    if (wl == wr) {\n        word_op"],["for (size_t w = wl + 1; w < wr; w++) {\n        if (op == OP_FLIP)","for (size_t w = wl + 1; w <= wr; w++) {\n        if (op == OP_FLIP)"],["uint64_t cur = b->w[w] & (~0ULL << (i & 63));","uint64_t cur = b->w[w];"],["if (k <= c) {","if (k < c) {"],["while (--k > 0) x &= x - 1;","while (k-- > 0) x &= x - 1;"]]
+=== hints
+Store `ceil(n / 64)` `uint64_t` words inside a `struct` (`bit j` lives at word `j >> 6`, bit `j & 63`) and keep unused padding bits `>= n` equal to `0`.
+---
+Split `[l, r)` into a partial first word, full middle words (`~0ULL`, `0ULL`, `^= ~0ULL`), and a partial last word. Handle `wl == wr` separately, and guard `hi == 64` so you never shift a `uint64_t` by `64`.
+---
+For `next i`, mask out bits below `i & 63` in the starting word, scan for the first nonzero word, and use `__builtin_ctzll` (`std::countr_zero` in C++20). For `kth k`, sum `__builtin_popcountll` per word until `k <= c`, then clear the lowest `k - 1` set bits with `x &= x - 1`.
+=== editorial
+Store the `n` bits inside a `struct` holding `nw = (n + 63) / 64` `uint64_t` words, so bit `j` lives at word `j >> 6`, offset `j & 63`, and padding bits `>= n` stay `0`.
+
+Split any non-empty range `[l, r)` using `wl = l >> 6`, `bl = l & 63`, `wr = (r - 1) >> 6`, and `br = ((r - 1) & 63) + 1` (with `1 <= br <= 64`). When `wl == wr`, apply a single mask `[bl, br)`; otherwise apply `[bl, 64)` on `wl`, whole words `~0ULL` / `0ULL` / `^= ~0ULL` for `wl + 1 .. wr - 1`, and `[0, br)` on `wr`. Guard `hi == 64` when building `(1ULL << hi) - 1` so you never shift a 64-bit word by `64` (undefined behavior).
+
+For `next i`, mask off bits `< (i & 63)` in word `i >> 6`, then scan forward until a nonzero word is found and return `(w << 6) + ctz(word)`. For `kth k`, accumulate `popcount(w)` per word until `k <= c`, then clear the lowest `k - 1` bits in that word with `x &= x - 1` and use `ctz(x)`.
+=== gen
+const mkOp = (op, l, r) => `${op} ${l} ${r}`;
+const randSmall = (n, q, lo = 0) => {
+  const lines = [`${n} ${q}`];
+  for (let t = 0; t < q; t++) {
+    const kind = r.int(0, 5);
+    if (kind < 4) {
+      const a = r.int(lo, n);
+      const b = r.int(lo, n);
+      const l = Math.min(a, b), rr = Math.max(a, b);
+      lines.push(mkOp(['set', 'clear', 'flip', 'count'][kind], l, rr));
+    } else if (kind === 4) {
+      lines.push(`next ${r.int(0, n)}`);
+    } else {
+      lines.push(`kth ${r.int(1, Math.max(1, n + 2))}`);
+    }
+  }
+  return lines.join('\n') + '\n';
+};
+
+const t0 = [
+  '10 10',
+  'set 2 7',
+  'count 0 10',
+  'clear 4 6',
+  'flip 5 9',
+  'count 3 8',
+  'next 0',
+  'next 4',
+  'kth 3',
+  'kth 10',
+  'next 10',
+].join('\n') + '\n';
+
+const t1 = [
+  '0 6',
+  'set 0 0',
+  'clear 0 0',
+  'flip 0 0',
+  'count 0 0',
+  'next 0',
+  'kth 1',
+].join('\n') + '\n';
+
+const t_edge = [
+  '1000000 12',
+  'set 0 0',
+  'clear 1000000 1000000',
+  'flip 500000 500000',
+  'count 0 0',
+  'count 0 1000000',
+  'next 0',
+  'next 1000000',
+  'kth 1',
+  'kth 1000000',
+  'set 999999 1000000',
+  'next 0',
+  'kth 1',
+].join('\n') + '\n';
+
+const t2 = [
+  '64 16',
+  'count 0 64',
+  'next 0',
+  'kth 1',
+  'set 0 64',
+  'count 0 64',
+  'kth 1',
+  'kth 64',
+  'kth 65',
+  'next 63',
+  'next 64',
+  'clear 1 63',
+  'count 0 64',
+  'flip 0 64',
+  'count 0 64',
+  'next 1',
+  'kth 62',
+].join('\n') + '\n';
+
+const t3 = [
+  '1 12',
+  'count 0 1',
+  'next 0',
+  'kth 1',
+  'set 0 0',
+  'set 0 1',
+  'count 0 1',
+  'next 0',
+  'next 1',
+  'kth 1',
+  'kth 2',
+  'flip 0 1',
+  'count 0 1',
+].join('\n') + '\n';
+
+const t4lines = [
+  '192 520',
+  'set 0 64',
+  'count 0 64',
+  'kth 64',
+  'kth 65',
+  'set 64 128',
+  'set 128 192',
+  'clear 63 65',
+  'count 62 66',
+  'next 63',
+  'next 64',
+  'flip 0 192',
+  'count 0 192',
+  'kth 1',
+  'kth 2',
+  'kth 3',
+  'next 0',
+  'next 65',
+  'next 192',
+  'clear 0 192',
+  'flip 192 192',
+];
+for (let i = 0; i < 500; i++) {
+  const kind = r.int(0, 5);
+  if (kind < 4) {
+    const a = r.int(0, 192), b = r.int(0, 192);
+    t4lines.push(mkOp(['set', 'clear', 'flip', 'count'][kind], Math.min(a, b), Math.max(a, b)));
+  } else if (kind === 4) {
+    t4lines.push(`next ${r.int(0, 192)}`);
+  } else {
+    t4lines.push(`kth ${r.int(1, 200)}`);
+  }
+}
+const t4 = t4lines.join('\n') + '\n';
+
+const t5 = randSmall(130, 600);
+const t6 = randSmall(10000, 4000);
+
+const t7lines = ['1000000 1200'];
+for (let i = 0; i < 1200; i++) {
+  const op = i % 6;
+  if (op === 0) t7lines.push(`set ${r.int(999000, 999999)} 1000000`);
+  else if (op === 1) t7lines.push(`clear 0 ${r.int(900000, 1000000)}`);
+  else if (op === 2) t7lines.push(`flip ${r.int(0, 100000)} ${r.int(900000, 1000000)}`);
+  else if (op === 3) t7lines.push(`count ${r.int(0, 100000)} ${r.int(900000, 1000000)}`);
+  else if (op === 4) t7lines.push(`next ${r.int(0, 50000)}`);
+  else t7lines.push(`kth ${r.pick([1, 2, 100, 1000000])}`);
+}
+const t7 = t7lines.join('\n') + '\n';
+
+const t8lines = ['1000000 100000'];
+for (let i = 0; i < 50000; i++) {
+  const l = r.int(0, 999960);
+  const rr = l + r.int(1, 40);
+  t8lines.push(`flip ${l} ${rr}`);
+}
+for (let i = 0; i < 50000; i++) {
+  if (i % 14 === 0) {
+    t8lines.push(`kth ${r.int(390000, 480000)}`);
+    continue;
+  }
+  const kind = r.int(0, 5);
+  if (kind < 4) {
+    const l = r.int(0, 999960);
+    const rr = l + r.int(0, 40);
+    t8lines.push(mkOp(['set', 'clear', 'flip', 'count'][kind], l, rr));
+  } else if (kind === 4) {
+    t8lines.push(`next ${r.int(0, 1000000)}`);
+  } else {
+    t8lines.push(`kth ${r.int(1, 200)}`);
+  }
+}
+const t8 = t8lines.join('\n') + '\n';
+
+const t9lines = ['1000000 100000', 'set 0 500'];
+for (let i = 1; i < 100000; i++) {
+  if (i % 28 === 0) {
+    t9lines.push(`${r.pick(['flip', 'count'])} ${r.int(1000, 10000)} ${r.int(990000, 999000)}`);
+    continue;
+  }
+  const kind = r.int(0, 5);
+  if (kind < 4) {
+    const l = r.int(1000, 999900);
+    const rr = l + r.int(0, 100);
+    t9lines.push(mkOp(['set', 'clear', 'flip', 'count'][kind], l, rr));
+  } else if (kind === 4) {
+    t9lines.push(`next ${r.int(999500, 1000000)}`);
+  } else {
+    t9lines.push(`kth ${r.int(1, 500)}`);
+  }
+}
+const t9 = t9lines.join('\n') + '\n';
+
+const t10lines = ['999937 100000', 'set 999936 999937'];
+for (let i = 0; i < 1800; i++) {
+  t10lines.push('next 0');
+  t10lines.push(`kth ${r.pick([1, 2])}`);
+}
+t10lines.push('set 0 999937');
+for (let i = 3602; i < 100000; i++) {
+  const kind = r.int(0, 5);
+  if (kind < 4) {
+    const l = r.int(1000, 999870);
+    const rr = l + r.int(0, 67);
+    t10lines.push(mkOp(['set', 'clear', 'flip', 'count'][kind], l, rr));
+  } else if (kind === 4) {
+    t10lines.push(`next ${r.int(999500, 999937)}`);
+  } else {
+    t10lines.push(`kth ${r.int(1, 500)}`);
+  }
+}
+const t10 = t10lines.join('\n') + '\n';
+
+return [t0, t1, t_edge, t2, t3, t4, t5, t6, t7, t8, t9, t10];

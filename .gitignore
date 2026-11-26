@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.o
+*.out
+build/
+tmp/
+*.log
+
+# personal progress and notes
+/data/
+# built with npm run tests
+/content/*/tests/
+
+# python bytecode
+__pycache__/

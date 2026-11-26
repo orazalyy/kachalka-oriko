@@ -1,0 +1,511 @@
+=== meta
+{"id":"layout","title":"Layout calculator","kg":10,"ch":"02","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Compute the memory layout of C-style structures under the **x86-64 System V ABI** rules.
+
+The input consists of one or more struct definitions read until end of file. Each struct begins with a header line:
+
+```
+struct_name field_count
+```
+
+followed by `field_count` field lines, each of the form:
+
+```
+type field_name [count]
+```
+
+where `[count]` is an optional positive integer array length (omitting `count` means `count = 1`). Tokens on a line are separated by spaces. Names are distinct identifiers of at most 32 characters; struct names differ from all primitive type names, and field names are distinct within a struct.
+
+A `type` is either one of the seven primitives below or the name of an earlier struct:
+
+| Type | Size (bytes) | Alignment (bytes) |
+|---|---|---|
+| `char` | 1 | 1 |
+| `short` | 2 | 2 |
+| `int` | 4 | 4 |
+| `long` | 8 | 8 |
+| `float` | 4 | 4 |
+| `double` | 8 | 8 |
+| `ptr` | 8 | 8 |
+
+An array field `type name count` has alignment `align(type)` and size `count * size(type)`.
+
+Layout rules for a struct:
+
+- Start at offset `0` with struct alignment `1`.
+- For each field in order, round the current offset up to the smallest multiple of the field's alignment; any skipped bytes count as padding of this struct. Place the field at that offset, add its size to the current offset, and update the struct alignment to the maximum of itself and the field's alignment.
+- After the last field, round the current offset up to a multiple of the struct alignment to obtain the struct's size; any added trailing bytes also count as padding of this struct.
+- An empty struct (`field_count = 0`) has alignment `1`, size `0`, and `0` padding bytes.
+- Only padding bytes directly inside this struct count toward its padding; internal padding of nested struct fields is not added.
+
+For each struct in input order, print `field_name offset` on its own line for every field, followed by:
+
+```
+struct_name size S align A padding P
+```
+
+There are `1` to `1000` structs, each with `0` to `100` fields, and `1 <= count <= 100 000`. All offsets, sizes, and padding totals fit in `long long` (at most `10^18`).
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    char name[64];
+    long long size;
+    long long align;
+} TypeInfo;
+
+static const TypeInfo PRIMS[] = {
+    {"char", 1, 1},
+    {"short", 2, 2},
+    {"int", 4, 4},
+    {"long", 8, 8},
+    {"float", 4, 4},
+    {"double", 8, 8},
+    {"ptr", 8, 8},
+};
+
+static int next_line(char *buf, int cap) {
+    while (fgets(buf, cap, stdin)) {
+        for (int i = 0; buf[i]; i++) {
+            if (buf[i] != ' ' && buf[i] != '\t' && buf[i] != '\r' && buf[i] != '\n')
+                return 1;
+        }
+    }
+    return 0;
+}
+
+static const TypeInfo *find_type(const TypeInfo *structs, int nstructs, const char *name) {
+    for (size_t i = 0; i < sizeof PRIMS / sizeof PRIMS[0]; i++) {
+        if (strcmp(PRIMS[i].name, name) == 0)
+            return &PRIMS[i];
+    }
+    for (int i = 0; i < nstructs; i++) {
+        if (strcmp(structs[i].name, name) == 0)
+            return &structs[i];
+    }
+    return NULL;
+}
+
+static long long align_up(long long val, long long align) {
+    long long rem = val % align;
+    return rem ? val + (align - rem) : val;
+}
+
+int main(void) {
+    int cap = 16;
+    int nstructs = 0;
+    TypeInfo *structs = malloc((size_t)cap * sizeof *structs);
+    if (!structs) return 1;
+    char line[4096];
+
+    while (next_line(line, (int)sizeof line)) {
+        char sname[64];
+        int k = 0;
+        if (sscanf(line, "%63s %d", sname, &k) != 2) {
+            free(structs);
+            return 1;
+        }
+        long long cur = 0;
+        long long max_align = 1;
+        long long padding = 0;
+
+        for (int i = 0; i < k; i++) {
+            if (!next_line(line, (int)sizeof line)) {
+                free(structs);
+                return 1;
+            }
+            char ftype[64], fname[64];
+            long long count = 1;
+            int got = sscanf(line, "%63s %63s %lld", ftype, fname, &count);
+            if (got < 2) {
+                free(structs);
+                return 1;
+            }
+            const TypeInfo *t = find_type(structs, nstructs, ftype);
+            if (!t) {
+                free(structs);
+                return 1;
+            }
+            if (t->align > max_align) max_align = t->align;
+            long long off = align_up(cur, t->align);
+            padding += off - cur;
+            printf("%s %lld\n", fname, off);
+            cur = off + t->size * count;
+        }
+
+        long long final_size = align_up(cur, max_align);
+        padding += final_size - cur;
+        printf("%s size %lld align %lld padding %lld\n",
+               sname, final_size, max_align, padding);
+
+        if (nstructs == cap) {
+            cap *= 2;
+            TypeInfo *tmp = realloc(structs, (size_t)cap * sizeof *tmp);
+            if (!tmp) {
+                free(structs);
+                return 1;
+            }
+            structs = tmp;
+        }
+        strcpy(structs[nstructs].name, sname);
+        structs[nstructs].size = final_size;
+        structs[nstructs].align = max_align;
+        nstructs++;
+    }
+
+    free(structs);
+    return 0;
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    char name[64];
+    long long size;
+    long long align;
+    long long pad;
+} TypeInfo;
+
+static const TypeInfo PRIMS[] = {
+    {"char", 1, 1, 0}, {"short", 2, 2, 0}, {"int", 4, 4, 0},
+    {"long", 8, 8, 0}, {"float", 4, 4, 0}, {"double", 8, 8, 0}, {"ptr", 8, 8, 0},
+};
+
+static const TypeInfo *find_type(const TypeInfo *s, int n, const char *name) {
+    for (size_t i = 0; i < sizeof PRIMS / sizeof PRIMS[0]; i++)
+        if (strcmp(PRIMS[i].name, name) == 0) return &PRIMS[i];
+    for (int i = 0; i < n; i++)
+        if (strcmp(s[i].name, name) == 0) return &s[i];
+    return NULL;
+}
+
+int main(void) {
+    TypeInfo s[1024];
+    int n = 0;
+    char line[4096];
+    while (fgets(line, (int)sizeof line, stdin)) {
+        char sname[64];
+        int k = 0;
+        if (sscanf(line, "%63s %d", sname, &k) != 2) continue;
+        long long cur = 0, max_a = 1, pad = 0;
+        for (int i = 0; i < k; i++) {
+            if (!fgets(line, (int)sizeof line, stdin)) return 1;
+            char ftype[64], fname[64];
+            long long cnt = 1;
+            sscanf(line, "%63s %63s %lld", ftype, fname, &cnt);
+            const TypeInfo *t = find_type(s, n, ftype);
+            if (!t) return 1;
+            if (t->align > max_a) max_a = t->align;
+            long long rem = cur % t->align;
+            long long off = rem ? cur + (t->align - rem) : cur;
+            pad += off - cur + t->pad * cnt;
+            printf("%s %lld\n", fname, off);
+            cur = off + t->size * cnt;
+        }
+        long long rem = cur % max_a;
+        long long sz = rem ? cur + (max_a - rem) : cur;
+        pad += sz - cur;
+        printf("%s size %lld align %lld padding %lld\n", sname, sz, max_a, pad);
+        strcpy(s[n].name, sname);
+        s[n].size = sz;
+        s[n].align = max_a;
+        s[n].pad = pad;
+        n++;
+    }
+    return 0;
+}
+=== wrong RE c
+#include <stdio.h>
+#include <string.h>
+
+typedef struct {
+    char name[64];
+    long long size;
+    long long align;
+} TypeInfo;
+
+static const TypeInfo PRIMS[] = {
+    {"char", 1, 1}, {"short", 2, 2}, {"int", 4, 4},
+    {"long", 8, 8}, {"float", 4, 4}, {"double", 8, 8}, {"ptr", 8, 8},
+};
+
+static const TypeInfo *find_type(const TypeInfo *s, int n, const char *name) {
+    for (size_t i = 0; i < sizeof PRIMS / sizeof PRIMS[0]; i++)
+        if (strcmp(PRIMS[i].name, name) == 0) return &PRIMS[i];
+    for (int i = 0; i < n; i++)
+        if (strcmp(s[i].name, name) == 0) return &s[i];
+    return NULL;
+}
+
+int main(void) {
+    TypeInfo s[16];
+    int n = 0;
+    char line[4096];
+    while (fgets(line, (int)sizeof line, stdin)) {
+        char sname[64];
+        int k = 0;
+        if (sscanf(line, "%63s %d", sname, &k) != 2) continue;
+        long long cur = 0, max_a = 1, pad = 0;
+        for (int i = 0; i < k; i++) {
+            if (!fgets(line, (int)sizeof line, stdin)) return 1;
+            char ftype[64], fname[64];
+            long long cnt = 1;
+            sscanf(line, "%63s %63s %lld", ftype, fname, &cnt);
+            const TypeInfo *t = find_type(s, n, ftype);
+            if (!t) return 1;
+            if (t->align > max_a) max_a = t->align;
+            long long rem = cur % t->align;
+            long long off = rem ? cur + (t->align - rem) : cur;
+            pad += off - cur;
+            printf("%s %lld\n", fname, off);
+            cur = off + t->size * cnt;
+        }
+        long long rem = cur % max_a;
+        long long sz = rem ? cur + (max_a - rem) : cur;
+        pad += sz - cur;
+        printf("%s size %lld align %lld padding %lld\n", sname, sz, max_a, pad);
+        strcpy(s[n].name, sname);
+        s[n].size = sz;
+        s[n].align = max_a;
+        n++;
+    }
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    char name[64];
+    long long size;
+    long long align;
+} TypeInfo;
+
+typedef struct {
+    char ftype[64];
+    char fname[64];
+    long long count;
+} Field;
+
+static const TypeInfo PRIMS[] = {
+    {"char", 1, 1}, {"short", 2, 2}, {"int", 4, 4},
+    {"long", 8, 8}, {"float", 4, 4}, {"double", 8, 8}, {"ptr", 8, 8},
+};
+
+static const TypeInfo *find_type(const TypeInfo *s, int n, const char *name) {
+    for (size_t i = 0; i < sizeof PRIMS / sizeof PRIMS[0]; i++)
+        if (strcmp(PRIMS[i].name, name) == 0) return &PRIMS[i];
+    for (int i = 0; i < n; i++)
+        if (strcmp(s[i].name, name) == 0) return &s[i];
+    return NULL;
+}
+
+int main(void) {
+    TypeInfo s[1024];
+    int n = 0;
+    char line[4096];
+    while (fgets(line, (int)sizeof line, stdin)) {
+        char sname[64];
+        int k = 0;
+        if (sscanf(line, "%63s %d", sname, &k) != 2) continue;
+        Field *fields = k > 0 ? malloc((size_t)k * sizeof *fields) : NULL;
+        for (int i = 0; i < k; i++) {
+            if (!fgets(line, (int)sizeof line, stdin)) return 1;
+            fields[i].count = 1;
+            sscanf(line, "%63s %63s %lld", fields[i].ftype, fields[i].fname, &fields[i].count);
+        }
+        long long cur = 0, max_a = 1, pad = 0;
+        for (int i = 0; i < k; i++) {
+            const TypeInfo *t = find_type(s, n, fields[i].ftype);
+            if (!t) return 1;
+            if (t->align > max_a) max_a = t->align;
+            long long rem = cur % t->align;
+            long long off = rem ? cur + (t->align - rem) : cur;
+            pad += off - cur;
+            printf("%s %lld\n", fields[i].fname, off);
+            cur = off + t->size * fields[i].count;
+        }
+        long long rem = cur % max_a;
+        long long sz = rem ? cur + (max_a - rem) : cur;
+        pad += sz - cur;
+        printf("%s size %lld align %lld padding %lld\n", sname, sz, max_a, pad);
+        strcpy(s[n].name, sname);
+        s[n].size = sz;
+        s[n].align = max_a;
+        n++;
+    }
+    return 0;
+}
+=== mutants
+[["long long final_size = align_up(cur, max_align);","long long final_size = cur;"],["padding += final_size - cur;","padding += 0;"],["padding += off - cur;","padding += 0;"],["{\"ptr\", 8, 8},","{\"ptr\", 4, 4},"],["{\"long\", 8, 8},","{\"long\", 4, 4},"],["cur = off + t->size * count;","cur = off + t->size;"],["if (t->align > max_align) max_align = t->align;","max_align = t->align;"],["return rem ? val + (align - rem) : val;","return val + (align - rem);"]]
+=== hints
+Each type—primitive or previously defined struct—only needs two numbers to compute any future layout: its size and its alignment.
+---
+Maintain the running byte offset and the maximum alignment seen so far (starting at 1). Before placing a field, round the offset up to a multiple of the field's alignment.
+---
+An array field keeps the alignment of its element type, and a struct's own padding equals its final rounded size minus the sum of its direct field sizes.
+=== editorial
+A struct's layout depends only on the `size` and `align` of each field's type. Storing `{name, size, align}` for the seven primitives and appending each newly defined struct lets subsequent structs look up any type uniformly.
+
+For each field, align the running offset `cur` up to a multiple of `t.align`: the skipped bytes `off - cur` belong to this struct's padding, and the field spans `[off, off + t.size * count)`. An array field keeps the alignment of its element type (`t.align`), because every element after the first is already aligned when `t.size` is a multiple of `t.align`.
+
+Update `max_align = max(max_align, t.align)` across all fields (starting from `1` so an empty struct has alignment `1` and size `0`). After the last field, round `cur` up to a multiple of `max_align`; the trailing bytes `final_size - cur` complete this struct's padding without including any internal padding of nested struct fields.
+=== gen
+const prims = [
+  ['char', 1, 1],
+  ['short', 2, 2],
+  ['int', 4, 4],
+  ['long', 8, 8],
+  ['float', 4, 4],
+  ['double', 8, 8],
+  ['ptr', 8, 8],
+];
+
+const alignUp = (v, a) => {
+  const rem = v % a;
+  return rem === 0 ? v : v + (a - rem);
+};
+
+const makeCase = (numStructs, minFields, maxFields, maxCount) => {
+  const lines = [];
+  const structs = [];
+  for (let i = 0; i < numStructs; i++) {
+    const sname = 'S' + i;
+    const k = r.int(minFields, maxFields);
+    lines.push(sname + ' ' + k);
+    let cur = 0;
+    let maxA = 1;
+    const smallStructs = structs.filter(s => s.size <= 1e9);
+    for (let j = 0; j < k; j++) {
+      let t;
+      if (smallStructs.length > 0 && r.int(0, 3) === 0) {
+        t = r.pick(smallStructs);
+      } else {
+        const p = r.pick(prims);
+        t = { name: p[0], size: p[1], align: p[2] };
+      }
+      const useArr = r.int(0, 3) === 0;
+      const limit = t.size > 0 ? Math.min(maxCount, Math.floor(1e12 / t.size)) : maxCount;
+      const cnt = useArr ? r.int(1, Math.max(1, limit)) : 1;
+      if (t.align > maxA) maxA = t.align;
+      cur = alignUp(cur, t.align) + t.size * cnt;
+      lines.push(useArr ? `${t.name} f${j} ${cnt}` : `${t.name} f${j}`);
+    }
+    const finalSize = alignUp(cur, maxA);
+    structs.push({ name: sname, size: finalSize, align: maxA });
+  }
+  return lines.join('\n') + (lines.length ? '\n' : '');
+};
+
+const t0 = [
+  'Inner 2',
+  'char a',
+  'int b',
+  'Outer 3',
+  'char tag',
+  'Inner items 2',
+  'short tail',
+].join('\n') + '\n';
+
+const t1 = 'Empty 0\n';
+
+const t2 = [
+  'Empty 0',
+  'OnlyEmpty 2',
+  'Empty e1',
+  'Empty e2 5',
+  'AfterEmpty 3',
+  'Empty e',
+  'char c',
+  'Empty e2',
+  'PaddedEmpty 2',
+  'char c',
+  'Empty e',
+  'BigWithEmpty 3',
+  'double d',
+  'Empty e',
+  'char c',
+].join('\n') + '\n';
+
+const t3 = [
+  'OneChar 1', 'char c',
+  'OneShort 1', 'short s',
+  'OneInt 1', 'int i',
+  'OneLong 1', 'long l',
+  'OneFloat 1', 'float f',
+  'OneDouble 1', 'double d',
+  'OnePtr 1', 'ptr p',
+  'Desc 7', 'double d', 'long l', 'ptr p', 'int i', 'float f', 'short s', 'char c',
+  'Asc 7', 'char c', 'short s', 'float f', 'int i', 'ptr p', 'long l', 'double d',
+  'Alt 6', 'char c1', 'double d', 'char c2', 'ptr p', 'char c3', 'short s',
+].join('\n') + '\n';
+
+const t4 = [
+  'CountOne 3',
+  'char a 1',
+  'int b 1',
+  'char c 1',
+  'BigCharArr 2',
+  'char tag',
+  'char buf 100000',
+  'PadItem 2',
+  'int x',
+  'char c',
+  'PadArr 2',
+  'char tag',
+  'PadItem arr 1000',
+  'BigLeaf 1',
+  'long data 100000',
+  'BigMid 10',
+  ...Array.from({ length: 10 }, (_, i) => `BigLeaf b${i} 1000`),
+  'BigTop 3',
+  'char tag',
+  'BigMid m',
+  'char end',
+].join('\n') + '\n';
+
+const t5 = [
+  'Empty 0',
+  'P0 3', 'char a', 'long b', 'char c',
+  'P1 4', 'short s', 'P0 p0', 'char d', 'P0 arr 3',
+  'P2 3', 'char x', 'P1 p1 2', 'int z',
+  'P3 5', 'Empty e 10', 'char c1', 'P2 p2', 'float f', 'char c2',
+].join('\n') + '\n';
+
+return [
+  t0,
+  t1,
+  t2,
+  t3,
+  t4,
+  t5,
+  makeCase(80, 0, 25, 20),
+  makeCase(300, 1, 50, 100),
+  makeCase(1000, 0, 3, 10),
+  makeCase(1000, 100, 100, 1000),
+];

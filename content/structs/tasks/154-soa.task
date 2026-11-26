@@ -1,0 +1,672 @@
+=== meta
+{"id":"soa","title":"Particle SoA store","kg":15,"ch":"14","langs":["c"],"tl":2000}
+=== text
+`soa.h` declares a structure-of-arrays particle store:
+
+```c
+struct soa {
+    double *x, *y, *vx, *vy;
+    int *id;
+    unsigned char *alive;
+    size_t len, cap;
+    void *buf;
+};
+```
+
+Each particle has position `(x, y)`, velocity `(vx, vy)`, identifier `id`, and flag `alive` (`0` or `1`). When `cap == 0`, `len` is `0` and all pointer fields are `NULL`. Whenever `cap > 0`, all six column arrays (of `cap` elements each) reside inside **one** dynamically allocated block pointed to by `buf` (using only the padding needed for 64-byte alignment), with the start of every column aligned to **64 bytes** and no two columns overlapping.
+
+Write six functions:
+
+```c
+void   soa_init(struct soa *s);
+int    soa_push(struct soa *s, double x, double y, double vx, double vy, int id, unsigned char alive);
+void   soa_remove(struct soa *s, size_t idx);
+void   soa_step(struct soa *s, double dt);
+size_t soa_count_alive(const struct soa *s);
+void   soa_free(struct soa *s);
+```
+
+- `soa_init` resets all fields of `*s` to `0` / `NULL` without allocating.
+- `soa_push` appends one particle and returns `0`, or `-1` on allocation failure (leaving `*s` unchanged). When `len == cap`, it grows `cap` by at least a factor of two (at least `1` when `cap == 0`), allocating a single new block, preserving the existing `len` particles, and freeing the old `buf`.
+- `soa_remove` deletes the particle at `idx` in O(1) by overwriting it with the last particle (`len - 1`) and decrementing `len`, without reallocating. If `idx >= len`, it does nothing.
+- `soa_step` advances every alive particle (`alive[i] != 0`) by `dt`: `x[i] += vx[i] * dt` and `y[i] += vy[i] * dt`. Dead particles are unchanged.
+- `soa_count_alive` returns how many particles have `alive[i] != 0`.
+- `soa_free` frees `buf` and resets all fields of `*s` to `0` / `NULL`, so calling it multiple times or on an empty store is safe.
+
+Up to 200 000 particles.
+=== header soa.h
+#ifndef SOA_H
+#define SOA_H
+
+#include <stddef.h>
+
+struct soa {
+    double *x;
+    double *y;
+    double *vx;
+    double *vy;
+    int *id;
+    unsigned char *alive;
+    size_t len;
+    size_t cap;
+    void *buf;
+};
+
+void   soa_init(struct soa *s);
+int    soa_push(struct soa *s, double x, double y, double vx, double vy, int id, unsigned char alive);
+void   soa_remove(struct soa *s, size_t idx);
+void   soa_step(struct soa *s, double dt);
+size_t soa_count_alive(const struct soa *s);
+void   soa_free(struct soa *s);
+
+#endif
+=== starter c
+#include "soa.h"
+
+void soa_init(struct soa *s) {
+    
+}
+
+int soa_push(struct soa *s, double x, double y, double vx, double vy, int id, unsigned char alive) {
+    
+}
+
+void soa_remove(struct soa *s, size_t idx) {
+    
+}
+
+void soa_step(struct soa *s, double dt) {
+    
+}
+
+size_t soa_count_alive(const struct soa *s) {
+    
+}
+
+void soa_free(struct soa *s) {
+    
+}
+=== grader
+#include "soa.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "solution.c"
+
+static uint64_t align64_u64(uint64_t n) {
+    return (n + 63ULL) & ~63ULL;
+}
+
+static int check_layout(const struct soa *s) {
+    if (s->cap == 0) {
+        return s->len == 0 && s->buf == NULL &&
+               s->x == NULL && s->y == NULL && s->vx == NULL &&
+               s->vy == NULL && s->id == NULL && s->alive == NULL;
+    }
+    if (s->len > s->cap || !s->buf) return 0;
+    const void *ptrs[6] = { s->x, s->y, s->vx, s->vy, s->id, s->alive };
+    size_t esz[6] = {
+        sizeof(double), sizeof(double), sizeof(double), sizeof(double),
+        sizeof(int), sizeof(unsigned char)
+    };
+    uintptr_t starts[6];
+    uintptr_t ends[6];
+    uintptr_t base = (uintptr_t)s->buf;
+    uintptr_t max_end = base;
+    for (int i = 0; i < 6; i++) {
+        if (!ptrs[i]) return 0;
+        starts[i] = (uintptr_t)ptrs[i];
+        if ((starts[i] & 63u) != 0) return 0;
+        if (starts[i] < base) return 0;
+        size_t bytes = s->cap * esz[i];
+        if (starts[i] > UINTPTR_MAX - bytes) return 0;
+        ends[i] = starts[i] + bytes;
+        if (ends[i] > max_end) max_end = ends[i];
+    }
+    for (int i = 0; i < 6; i++) {
+        for (int j = i + 1; j < 6; j++) {
+            if (starts[i] < ends[j] && starts[j] < ends[i]) return 0;
+        }
+    }
+    uint64_t max_span = 63ULL
+        + 4ULL * align64_u64((uint64_t)s->cap * sizeof(double))
+        + align64_u64((uint64_t)s->cap * sizeof(int))
+        + align64_u64((uint64_t)s->cap * sizeof(unsigned char));
+    if ((uint64_t)(max_end - base) > max_span) return 0;
+    return 1;
+}
+
+static double norm0(double v) {
+    return v == 0.0 ? 0.0 : v;
+}
+
+static uint64_t fnv_mix(uint64_t h, const void *data, size_t n) {
+    const unsigned char *p = (const unsigned char *)data;
+    for (size_t i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static uint64_t hash_double(uint64_t h, double v) {
+    v = norm0(v);
+    uint64_t u;
+    memcpy(&u, &v, sizeof u);
+    return fnv_mix(h, &u, sizeof u);
+}
+
+static void dump_state(const struct soa *s) {
+    int ok = check_layout(s);
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < s->len; i++) {
+        h = hash_double(h, s->x[i]);
+        h = hash_double(h, s->y[i]);
+        h = hash_double(h, s->vx[i]);
+        h = hash_double(h, s->vy[i]);
+        int id = s->id[i];
+        unsigned char al = s->alive[i];
+        h = fnv_mix(h, &id, sizeof id);
+        h = fnv_mix(h, &al, sizeof al);
+    }
+    printf("D %zu %zu %d %llu\n", s->len, soa_count_alive(s), ok, (unsigned long long)h);
+}
+
+int main(void) {
+    struct soa s;
+    soa_init(&s);
+    if (!check_layout(&s)) {
+        printf("init_bad\n");
+        return 0;
+    }
+    int q;
+    if (scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        char op;
+        if (scanf(" %c", &op) != 1) return 1;
+        if (op == 'P') {
+            double x, y, vx, vy;
+            int id;
+            unsigned int al;
+            if (scanf("%lf %lf %lf %lf %d %u", &x, &y, &vx, &vy, &id, &al) != 6) return 1;
+            size_t old_len = s.len;
+            size_t old_cap = s.cap;
+            int rc = soa_push(&s, x, y, vx, vy, id, (unsigned char)al);
+            if (rc != 0 || s.len != old_len + 1u || s.cap < s.len) {
+                printf("push_bad\n");
+                soa_free(&s);
+                return 0;
+            }
+            if (old_cap > 0 && s.cap != old_cap && s.cap < old_cap * 2u) {
+                printf("growth_bad\n");
+                soa_free(&s);
+                return 0;
+            }
+            if (s.cap != old_cap && !check_layout(&s)) {
+                printf("layout_bad\n");
+                soa_free(&s);
+                return 0;
+            }
+        } else if (op == 'R') {
+            size_t idx;
+            if (scanf("%zu", &idx) != 1) return 1;
+            size_t old_len = s.len;
+            size_t old_cap = s.cap;
+            void *old_buf = s.buf;
+            soa_remove(&s, idx);
+            size_t exp_len = idx < old_len ? old_len - 1u : old_len;
+            if (s.len != exp_len || s.cap != old_cap || s.buf != old_buf) {
+                printf("remove_bad\n");
+                soa_free(&s);
+                return 0;
+            }
+        } else if (op == 'S') {
+            double dt;
+            if (scanf("%lf", &dt) != 1) return 1;
+            soa_step(&s, dt);
+        } else if (op == 'A') {
+            printf("A %zu\n", soa_count_alive(&s));
+        } else if (op == 'Q') {
+            size_t idx;
+            if (scanf("%zu", &idx) != 1) return 1;
+            if (idx >= s.len) {
+                printf("Q oob\n");
+            } else {
+                printf("Q %.9g %.9g %.9g %.9g %d %u\n",
+                       norm0(s.x[idx]), norm0(s.y[idx]),
+                       norm0(s.vx[idx]), norm0(s.vy[idx]),
+                       s.id[idx], (unsigned)s.alive[idx]);
+            }
+        } else if (op == 'D') {
+            dump_state(&s);
+        } else if (op == 'F') {
+            soa_free(&s);
+            if (!check_layout(&s)) {
+                printf("free_bad\n");
+                return 0;
+            }
+            soa_free(&s);
+            soa_init(&s);
+        } else {
+            return 1;
+        }
+    }
+    dump_state(&s);
+    soa_free(&s);
+    printf("end %d\n", check_layout(&s));
+    soa_free(&s);
+    return 0;
+}
+=== solution c
+#include "soa.h"
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+static size_t align64(size_t n) {
+    return (n + 63u) & ~(size_t)63u;
+}
+
+static int grow(struct soa *s, size_t new_cap) {
+    size_t per_elem = 4u * sizeof(double) + sizeof(int) + sizeof(unsigned char);
+    if (new_cap > (SIZE_MAX - 1024u) / per_elem) return -1;
+
+    size_t sx  = align64(new_cap * sizeof(double));
+    size_t sy  = align64(new_cap * sizeof(double));
+    size_t svx = align64(new_cap * sizeof(double));
+    size_t svy = align64(new_cap * sizeof(double));
+    size_t sid = align64(new_cap * sizeof(int));
+    size_t sal = align64(new_cap * sizeof(unsigned char));
+    size_t total = sx + sy + svx + svy + sid + sal;
+
+    unsigned char *raw = malloc(total + 63u);
+    if (!raw) return -1;
+
+    uintptr_t base = ((uintptr_t)raw + 63u) & ~(uintptr_t)63u;
+    unsigned char *p = raw + (size_t)(base - (uintptr_t)raw);
+
+    double *nx        = (double *)(p);
+    double *ny        = (double *)(p + sx);
+    double *nvx       = (double *)(p + sx + sy);
+    double *nvy       = (double *)(p + sx + sy + svx);
+    int *nid          = (int *)(p + sx + sy + svx + svy);
+    unsigned char *na = (unsigned char *)(p + sx + sy + svx + svy + sid);
+
+    if (s->len > 0) {
+        memcpy(nx,  s->x,     s->len * sizeof(double));
+        memcpy(ny,  s->y,     s->len * sizeof(double));
+        memcpy(nvx, s->vx,    s->len * sizeof(double));
+        memcpy(nvy, s->vy,    s->len * sizeof(double));
+        memcpy(nid, s->id,    s->len * sizeof(int));
+        memcpy(na,  s->alive, s->len * sizeof(unsigned char));
+    }
+
+    free(s->buf);
+    s->x = nx;
+    s->y = ny;
+    s->vx = nvx;
+    s->vy = nvy;
+    s->id = nid;
+    s->alive = na;
+    s->cap = new_cap;
+    s->buf = raw;
+    return 0;
+}
+
+void soa_init(struct soa *s) {
+    *s = (struct soa){0};
+}
+
+int soa_push(struct soa *s, double x, double y, double vx, double vy, int id, unsigned char alive) {
+    if (s->len == s->cap) {
+        size_t next_cap = s->cap ? s->cap * 2u : 8u;
+        if (next_cap < s->cap || grow(s, next_cap) != 0) return -1;
+    }
+    size_t i = s->len;
+    s->x[i] = x;
+    s->y[i] = y;
+    s->vx[i] = vx;
+    s->vy[i] = vy;
+    s->id[i] = id;
+    s->alive[i] = alive;
+    s->len = i + 1u;
+    return 0;
+}
+
+void soa_remove(struct soa *s, size_t idx) {
+    if (idx >= s->len) return;
+    size_t last = s->len - 1u;
+    if (idx != last) {
+        s->x[idx] = s->x[last];
+        s->y[idx] = s->y[last];
+        s->vx[idx] = s->vx[last];
+        s->vy[idx] = s->vy[last];
+        s->id[idx] = s->id[last];
+        s->alive[idx] = s->alive[last];
+    }
+    s->len = last;
+}
+
+void soa_step(struct soa *s, double dt) {
+    for (size_t i = 0; i < s->len; i++) {
+        if (s->alive[i]) {
+            s->x[i] += s->vx[i] * dt;
+            s->y[i] += s->vy[i] * dt;
+        }
+    }
+}
+
+size_t soa_count_alive(const struct soa *s) {
+    size_t cnt = 0;
+    for (size_t i = 0; i < s->len; i++) {
+        if (s->alive[i]) cnt++;
+    }
+    return cnt;
+}
+
+void soa_free(struct soa *s) {
+    free(s->buf);
+    *s = (struct soa){0};
+}
+=== wrong LEAK c
+#include "soa.h"
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+static size_t align64(size_t n) { return (n + 63u) & ~(size_t)63u; }
+
+void soa_init(struct soa *s) { *s = (struct soa){0}; }
+
+int soa_push(struct soa *s, double x, double y, double vx, double vy, int id, unsigned char alive) {
+    if (s->len == s->cap) {
+        size_t nc = s->cap ? s->cap * 2u : 8u;
+        size_t total = 4u * align64(nc * sizeof(double)) + align64(nc * sizeof(int)) + align64(nc * sizeof(unsigned char));
+        unsigned char *raw = malloc(total + 63u);
+        if (!raw) return -1;
+        unsigned char *p = raw + (size_t)((((uintptr_t)raw + 63u) & ~(uintptr_t)63u) - (uintptr_t)raw);
+        size_t sx = align64(nc * sizeof(double)), sid = align64(nc * sizeof(int));
+        double *nx = (double *)p;
+        double *ny = (double *)(p + sx);
+        double *nvx = (double *)(p + 2u * sx);
+        double *nvy = (double *)(p + 3u * sx);
+        int *nid = (int *)(p + 4u * sx);
+        unsigned char *na = p + 4u * sx + sid;
+        if (s->len > 0) {
+            memcpy(nx, s->x, s->len * sizeof(double));
+            memcpy(ny, s->y, s->len * sizeof(double));
+            memcpy(nvx, s->vx, s->len * sizeof(double));
+            memcpy(nvy, s->vy, s->len * sizeof(double));
+            memcpy(nid, s->id, s->len * sizeof(int));
+            memcpy(na, s->alive, s->len * sizeof(unsigned char));
+        }
+        s->x = nx; s->y = ny; s->vx = nvx; s->vy = nvy; s->id = nid; s->alive = na;
+        s->cap = nc;
+        s->buf = raw;
+    }
+    size_t i = s->len++;
+    s->x[i] = x; s->y[i] = y; s->vx[i] = vx; s->vy[i] = vy; s->id[i] = id; s->alive[i] = alive;
+    return 0;
+}
+
+void soa_remove(struct soa *s, size_t idx) {
+    if (idx >= s->len) return;
+    size_t last = --s->len;
+    if (idx != last) {
+        s->x[idx] = s->x[last]; s->y[idx] = s->y[last];
+        s->vx[idx] = s->vx[last]; s->vy[idx] = s->vy[last];
+        s->id[idx] = s->id[last]; s->alive[idx] = s->alive[last];
+    }
+}
+
+void soa_step(struct soa *s, double dt) {
+    for (size_t i = 0; i < s->len; i++) if (s->alive[i]) { s->x[i] += s->vx[i] * dt; s->y[i] += s->vy[i] * dt; }
+}
+
+size_t soa_count_alive(const struct soa *s) {
+    size_t c = 0; for (size_t i = 0; i < s->len; i++) if (s->alive[i]) c++;
+    return c;
+}
+
+void soa_free(struct soa *s) { free(s->buf); *s = (struct soa){0}; }
+=== wrong RE c
+#include "soa.h"
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+static size_t align64(size_t n) { return (n + 63u) & ~(size_t)63u; }
+
+void soa_init(struct soa *s) { *s = (struct soa){0}; }
+
+int soa_push(struct soa *s, double x, double y, double vx, double vy, int id, unsigned char alive) {
+    if (s->len == s->cap) {
+        size_t nc = s->cap ? s->cap * 2u : 8u;
+        size_t sx = align64(nc * sizeof(double)), sid = align64(nc * sizeof(int)), sal = align64(nc);
+        unsigned char *raw = malloc(4u * sx + sid + sal + 63u);
+        if (!raw) return -1;
+        unsigned char *p = raw + (size_t)((((uintptr_t)raw + 63u) & ~(uintptr_t)63u) - (uintptr_t)raw);
+        double *nx = (double *)p, *ny = (double *)(p + sx), *nvx = (double *)(p + 2u * sx), *nvy = (double *)(p + 3u * sx);
+        int *nid = (int *)(p + 4u * sx);
+        unsigned char *na = p + 4u * sx + sid;
+        if (s->len > 0) {
+            memcpy(nx, s->x, s->len * sizeof(double));
+            memcpy(ny, s->y, s->len * sizeof(double));
+            memcpy(nvx, s->vx, s->len * sizeof(double));
+            memcpy(nvy, s->vy, s->len * sizeof(double));
+            memcpy(nid, s->id, s->len * sizeof(int));
+            memcpy(na, s->alive, s->len);
+        }
+        free(s->buf);
+        s->x = nx; s->y = ny; s->vx = nvx; s->vy = nvy; s->id = nid; s->alive = na;
+        s->cap = nc; s->buf = raw;
+    }
+    size_t i = s->len++;
+    s->x[i] = x; s->y[i] = y; s->vx[i] = vx; s->vy[i] = vy; s->id[i] = id; s->alive[i] = alive;
+    return 0;
+}
+
+void soa_remove(struct soa *s, size_t idx) {
+    size_t last = s->len - 1u;
+    if (idx != last) {
+        s->x[idx] = s->x[last]; s->y[idx] = s->y[last];
+        s->vx[idx] = s->vx[last]; s->vy[idx] = s->vy[last];
+        s->id[idx] = s->id[last]; s->alive[idx] = s->alive[last];
+    }
+    s->len = last;
+}
+
+void soa_step(struct soa *s, double dt) {
+    for (size_t i = 0; i < s->len; i++) if (s->alive[i]) { s->x[i] += s->vx[i] * dt; s->y[i] += s->vy[i] * dt; }
+}
+
+size_t soa_count_alive(const struct soa *s) {
+    size_t c = 0; for (size_t i = 0; i < s->len; i++) if (s->alive[i]) c++;
+    return c;
+}
+
+void soa_free(struct soa *s) { free(s->buf); *s = (struct soa){0}; }
+=== wrong WA c
+#include "soa.h"
+#include <stdlib.h>
+#include <string.h>
+
+static size_t align64(size_t n) { return (n + 63u) & ~(size_t)63u; }
+
+void soa_init(struct soa *s) { *s = (struct soa){0}; }
+
+int soa_push(struct soa *s, double x, double y, double vx, double vy, int id, unsigned char alive) {
+    if (s->len == s->cap) {
+        size_t nc = s->cap ? s->cap * 2u : 8u;
+        double *nx = aligned_alloc(64, align64(nc * sizeof(double)));
+        double *ny = aligned_alloc(64, align64(nc * sizeof(double)));
+        double *nvx = aligned_alloc(64, align64(nc * sizeof(double)));
+        double *nvy = aligned_alloc(64, align64(nc * sizeof(double)));
+        int *nid = aligned_alloc(64, align64(nc * sizeof(int)));
+        unsigned char *na = aligned_alloc(64, align64(nc));
+        if (!nx || !ny || !nvx || !nvy || !nid || !na) {
+            free(nx); free(ny); free(nvx); free(nvy); free(nid); free(na);
+            return -1;
+        }
+        if (s->len > 0) {
+            memcpy(nx, s->x, s->len * sizeof(double));
+            memcpy(ny, s->y, s->len * sizeof(double));
+            memcpy(nvx, s->vx, s->len * sizeof(double));
+            memcpy(nvy, s->vy, s->len * sizeof(double));
+            memcpy(nid, s->id, s->len * sizeof(int));
+            memcpy(na, s->alive, s->len);
+        }
+        free(s->x); free(s->y); free(s->vx); free(s->vy); free(s->id); free(s->alive);
+        s->x = nx; s->y = ny; s->vx = nvx; s->vy = nvy; s->id = nid; s->alive = na;
+        s->cap = nc; s->buf = nx;
+    }
+    size_t i = s->len++;
+    s->x[i] = x; s->y[i] = y; s->vx[i] = vx; s->vy[i] = vy; s->id[i] = id; s->alive[i] = alive;
+    return 0;
+}
+
+void soa_remove(struct soa *s, size_t idx) {
+    if (idx >= s->len) return;
+    size_t last = --s->len;
+    if (idx != last) {
+        s->x[idx] = s->x[last]; s->y[idx] = s->y[last];
+        s->vx[idx] = s->vx[last]; s->vy[idx] = s->vy[last];
+        s->id[idx] = s->id[last]; s->alive[idx] = s->alive[last];
+    }
+}
+
+void soa_step(struct soa *s, double dt) {
+    for (size_t i = 0; i < s->len; i++) if (s->alive[i]) { s->x[i] += s->vx[i] * dt; s->y[i] += s->vy[i] * dt; }
+}
+
+size_t soa_count_alive(const struct soa *s) {
+    size_t c = 0; for (size_t i = 0; i < s->len; i++) if (s->alive[i]) c++;
+    return c;
+}
+
+void soa_free(struct soa *s) {
+    free(s->x); free(s->y); free(s->vx); free(s->vy); free(s->id); free(s->alive);
+    *s = (struct soa){0};
+}
+=== mutants
+[["    free(s->buf);\n    s->x = nx;","    s->x = nx;"],["return (n + 63u) & ~(size_t)63u;","return n;"],["    free(s->buf);\n    *s = (struct soa){0};","    free(s->buf);"],["size_t next_cap = s->cap ? s->cap * 2u : 8u;","size_t next_cap = s->cap ? s->cap + 8u : 8u;"],["    if (idx != last) {","    if (idx == last) {"],["        if (s->alive[i]) {\n            s->x[i] += s->vx[i] * dt;","        {\n            s->x[i] += s->vx[i] * dt;"],["    if (idx >= s->len) return;",""],["        s->id[idx] = s->id[last];\n        s->alive[idx] = s->alive[last];","        s->id[idx] = s->id[last];"]]
+=== hints
+Compute each column's byte size rounded up to a multiple of 64 (`(n + 63) & ~63`) so that placing columns back-to-back keeps every column 64-byte aligned once the base is aligned.
+---
+Allocate `total + 63` bytes in `s->buf`, align the starting `unsigned char *` pointer up to a 64-byte boundary via `uintptr_t`, and slice the six column pointers from it. Remember to guard `memcpy` with `s->len > 0` on the first growth.
+---
+In `soa_remove`, overwrite index `idx` in all six arrays with index `s->len - 1` (if `idx < s->len`), then decrement `s->len`.
+=== editorial
+To keep all six columns inside a single allocation with 64-byte alignment, compute each column's padded byte size `(cap * elem_size + 63) & ~63` and sum them into `total`. Allocate `total + 63` bytes with `malloc` so there is always room to round the raw pointer up to the next 64-byte boundary (`base = ((uintptr_t)raw + 63) & ~(uintptr_t)63`) while keeping `raw` in `s->buf` for `free`.
+
+When `len == cap`, double `cap` (starting from e.g. `8` when `cap == 0`), allocate the new block, copy existing elements only when `len > 0` (calling `memcpy` with a `NULL` source and size `0` is undefined behaviour in C), then free the old `s->buf`. Because `soa_remove` overwrites `idx` with `len - 1`, removal stays `O(1)` without shifting or reallocating.
+=== gen
+const coord = () => (r.int(-400, 400) / 4).toString();
+const mkRand = (n, allowFree) => {
+    const out = [];
+    let live = 0;
+    for (let i = 0; i < n; i++) {
+        const op = live === 0
+            ? (i % 5 === 0 ? 'A' : 'P')
+            : r.pick(allowFree ? ['P', 'P', 'P', 'R', 'S', 'A', 'Q', 'D', 'F'] : ['P', 'P', 'P', 'R', 'S', 'A', 'Q', 'D']);
+        if (op === 'P') {
+            out.push(`P ${coord()} ${coord()} ${coord()} ${coord()} ${r.int(-100000, 100000)} ${r.int(0, 1)}`);
+            live++;
+        } else if (op === 'R') {
+            const idx = r.int(0, live + 1);
+            out.push(`R ${idx}`);
+            if (idx < live) live--;
+        } else if (op === 'S') {
+            out.push(`S ${r.pick(['0', '0.25', '-0.5', '1.5', '2'])}`);
+        } else if (op === 'Q') {
+            out.push(`Q ${r.int(0, live + 1)}`);
+        } else if (op === 'F') {
+            out.push('F');
+            live = 0;
+        } else {
+            out.push(op);
+        }
+    }
+    return `${out.length}\n${out.join('\n')}\n`;
+};
+
+const t1 = [
+    'P 1 2 0.5 -1 10 1',
+    'P -3 4 2 0 20 0',
+    'P 0 0 1 1 30 1',
+    'P 5 -2 -0.5 0.25 40 1',
+    'A',
+    'S 2',
+    'Q 0',
+    'Q 1',
+    'R 1',
+    'A',
+    'Q 1',
+    'S 1',
+    'D'
+];
+
+const t2 = [
+    'A', 'D', 'S 1.5', 'R 0', 'Q 0', 'F',
+    'P 1 -2 3 4 42 1', 'A', 'Q 0', 'R 1', 'R 0', 'A', 'D', 'F'
+];
+
+const t3 = [];
+for (let i = 0; i < 35; i++) {
+    t3.push(`P ${i} ${-i} ${(i % 4) * 0.25} ${((i % 3) - 1) * 0.5} ${i * 10} ${i & 1}`);
+}
+t3.push('A', 'S 0.5', 'D', 'R 0', 'R 16', 'R 32', 'Q 0', 'Q 16', 'D');
+
+const t4 = [
+    'P 0 0 0 0 -2147483648 1',
+    'P 1000000000 -1000000000 0.25 -0.25 2147483647 1',
+    'P -1000000000 1000000000 1000 -1000 0 0',
+    'S 0', 'Q 0', 'Q 1', 'Q 2',
+    'S 4', 'Q 0', 'Q 1', 'Q 2',
+    'S -2.5', 'A', 'D'
+];
+
+const t5 = [];
+for (let c = 0; c < 4; c++) {
+    for (let i = 0; i < 20; i++) {
+        t5.push(`P ${i} ${c} 1 -1 ${c * 100 + i} ${(i + c) & 1}`);
+    }
+    t5.push('S 1', 'D');
+    for (let i = 0; i < 20; i++) t5.push('R 0');
+    t5.push('A', 'D', 'F');
+}
+
+const t9 = [];
+for (let i = 0; i < 10000; i++) {
+    t9.push(`P ${r.int(-50, 50)} ${r.int(-50, 50)} ${r.int(-5, 5)} ${r.int(-5, 5)} ${i} ${i & 1}`);
+}
+t9.push('S 0.5', 'A', 'D');
+for (let i = 0; i < 5000; i++) {
+    t9.push(`R ${r.int(0, 10000 - i - 1)}`);
+}
+t9.push('S 1', 'A', 'D');
+for (let i = 0; i < 5000; i++) {
+    t9.push(`P ${r.int(-50, 50)} ${r.int(-50, 50)} 1 -1 ${10000 + i} 1`);
+}
+t9.push('A', 'D');
+
+const t10 = [];
+for (let i = 0; i < 200000; i++) {
+    t10.push(`P ${(i % 97) - 48} ${(i % 89) - 44} ${(i % 7) - 3} ${(i % 5) - 2} ${i} ${i & 1}`);
+}
+t10.push('A', 'S 0.5', 'R 0', 'R 100000', 'A', 'S 0.25', 'D');
+
+const pack = (arr) => `${arr.length}\n${arr.join('\n')}\n`;
+return [
+    pack(t1),
+    '0\n',
+    pack(t2),
+    pack(t3),
+    pack(t4),
+    pack(t5),
+    mkRand(80, true),
+    mkRand(500, true),
+    mkRand(3000, false),
+    pack(t9),
+    pack(t10)
+];

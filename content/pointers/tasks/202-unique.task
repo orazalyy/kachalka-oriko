@@ -1,0 +1,165 @@
+=== meta
+{"id":"unique","title":"Your own unique_ptr","kg":20,"ch":"15","langs":["cpp"],
+"forbid":[{"re":"\\b(unique_ptr|shared_ptr|auto_ptr)\\b","msg":"Ready-made smart pointers are forbidden."}]}
+=== text
+Write the template
+
+```cpp
+template <class T, class D = std::default_delete<T>>
+class UniquePtr;
+```
+
+What it must have:
+
+- constructors: default, from `nullptr`, `explicit` from `T *`, from `T *` and a deleter;
+- move constructor and move assignment, `noexcept`; copying is forbidden;
+- moving from `UniquePtr<U, E>` to `UniquePtr<T, D>` if `U *` converts to `T *` and `E` to `D` (the deleter is moved too);
+- destructor, `reset(T * = nullptr)`, `release()`, `get()`, `get_deleter()`, `swap`;
+- `operator*`, `operator->`, `explicit operator bool`, assignment of `nullptr`;
+- self-move does not lose the object;
+- the deleter is called only for a non-null pointer;
+- `reset` first stores the new pointer, then deletes the old one;
+- `sizeof(UniquePtr<int>) == sizeof(int *)`.
+
+Function `template <class T, class... A> UniquePtr<T> make_unique_ptr(A &&...)`.
+
+The grader runs scenarios that track the order of calls, leaks and type properties.
+=== starter cpp
+#include <memory>    // std::default_delete
+#include <utility>
+
+template <class T, class D = std::default_delete<T>>
+class UniquePtr {
+    // [[no_unique_address]] will help with the size
+};
+
+template <class T, class... A>
+UniquePtr<T> make_unique_ptr(A &&...args) {
+    
+}
+=== grader
+#include "solution.cpp"
+#include <iostream>
+#include <string>
+#include <type_traits>
+struct N { int id; static inline int live = 0; explicit N(int i = 0) : id(i) { ++live; } virtual ~N() { --live; std::cout << '~' << id << ' '; } };
+struct M : N { int extra; M(int i, int e) : N(i), extra(e) {} ~M() override { std::cout << "M "; } };
+struct Del { std::string tag; void operator()(N *p) const { std::cout << '<' << tag << '>'; delete p; } };
+struct Loud { static inline int calls = 0; void operator()(N *p) const { ++calls; delete p; } };
+struct MoveOnlyDel { MoveOnlyDel() = default; MoveOnlyDel(MoveOnlyDel &&) = default; MoveOnlyDel &operator=(MoveOnlyDel &&) = default; void operator()(N *p) const { delete p; } };
+using U = UniquePtr<N>;
+static_assert(!std::is_copy_constructible_v<U> && !std::is_copy_assignable_v<U>, "copying must be forbidden");
+static_assert(std::is_nothrow_move_constructible_v<U> && std::is_nothrow_move_assignable_v<U>, "moves must be noexcept");
+static_assert(sizeof(UniquePtr<int>) == sizeof(int *), "the size must match a pointer");
+static_assert(!std::is_convertible_v<N *, U>, "the constructor from a pointer must be explicit");
+static_assert(!std::is_convertible_v<U, bool> && std::is_constructible_v<bool, U>, "operator bool must be explicit");
+static_assert(std::is_convertible_v<UniquePtr<M>, U> && !std::is_convertible_v<U, UniquePtr<M>>, "conversion only Derived -> Base");
+static_assert(std::is_convertible_v<std::nullptr_t, U>, "implicit construction from nullptr is required");
+struct Self { UniquePtr<Self> *owner; bool *saw_null; Self *replacement = nullptr; ~Self() { *saw_null = owner->get() == replacement; } };
+int main() {
+    int s; std::cin >> s;
+    if (s == 1) { U a(new N(1)); std::cout << a->id << (*a).id << bool(a) << ' '; U b; std::cout << bool(b) << (b.get() == nullptr) << ' '; U c(nullptr), d = nullptr; std::cout << bool(c) << bool(d) << ' '; }
+    if (s == 2) { U a(new N(1)); U b(std::move(a)); std::cout << bool(a) << b->id << ' '; U c(new N(2)); c = std::move(b); std::cout << '|' << bool(b) << c->id << ' '; }
+    if (s == 3) { U a(new N(1)); N *r = a.release(); std::cout << bool(a) << N::live << ' '; a.reset(r); a.reset(new N(2)); std::cout << '|'; a.reset(); std::cout << '|' << bool(a) << ' '; a.reset(); }
+    if (s == 4) { U a(new N(1)); U &ra = a; a = std::move(ra); std::cout << bool(a) << (a ? a->id : -1) << ' '; a = nullptr; std::cout << '|' << bool(a); }
+    if (s == 5) { UniquePtr<M> m(new M(7, 8)); U n = std::move(m); std::cout << bool(m) << n->id << ' '; U k; k = make_unique_ptr<M>(9, 1); std::cout << k->id << ' '; k = nullptr; std::cout << '|'; }
+    if (s == 6) { UniquePtr<N, Del> a(new N(1), Del{"a"}), b(new N(2), Del{"b"}); std::cout << a.get_deleter().tag << ' '; a = std::move(b); std::cout << a.get_deleter().tag << ' '; UniquePtr<N, Del> e(nullptr, Del{"e"}); a.swap(e); std::cout << e.get_deleter().tag << a.get_deleter().tag << bool(a) << ' '; }
+    if (s == 7) { { UniquePtr<N, Loud> a; UniquePtr<N, Loud> b(new N(1)); a = std::move(b); b.reset(); a.reset(); a.reset(nullptr); } std::cout << Loud::calls; }
+    if (s == 8) { bool ok1 = false, ok2 = false; UniquePtr<Self> p(new Self{&p, &ok1}); p.reset(); auto *n = new Self{&p, &ok2}; p.reset(n); auto *m = new Self{&p, &ok2}; n->replacement = m; p.reset(m); std::cout << ok1 << ok2; p.get()->replacement = nullptr; p.reset(); }
+    if (s == 9) { const U a(new N(3)); a->id = 4; std::cout << (*a).id << ' '; U b = make_unique_ptr<N>(5); auto *p = b.get(); U c = std::move(b); std::cout << (c.get() == p) << ' '; UniquePtr<N, MoveOnlyDel> d(new N(6)); auto e = std::move(d); std::cout << e->id << ' '; auto str = make_unique_ptr<std::string>(3, 'x'); std::cout << *str << str->size() << ' '; }
+    if (s == 10) { auto l = [](auto x) { x->id++; return x; }; U a = l(l(make_unique_ptr<N>(1))); std::cout << a->id << ' '; U arr[3]; for (int i = 0; i < 3; i++) arr[i].reset(new N(i + 10)); std::swap(arr[0], arr[2]); std::cout << arr[0]->id << arr[2]->id << ' '; a.swap(arr[1]); std::cout << a->id << ' '; }
+    std::cout << " live " << (s == 8 ? 0 : N::live) << '\n';
+}
+=== solution cpp
+#include <cstddef>
+#include <memory>
+#include <type_traits>
+#include <utility>
+
+template <class T, class D = std::default_delete<T>>
+class UniquePtr {
+    T *p_ = nullptr;
+    [[no_unique_address]] D d_{};
+
+public:
+    UniquePtr() noexcept = default;
+    UniquePtr(std::nullptr_t) noexcept {}
+    explicit UniquePtr(T *p) noexcept : p_(p) {}
+    UniquePtr(T *p, D d) noexcept : p_(p), d_(std::move(d)) {}
+
+    UniquePtr(const UniquePtr &) = delete;
+    UniquePtr &operator=(const UniquePtr &) = delete;
+
+    UniquePtr(UniquePtr &&o) noexcept : p_(o.release()), d_(std::move(o.d_)) {}
+
+    template <class U, class E>
+        requires(std::is_convertible_v<U *, T *> && std::is_convertible_v<E, D>)
+    UniquePtr(UniquePtr<U, E> &&o) noexcept : p_(o.release()), d_(std::move(o.get_deleter())) {}
+
+    UniquePtr &operator=(UniquePtr &&o) noexcept {
+        reset(o.release());             // on self-move release nulls the field and reset puts it back
+        d_ = std::move(o.d_);
+        return *this;
+    }
+    template <class U, class E>
+        requires(std::is_convertible_v<U *, T *> && std::is_convertible_v<E, D>)
+    UniquePtr &operator=(UniquePtr<U, E> &&o) noexcept {
+        reset(o.release());
+        d_ = std::move(o.get_deleter());
+        return *this;
+    }
+    UniquePtr &operator=(std::nullptr_t) noexcept { reset(); return *this; }
+
+    ~UniquePtr() { reset(); }
+
+    T *get() const noexcept { return p_; }
+    D &get_deleter() noexcept { return d_; }
+    const D &get_deleter() const noexcept { return d_; }
+    T *release() noexcept { return std::exchange(p_, nullptr); }
+    void reset(T *p = nullptr) noexcept {
+        T *old = std::exchange(p_, p);  // store the new pointer first, then delete the old one
+        if (old) d_(old);
+    }
+    void swap(UniquePtr &o) noexcept { std::swap(p_, o.p_); std::swap(d_, o.d_); }
+
+    T &operator*() const { return *p_; }
+    T *operator->() const noexcept { return p_; }
+    explicit operator bool() const noexcept { return p_ != nullptr; }
+};
+
+template <class T, class... A>
+UniquePtr<T> make_unique_ptr(A &&...args) {
+    return UniquePtr<T>(new T(std::forward<A>(args)...));
+}
+=== wrong WA cpp
+#include <cstddef>
+#include <memory>
+#include <type_traits>
+#include <utility>
+template <class T, class D = std::default_delete<T>>
+class UniquePtr {
+    T *p_ = nullptr; [[no_unique_address]] D d_{};
+public:
+    UniquePtr() noexcept = default; UniquePtr(std::nullptr_t) noexcept {} explicit UniquePtr(T *p) noexcept : p_(p) {} UniquePtr(T *p, D d) noexcept : p_(p), d_(std::move(d)) {}
+    UniquePtr(UniquePtr &&o) noexcept : p_(o.release()), d_(std::move(o.d_)) {}
+    template <class U, class E> requires(std::is_convertible_v<U *, T *> && std::is_convertible_v<E, D>) UniquePtr(UniquePtr<U, E> &&o) noexcept : p_(o.release()), d_(std::move(o.get_deleter())) {}
+    UniquePtr &operator=(UniquePtr &&o) noexcept { if (p_) d_(p_); p_ = o.p_; o.p_ = nullptr; d_ = std::move(o.d_); return *this; }
+    ~UniquePtr() { reset(); }
+    T *get() const noexcept { return p_; } D &get_deleter() noexcept { return d_; } T *release() noexcept { return std::exchange(p_, nullptr); }
+    void reset(T *p = nullptr) noexcept { if (p_) d_(p_); p_ = p; }
+    void swap(UniquePtr &o) noexcept { std::swap(p_, o.p_); std::swap(d_, o.d_); }
+    T &operator*() const { return *p_; } T *operator->() const noexcept { return p_; } explicit operator bool() const noexcept { return p_; }
+};
+template <class T, class... A> UniquePtr<T> make_unique_ptr(A &&...a) { return UniquePtr<T>(new T(std::forward<A>(a)...)); }
+=== mutants
+[["T *old = std::exchange(p_, p);  // store the new pointer first, then delete the old one\n        if (old) d_(old);", "if (p_) d_(p_); p_ = p;"], ["if (old) d_(old);", "d_(old);"], ["d_ = std::move(o.d_);\n        return *this;", "return *this;"], ["std::swap(d_, o.d_);", ""], ["[[no_unique_address]] ", ""], ["explicit UniquePtr(T *p)", "UniquePtr(T *p)"]]
+=== hints
+A move is `release()` on the source and `reset()` on the destination. Check what happens on self-move.
+---
+An empty deleter takes zero bytes with the attribute `[[no_unique_address]]`.
+---
+Conversion constraints: `requires std::is_convertible_v<U *, T *>`.
+=== editorial
+All the logic rests on two functions: `release` hands over and nulls, `reset` replaces and deletes the old one. The order in `reset` matters: the object's destructor may itself access this pointer, and it must see the new value. On self-move `release` nulls the field, and `reset` with the same address puts it back.
+=== gen
+return Array.from({ length: 10 }, (_, i) => `${i + 1}\n`);
