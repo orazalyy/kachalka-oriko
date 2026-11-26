@@ -4,7 +4,8 @@ import path from 'node:path';
 import { runSnippet } from '../lib/judge.js';
 const root = path.join(import.meta.dirname, '..', 'content');
 let bad = 0, n = 0;
-for (const t of readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory())) {
+const only = process.argv[2]; // optional: one topic
+for (const t of readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory() && (!only || d.name === only))) {
   const dir = path.join(root, t.name, 'lectures');
   await Promise.all(readdirSync(dir).map(async f => {
     const text = readFileSync(path.join(dir, f), 'utf8');
