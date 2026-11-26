@@ -29,7 +29,9 @@ At least 100 questions, spread over every chapter. Copy the helpers `one`, `many
 
 15 to 18 files, tiers of 10, 15, 20 and 25 kg, medium to very hard, no trivial ones. Statements are original. Sections, separated by `=== name` lines: `meta` (JSON), `text`, `starter c|cpp`, optional `header file.h`, optional `grader` (a `main` that includes `solution.c` or `solution.cpp`), `solution c|cpp`, `wrong VERDICT c|cpp` (one or more), optional `mutants` (JSON pairs [from, to] applied to the reference, each must be rejected), `hints` separated by `---`, `editorial`, `gen` (a JS function body using `r.int`, `r.ints`, `r.pick`, `r.str`, returning an array of inputs).
 
-Tests must include the minimum, empty and extreme cases. The judge builds with ASan and UBSan, so leaks and UB fail.
+Tests must include the minimum, empty and extreme cases.
+
+Topics of the group "Algorithms & data structures" are practice-heavy: 25 to 30 problems instead of 15 to 18, spread over the same four tiers. Their limits must separate the intended complexity from the naive one (a wrong solution with verdict TL shows it). Their lectures and quiz programs are C++ only (set `"lang": "cpp"` in the outline for tools/draft.js); problems still accept C and C++. The judge builds with ASan and UBSan, so leaks and UB fail.
 
 ## Done means
 

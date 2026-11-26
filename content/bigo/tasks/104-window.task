@@ -1,0 +1,199 @@
+=== meta
+{"id":"window","title":"Maximum window sum","kg":10,"ch":"04","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Given a sequence of `n` integers and an integer `k`, find a contiguous window of `k` elements with the maximum sum, and print that sum together with the **1-based** position where the first such window starts.
+
+Read two integers `n` and `k` (`0 <= n <= 1 000 000`, `0 <= k <= 1 000 000`) from standard input, followed by `n` integers `a[1], a[2], ..., a[n]` (`-1 000 000 000 <= a[i] <= 1 000 000 000`), separated by spaces or newlines.
+
+If `k == 0` or `k > n` (including the empty sequence `n == 0`), no window of `k` consecutive elements exists; print `NONE`.
+
+Otherwise, consider every window `a[p], a[p + 1], ..., a[p + k - 1]` for `1 <= p <= n - k + 1`. Print two integers separated by a single space:
+
+- the maximum sum among all such windows;
+- the smallest 1-based starting position `p` that achieves this maximum sum (if multiple windows tie, pick the leftmost one).
+
+Input values fit in 32-bit signed integers, but window sums can reach `10^15` or `-10^15`, so store sums in `long long`. All elements may be negative, so the maximum sum can be negative too.
+
+Recomputing each window sum in a nested loop takes `O(n * k)` time and will exceed the time limit for large `n` and `k`. Update the sum in `O(1)` per step to run in `O(n)` time.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    long long n_in, k_in;
+    if (scanf("%lld %lld", &n_in, &k_in) != 2) {
+        return 0;
+    }
+    if (n_in < 0 || k_in < 0 || k_in == 0 || k_in > n_in) {
+        puts("NONE");
+        return 0;
+    }
+
+    size_t n = (size_t)n_in;
+    size_t k = (size_t)k_in;
+
+    long long *a = malloc(n * sizeof *a);
+    if (!a) {
+        return 1;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+
+    long long cur = 0;
+    for (size_t i = 0; i < k; i++) {
+        cur += a[i];
+    }
+
+    long long best = cur;
+    size_t best_pos = 1;
+
+    for (size_t i = k; i < n; i++) {
+        cur += a[i] - a[i - k];
+        if (cur > best) {
+            best = cur;
+            best_pos = i - k + 2;
+        }
+    }
+
+    printf("%lld %zu\n", best, best_pos);
+    free(a);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    long long n_in, k_in;
+    if (scanf("%lld %lld", &n_in, &k_in) != 2) return 0;
+    if (n_in < 0 || k_in <= 0 || k_in > n_in) {
+        puts("NONE");
+        return 0;
+    }
+    size_t n = (size_t)n_in, k = (size_t)k_in;
+    long long *a = malloc(n * sizeof *a);
+    if (!a) return 1;
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) { free(a); return 1; }
+    }
+    long long best = 0;
+    size_t best_pos = 1;
+    for (size_t i = 0; i <= n - k; i++) {
+        long long s = 0;
+        for (size_t j = 0; j < k; j++) s += a[i + j];
+        if (i == 0 || s > best) {
+            best = s;
+            best_pos = i + 1;
+        }
+    }
+    printf("%lld %zu\n", best, best_pos);
+    free(a);
+    return 0;
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    long long n_in, k_in;
+    if (scanf("%lld %lld", &n_in, &k_in) != 2) return 0;
+    if (n_in < 0 || k_in <= 0 || k_in > n_in) {
+        puts("NONE");
+        return 0;
+    }
+    size_t n = (size_t)n_in, k = (size_t)k_in;
+    long long *a = malloc(n * sizeof *a);
+    if (!a) return 1;
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) { free(a); return 1; }
+    }
+    long long cur = 0, best = 0;
+    size_t best_pos = 1;
+    for (size_t i = 0; i < n; i++) {
+        cur += a[i];
+        if (i >= k) cur -= a[i - k];
+        if (i >= k - 1 && cur > best) {
+            best = cur;
+            best_pos = i - k + 2;
+        }
+    }
+    printf("%lld %zu\n", best, best_pos);
+    free(a);
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    long long n_in, k_in;
+    if (scanf("%lld %lld", &n_in, &k_in) != 2) return 0;
+    if (n_in < 0 || k_in <= 0 || k_in > n_in) {
+        puts("NONE");
+        return 0;
+    }
+    size_t n = (size_t)n_in, k = (size_t)k_in;
+    long long *a = malloc(n * sizeof *a);
+    if (!a) return 1;
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) return 1;
+    }
+    long long cur = 0;
+    for (size_t i = 0; i < k; i++) cur += a[i];
+    long long best = cur;
+    size_t best_pos = 1;
+    for (size_t i = k; i < n; i++) {
+        cur += a[i] - a[i - k];
+        if (cur > best) {
+            best = cur;
+            best_pos = i - k + 2;
+        }
+    }
+    printf("%lld %zu\n", best, best_pos);
+    return 0;
+}
+=== mutants
+[["if (n_in < 0 || k_in < 0 || k_in == 0 || k_in > n_in)","if (n_in < 0 || k_in < 0 || k_in == 0 || k_in >= n_in)"],["for (size_t i = 0; i < k; i++)","for (size_t i = 1; i < k; i++)"],["long long cur = 0;","int cur = 0;"],["long long best = cur;","long long best = 0;"],["for (size_t i = k; i < n; i++)","for (size_t i = k; i < n - 1; i++)"],["cur += a[i] - a[i - k];","cur += a[i];"],["if (cur > best)","if (cur >= best)"],["best_pos = i - k + 2;","best_pos = i - k + 1;"]]
+=== hints
+Two adjacent windows of length `k` overlap in `k - 1` elements. How does the sum change when you shift the window one position to the right?
+---
+After computing the sum `cur` of the first `k` elements, each new window ending at index `i` (`i >= k`) updates `cur` in `O(1)` time by adding `a[i]` and subtracting `a[i - k]`.
+---
+Initialize `best` to the sum of the first window rather than `0` (sums can be negative), update only when `cur > best` so ties keep the earliest position, and output `NONE` whenever `k == 0` or `k > n`.
+=== editorial
+Recomputing the sum of each `k`-element window from scratch takes `O(k)` per position and `O((n - k + 1) * k)` overall; when `n = 10^6` and `k = 5 * 10^5`, that is roughly `2.5 * 10^11` additions, which exceeds the time limit. Shifting a window one step right only drops the leftmost element `a[i - k]` and adds the incoming element `a[i]`, so `cur += a[i] - a[i - k]` maintains the window sum in `O(1)` per step and `O(n)` total time. Sums can reach `±10^15`, so `cur` and `best` require `long long`. Initialize `best` with the first window's sum rather than `0` (in case all sums are negative), update only on strict `cur > best` to keep the leftmost tie, and check `k == 0 || k > n` before accessing elements.
+=== gen
+return [
+  '7 3\n1 4 -1 2 3 -2 4\n',
+  '0 3\n',
+  '4 0\n1 2 3 4\n',
+  '3 5\n10 20 30\n',
+  '1 1\n-1000000000\n',
+  '5 5\n-10 -20 -30 -40 -50\n',
+  '6 2\n-9 -5 -8 -4 -2 -1\n',
+  '50000 30000\n' + r.ints(50000, 999999000, 1000000000).join(' ') + '\n',
+  '10000 137\n' + r.ints(10000, -5, 5).join(' ') + '\n',
+  '300000 100000\n' + r.ints(300000, -99, 99).join(' ') + '\n',
+  '1000000 500000\n' + r.ints(1000000, -9, 9).join(' ') + '\n'
+];

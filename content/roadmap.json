@@ -22,5 +22,16 @@
  {"group":"Systems level","topics":[
   {"id":"threads","title":"Threads and the memory model"},
   {"id":"linux","title":"Processes and system calls"},
-  {"id":"perf","title":"Cache, profiling, optimization"}]}
+  {"id":"perf","title":"Cache, profiling, optimization"}]},
+ {"group":"Algorithms & data structures","topics":[
+  {"id":"bigo","title":"Big O and complexity analysis"},
+  {"id":"recursion","title":"Functions and recursion"},
+  {"id":"linear","title":"Arrays and linked lists"},
+  {"id":"stackqueue","title":"Stacks, queues and heaps"},
+  {"id":"hashtree","title":"Hash tables and trees"},
+  {"id":"sorting","title":"Sorting: bubble, merge, quick"},
+  {"id":"search","title":"Linear and binary search"},
+  {"id":"graphs","title":"Graphs"},
+  {"id":"traversal","title":"BFS and DFS"},
+  {"id":"dp","title":"Dynamic programming"}]}
 ]

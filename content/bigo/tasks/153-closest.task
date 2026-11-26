@@ -1,0 +1,282 @@
+=== meta
+{"id":"closest","title":"Closest Pair Sum","kg":15,"ch":"12","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Given an unsorted array `a` of `n` integers and `Q` target values, find for each target `t` a pair of elements at distinct indices `i < j` whose sum `a[i] + a[j]` is closest to `t` — that is, minimizes `|a[i] + a[j] - t|`.
+
+If two different pair sums are equally close to `t`, choose the **smaller** sum. If no valid pair exists (`n < 2`), print `NONE` for that query.
+
+An `O(n^2)` loop per query will exceed the time limit on large inputs. Sort the array once and answer each query in `O(n)` time using two pointers (`O(n log n + Q * n)` total).
+
+### Input
+
+- The first line contains two integers `n` and `Q` (`0 <= n <= 200 000`, `1 <= Q <= 50`).
+- The second line contains `n` space-separated integers `a[0], a[1], ..., a[n - 1]` (or is empty when `n = 0`).
+- Each of the next `Q` lines contains one integer target `t`.
+
+All array elements and targets satisfy `-10^12 <= x <= 10^12`. Input values, pair sums, and absolute differences fit in a signed 64-bit integer (`long long`), but not in a 32-bit `int`.
+
+### Output
+
+Print `Q` lines: for each target in order, print the closest pair sum `a[i] + a[j]` (`i < j`), or `NONE` if `n < 2`.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+static void merge_sort(long long *a, long long *tmp, size_t n) {
+    if (n < 2) return;
+    size_t mid = n / 2;
+    merge_sort(a, tmp, mid);
+    merge_sort(a + mid, tmp + mid, n - mid);
+    size_t i = 0, j = mid, k = 0;
+    while (i < mid && j < n) {
+        if (a[i] <= a[j]) tmp[k++] = a[i++];
+        else tmp[k++] = a[j++];
+    }
+    while (i < mid) tmp[k++] = a[i++];
+    while (j < n) tmp[k++] = a[j++];
+    for (k = 0; k < n; k++) a[k] = tmp[k];
+}
+
+static long long abs_ll(long long x) {
+    return x < 0 ? -x : x;
+}
+
+int main(void) {
+    size_t n;
+    int q;
+    if (scanf("%zu %d", &n, &q) != 2) return 0;
+
+    long long *a = n ? malloc(n * sizeof *a) : NULL;
+    long long *tmp = n ? malloc(n * sizeof *tmp) : NULL;
+    if (n && (!a || !tmp)) {
+        free(a);
+        free(tmp);
+        return 1;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            free(tmp);
+            return 1;
+        }
+    }
+
+    merge_sort(a, tmp, n);
+    free(tmp);
+
+    for (int qi = 0; qi < q; qi++) {
+        long long target;
+        if (scanf("%lld", &target) != 1) break;
+        if (n < 2) {
+            puts("NONE");
+            continue;
+        }
+        size_t l = 0, r = n - 1;
+        long long best = a[l] + a[r];
+        long long best_diff = abs_ll(best - target);
+        while (l < r) {
+            long long sum = a[l] + a[r];
+            long long diff = abs_ll(sum - target);
+            if (diff < best_diff || (diff == best_diff && sum < best)) {
+                best = sum;
+                best_diff = diff;
+            }
+            if (sum < target) l++;
+            else if (sum > target) r--;
+            else break;
+        }
+        printf("%lld\n", best);
+    }
+
+    free(a);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+static long long abs_ll(long long x) {
+    return x < 0 ? -x : x;
+}
+
+int main(void) {
+    size_t n;
+    int q;
+    if (scanf("%zu %d", &n, &q) != 2) return 0;
+
+    long long *a = n ? malloc(n * sizeof *a) : NULL;
+    if (n && !a) return 1;
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+
+    for (int qi = 0; qi < q; qi++) {
+        long long target;
+        if (scanf("%lld", &target) != 1) break;
+        if (n < 2) {
+            puts("NONE");
+            continue;
+        }
+        long long best = a[0] + a[1];
+        long long best_diff = abs_ll(best - target);
+        for (size_t i = 0; i < n; i++) {
+            for (size_t j = i + 1; j < n; j++) {
+                long long sum = a[i] + a[j];
+                long long diff = abs_ll(sum - target);
+                if (diff < best_diff || (diff == best_diff && sum < best)) {
+                    best = sum;
+                    best_diff = diff;
+                }
+            }
+        }
+        printf("%lld\n", best);
+    }
+
+    free(a);
+    return 0;
+}
+=== wrong WA cpp
+#include <algorithm>
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    std::size_t n;
+    int q;
+    if (!(std::cin >> n >> q)) return 0;
+    std::vector<long long> a(n);
+    for (std::size_t i = 0; i < n; i++) std::cin >> a[i];
+    std::sort(a.begin(), a.end());
+
+    for (int qi = 0; qi < q; qi++) {
+        long long target;
+        std::cin >> target;
+        if (n < 2) {
+            std::cout << "NONE\n";
+            continue;
+        }
+        long long best = a[0] + a[1];
+        long long best_diff = std::llabs(best - target);
+        for (std::size_t i = 0; i + 1 < n; i++) {
+            auto it = std::lower_bound(a.begin() + static_cast<std::ptrdiff_t>(i + 1), a.end(), target - a[i]);
+            if (it != a.end()) {
+                long long sum = a[i] + *it;
+                long long diff = std::llabs(sum - target);
+                if (diff < best_diff || (diff == best_diff && sum < best)) {
+                    best = sum;
+                    best_diff = diff;
+                }
+            }
+        }
+        std::cout << best << '\n';
+    }
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+
+static int cmp_ll(const void *p, const void *q) {
+    long long x = *(const long long *)p;
+    long long y = *(const long long *)q;
+    return (x > y) - (x < y);
+}
+
+static long long abs_ll(long long x) {
+    return x < 0 ? -x : x;
+}
+
+int main(void) {
+    size_t n;
+    int q;
+    if (scanf("%zu %d", &n, &q) != 2) return 0;
+
+    long long *a = n ? malloc(n * sizeof *a) : NULL;
+    if (n && !a) return 1;
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) return 1;
+    }
+    if (n > 1) qsort(a, n, sizeof *a, cmp_ll);
+
+    for (int qi = 0; qi < q; qi++) {
+        long long target;
+        if (scanf("%lld", &target) != 1) break;
+        if (n < 2) {
+            puts("NONE");
+            continue;
+        }
+        size_t l = 0, r = n - 1;
+        long long best = a[l] + a[r];
+        long long best_diff = abs_ll(best - target);
+        while (l < r) {
+            long long sum = a[l] + a[r];
+            long long diff = abs_ll(sum - target);
+            if (diff < best_diff || (diff == best_diff && sum < best)) {
+                best = sum;
+                best_diff = diff;
+            }
+            if (sum < target) l++;
+            else if (sum > target) r--;
+            else break;
+        }
+        printf("%lld\n", best);
+    }
+
+    return 0;
+}
+=== mutants
+[["if (diff < best_diff || (diff == best_diff && sum < best))","if (diff < best_diff)"],["while (l < r)","while (l <= r)"],["if (sum < target) l++;\n            else if (sum > target) r--;","if (sum > target) l++;\n            else if (sum < target) r--;"],["long long diff = abs_ll(sum - target);","long long diff = sum - target;"],["size_t l = 0, r = n - 1;","size_t l = 0, r = n - 2;"],["long long best = a[l] + a[r];","long long best = 0;"],["if (n < 2) {","if (n < 1) {"],["if (a[i] <= a[j]) tmp[k++] = a[i++];","if (a[i] >= a[j]) tmp[k++] = a[i++];"]]
+=== hints
+Checking every pair takes O(n^2) time per query. Think about how sorting the array once changes the search for a pair near target.
+---
+On a sorted array, start two pointers at the ends: l = 0 and r = n - 1. If a[l] + a[r] < target, moving r left can only decrease the sum, so incrementing l is the only way to get closer.
+---
+Use long long for elements, sums, and differences, print NONE when n < 2, and update the answer when diff < best_diff or (diff == best_diff && sum < best).
+=== editorial
+Sort `a` once in `O(n log n)` time, then answer each query in `O(n)` time with two pointers `l = 0` and `r = n - 1`. At each step, inspect `sum = a[l] + a[r]` and `diff = |sum - target|`, updating the best sum whenever `diff < best_diff` or `diff == best_diff && sum < best`. If `sum < target`, increment `l` (the only way to increase the sum without revisiting larger `r`); if `sum > target`, decrement `r`; if `sum == target`, stop early because `diff == 0` cannot be improved or tied by a strictly smaller sum. Overall time is `O(n log n + Q * n)` using `O(n)` memory and 64-bit signed integers (`long long`).
+=== gen
+const fmt = (a, qs) => `${a.length} ${qs.length}\n${a.join(' ')}\n${qs.map(x => `${x}\n`).join('')}`;
+const t0 = fmt([5, -2, 8, 1, 4, 10], [7, 3, -5]);
+const t1 = fmt([], [10, -5, 0]);
+const t2 = fmt([42], [42, 0, -100]);
+const t3 = fmt([1000000000000, 1000000000000], [0]);
+const t4 = fmt([-1000000000000, -1000000000000], [0, -1000000000000, 1000000000000]);
+const t5 = fmt([-10, -5, 1, 3, 3, 3, 6, 10, 14, 20], [8, 6, 11, -15, -100, 100, 0, 17]);
+const t6 = fmt(
+  [-1000000000000, -1000000000000, -2147483648, -1, 0, 1, 2147483647, 1000000000000, 1000000000000]
+    .concat(r.ints(191, -1000000000000, 1000000000000)),
+  [-1000000000000, 1000000000000, 0, 2147483647, -2147483648].concat(r.ints(15, -1000000000000, 1000000000000))
+);
+const t7 = fmt(r.ints(1000, -100000, 100000), r.ints(50, -200000, 200000));
+const rev = Array.from({ length: 50000 }, (_, i) => (50000 - i) * 17 - 400000);
+const t8 = fmt(rev, r.ints(50, -800000, 900000));
+const t9 = fmt(r.ints(200000, -1000000000000, 1000000000000), r.ints(50, -1000000000000, 1000000000000));
+const t10 = fmt(r.ints(200000, -1000000, 1000000), r.ints(50, -1000000, 1000000));
+return [t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10];

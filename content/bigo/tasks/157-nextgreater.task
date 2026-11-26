@@ -1,0 +1,244 @@
+=== meta
+{"id":"nextgreater","title":"Next greater element","kg":15,"ch":"12","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Given an array of `n` integers `a[0], a[1], ..., a[n - 1]`, find for every index `i` (`0 <= i < n`) the **next strictly greater element** to its right: the smallest index `j > i` such that `a[j] > a[i]`, or `-1` if no such index exists.
+
+### Input
+
+The first integer on standard input is `n` (`0 <= n <= 1 000 000`), followed by `n` integers `a[0], a[1], ..., a[n - 1]` separated by whitespace (spaces or newlines). Each `a[i]` fits into a signed 64-bit integer (`long long`, from `-9223372036854775808` to `9223372036854775807`). Standard input may also be empty.
+
+### Output
+
+If `n = 0` or standard input is empty, print `empty` followed by a newline.
+
+Otherwise, print `n` integers on a single line, separated by single spaces and terminated by a newline: for each `i` from `0` to `n - 1` in order, print the smallest `j` (`i < j < n`) with `a[j] > a[i]`, or `-1` if every element to the right of `i` is less than or equal to `a[i]` (including `i = n - 1`).
+
+### Notes and constraints
+
+- Indices are **0-based** (`0` to `n - 1`).
+- The comparison is **strict** (`a[j] > a[i]`): equal elements do not count as greater.
+- With `n` up to `1 000 000`, a naive `O(n^2)` loop that scans right for each element will time out on decreasing or nearly decreasing inputs. Aim for an `O(n)` time and `O(n)` space solution.
+- The memory limit is 256 MB; avoid placing large arrays of size `n` on the call stack.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("empty");
+        return 0;
+    }
+
+    long long *a = malloc((size_t)n * sizeof *a);
+    int *ans = malloc((size_t)n * sizeof *ans);
+    int *st = malloc((size_t)n * sizeof *st);
+    if (!a || !ans || !st) {
+        free(a);
+        free(ans);
+        free(st);
+        return 1;
+    }
+
+    for (int i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            free(ans);
+            free(st);
+            return 1;
+        }
+        ans[i] = -1;
+    }
+
+    int top = 0;
+    for (int i = 0; i < n; i++) {
+        while (top > 0 && a[st[top - 1]] < a[i]) {
+            ans[st[--top]] = i;
+        }
+        st[top++] = i;
+    }
+
+    for (int i = 0; i < n; i++) {
+        if (i > 0) putchar(' ');
+        printf("%d", ans[i]);
+    }
+    putchar('\n');
+
+    free(a);
+    free(ans);
+    free(st);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("empty");
+        return 0;
+    }
+
+    long long *a = malloc((size_t)n * sizeof *a);
+    if (!a) return 1;
+    for (int i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+
+    for (int i = 0; i < n; i++) {
+        int ans = -1;
+        for (int j = i + 1; j < n; j++) {
+            if (a[j] > a[i]) {
+                ans = j;
+                break;
+            }
+        }
+        if (i > 0) putchar(' ');
+        printf("%d", ans);
+    }
+    putchar('\n');
+    free(a);
+    return 0;
+}
+=== wrong WA cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    int n;
+    if (!(std::cin >> n) || n <= 0) {
+        std::cout << "empty\n";
+        return 0;
+    }
+
+    std::vector<int> a(n);
+    for (int i = 0; i < n; i++) {
+        std::cin >> a[i];
+    }
+
+    std::vector<int> ans(n, -1), st;
+    st.reserve(n);
+    for (int i = 0; i < n; i++) {
+        while (!st.empty() && a[st.back()] < a[i]) {
+            ans[st.back()] = i;
+            st.pop_back();
+        }
+        st.push_back(i);
+    }
+
+    for (int i = 0; i < n; i++) {
+        if (i > 0) std::cout << ' ';
+        std::cout << ans[i];
+    }
+    std::cout << '\n';
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("empty");
+        return 0;
+    }
+
+    long long *a = malloc((size_t)n * sizeof *a);
+    int *ans = malloc((size_t)n * sizeof *ans);
+    int *st = malloc((size_t)n * sizeof *st);
+    if (!a || !ans || !st) return 1;
+
+    for (int i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) return 1;
+        ans[i] = -1;
+    }
+
+    int top = 0;
+    for (int i = 0; i < n; i++) {
+        while (top > 0 && a[st[top - 1]] < a[i]) {
+            ans[st[--top]] = i;
+        }
+        st[top++] = i;
+    }
+
+    for (int i = 0; i < n; i++) {
+        if (i > 0) putchar(' ');
+        printf("%d", ans[i]);
+    }
+    putchar('\n');
+    return 0;
+}
+=== mutants
+[["while (top > 0 && a[st[top - 1]] < a[i])","while (top > 0 && a[st[top - 1]] <= a[i])"],["while (top > 0 && a[st[top - 1]] < a[i])","while (top > 0 && a[st[top - 1]] > a[i])"],["while (top > 0 && a[st[top - 1]] < a[i])","if (top > 0 && a[st[top - 1]] < a[i])"],["while (top > 0 && a[st[top - 1]] < a[i])","while (top > 1 && a[st[top - 1]] < a[i])"],["ans[st[--top]] = i;","ans[st[--top]] = i + 1;"],["ans[i] = -1;","ans[i] = 0;"],["st[top++] = i;","st[++top] = i;"]]
+=== hints
+Scanning right from every `i` takes `O(n^2)` time on a decreasing array. Think about which elements still do not know their answer as you move from left to right.
+---
+Suppose two earlier indices `p < q < i` are both still waiting for a strictly greater element. Then `a[p] >= a[q]` must hold, because otherwise `a[q]` would already have been the answer for `p`. So the waiting indices form a stack whose values are non-increasing from bottom to top.
+---
+Keep an explicit stack of indices (not values) and initialize `ans[i] = -1` for all `i`. For each `i` from `0` to `n - 1`, while the stack is non-empty and `a[st[top - 1]] < a[i]`, pop the top index `idx`, set `ans[idx] = i`, and then push `i`.
+---
+Each index is pushed once and popped at most once, giving `O(n)` total work. Store values in `long long`, allocate arrays dynamically on the heap rather than the call stack when `n` reaches `1 000 000`, and print `empty` then return if `n = 0` or input is empty.
+=== editorial
+Scanning right from every position `i` works in `O(n^2)` time in the worst case: on a decreasing sequence, the inner loop checks all `n - 1 - i` elements to the right before returning `-1`.
+
+To reach `O(n)` time, process elements left to right while maintaining a stack of indices whose corresponding values are waiting for a strictly greater element. Whenever a new element `a[i]` arrives, it resolves every index `idx` at the top of the stack satisfying `a[idx] < a[i]`: because we scan left to right, `i` is the first index to the right of `idx` with a strictly larger value. Pop those indices, record `ans[idx] = i`, and then push `i`.
+
+Since we stop popping as soon as `a[st[top - 1]] >= a[i]`, the values at the indices stored in the stack remain non-increasing from bottom to top, and equal values wait together until an element strictly larger than both arrives. Each index `0..n - 1` is pushed onto the stack once and popped at most once, so the `while` loop performs at most `n` pops in total across the whole run — `O(n)` time and `O(n)` space. Storing `a[i]` in `long long` avoids 32-bit overflow, and heap allocation (`malloc` / `std::vector`) avoids overflowing the call stack when `n = 1 000 000`. If `n = 0` or standard input is empty, print `empty` and exit.
+=== gen
+const dec = (n, tail) => {
+  const a = new Array(n);
+  for (let i = 0; i < n; i++) a[i] = String(n - i);
+  if (tail !== undefined) a[n - 1] = String(tail);
+  return `${n}\n${a.join(' ')}\n`;
+};
+const inc = n => {
+  const a = new Array(n);
+  for (let i = 0; i < n; i++) a[i] = String(i + 1);
+  return `${n}\n${a.join(' ')}\n`;
+};
+const big = () => {
+  const n = 1000000;
+  const a = new Array(n);
+  for (let i = 0; i < 499999; i++) a[i] = String(500 - ((i / 1000) | 0));
+  a[499999] = '1000';
+  for (let i = 500000; i < n; i++) a[i] = String(r.int(0, 999));
+  return `${n}\n${a.join(' ')}\n`;
+};
+return [
+  '6\n2 5 5 3 6 1\n',
+  '0\n',
+  '',
+  '1\n-42\n',
+  '10\n' + Array(10).fill('7').join(' ') + '\n',
+  '8\n9223372036854775807 -9223372036854775808 -9223372036854775808 0 -1 1 9223372036854775806 9223372036854775807\n',
+  '50\n' + r.ints(50, -20, 20).join(' ') + '\n',
+  '40000\n' + r.ints(40000, -1000000000, 1000000000).join(' ') + '\n',
+  dec(100000),
+  dec(100000, 1000000000),
+  inc(100000),
+  big(),
+];

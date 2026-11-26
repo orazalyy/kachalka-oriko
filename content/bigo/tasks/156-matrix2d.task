@@ -1,0 +1,260 @@
+=== meta
+{"id":"matrix2d","title":"Submatrix sum queries","kg":15,"ch":"12","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Given an `n x m` grid of integers and `Q` rectangle queries, compute the sum of all entries inside each queried submatrix.
+
+The first line of input contains three integers `n`, `m`, and `Q`:
+
+- `1 <= n, m <= 1 000 000` with `n * m <= 1 000 000`
+- `1 <= Q <= 200 000`
+
+Note that the grid can have any shape within the product limit, including a single long row or column (`1 x 100 000` or `100 000 x 1`), so allocate storage based on `n * m` rather than fixed-size 2D arrays.
+
+The next `n` lines each contain `m` integers `a[r][c]` (`-1 000 000 000 <= a[r][c] <= 1 000 000 000`), where `1 <= r <= n` and `1 <= c <= m`.
+
+The next `Q` lines each contain four 1-based integers `r1`, `c1`, `r2`, `c2` (`1 <= r1 <= r2 <= n`, `1 <= c1 <= c2 <= m`).
+
+For each query, print one line with the sum of `a[r][c]` over all cells satisfying `r1 <= r <= r2` and `c1 <= c <= c2`.
+
+Sums can reach `10^15` in magnitude and do not fit in a 32-bit `int`; use a 64-bit integer type (`long long`).
+
+Scanning the submatrix (or every row or column of it) per query is too slow for `n * m = 1 000 000` and `Q = 200 000`. Precompute 2D prefix sums in `O(n * m)` time and space so each query takes `O(1)` time.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+// Think about how to lay out an (n + 1) x (m + 1) table for any n * m <= 1e6.
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    long long n, m, q;
+    if (scanf("%lld %lld %lld", &n, &m, &q) != 3) return 0;
+
+    long long w = m + 1;
+    long long *p = calloc((size_t)(n + 1) * (size_t)w, sizeof *p);
+    if (!p) return 1;
+
+    for (long long r = 1; r <= n; r++) {
+        for (long long c = 1; c <= m; c++) {
+            long long v;
+            if (scanf("%lld", &v) != 1) {
+                free(p);
+                return 1;
+            }
+            p[r * w + c] = v + p[(r - 1) * w + c] + p[r * w + (c - 1)] - p[(r - 1) * w + (c - 1)];
+        }
+    }
+
+    for (long long i = 0; i < q; i++) {
+        long long r1, c1, r2, c2;
+        if (scanf("%lld %lld %lld %lld", &r1, &c1, &r2, &c2) != 4) {
+            free(p);
+            return 1;
+        }
+        long long ans = p[r2 * w + c2] - p[(r1 - 1) * w + c2] - p[r2 * w + (c1 - 1)] + p[(r1 - 1) * w + (c1 - 1)];
+        printf("%lld\n", ans);
+    }
+
+    free(p);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    long long n, m, q;
+    if (scanf("%lld %lld %lld", &n, &m, &q) != 3) return 0;
+
+    long long *a = calloc((size_t)(n * m + 1), sizeof *a);
+    if (!a) return 1;
+
+    for (long long i = 0; i < n * m; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+
+    for (long long i = 0; i < q; i++) {
+        long long r1, c1, r2, c2;
+        if (scanf("%lld %lld %lld %lld", &r1, &c1, &r2, &c2) != 4) {
+            free(a);
+            return 1;
+        }
+        long long sum = 0;
+        for (long long r = r1 - 1; r < r2; r++) {
+            for (long long c = c1 - 1; c < c2; c++) {
+                sum += a[r * m + c];
+            }
+        }
+        printf("%lld\n", sum);
+    }
+
+    free(a);
+    return 0;
+}
+=== wrong WA cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    long long n, m, q;
+    if (!(std::cin >> n >> m >> q)) return 0;
+
+    long long w = m + 1;
+    std::vector<long long> p(static_cast<size_t>((n + 1) * w), 0);
+
+    for (long long r = 1; r <= n; r++) {
+        for (long long c = 1; c <= m; c++) {
+            long long v;
+            std::cin >> v;
+            p[r * w + c] = v + p[(r - 1) * w + c] + p[r * w + (c - 1)] - p[(r - 1) * w + (c - 1)];
+        }
+    }
+
+    for (long long i = 0; i < q; i++) {
+        long long r1, c1, r2, c2;
+        std::cin >> r1 >> c1 >> r2 >> c2;
+        long long ans = p[r2 * w + c2] - p[(r1 - 1) * w + c2] - p[r2 * w + (c1 - 1)];
+        std::cout << ans << '\n';
+    }
+
+    return 0;
+}
+=== wrong RE c
+#include <stdio.h>
+
+static long long p[1005][1005];
+
+int main(void) {
+    long long n, m, q;
+    if (scanf("%lld %lld %lld", &n, &m, &q) != 3) return 0;
+
+    for (long long r = 1; r <= n; r++) {
+        for (long long c = 1; c <= m; c++) {
+            long long v;
+            if (scanf("%lld", &v) != 1) return 1;
+            p[r][c] = v + p[r - 1][c] + p[r][c - 1] - p[r - 1][c - 1];
+        }
+    }
+
+    for (long long i = 0; i < q; i++) {
+        long long r1, c1, r2, c2;
+        if (scanf("%lld %lld %lld %lld", &r1, &c1, &r2, &c2) != 4) return 1;
+        long long ans = p[r2][c2] - p[r1 - 1][c2] - p[r2][c1 - 1] + p[r1 - 1][c1 - 1];
+        printf("%lld\n", ans);
+    }
+
+    return 0;
+}
+=== mutants
+[["p[r * w + (c - 1)] - p[(r - 1) * w + (c - 1)];","p[r * w + (c - 1)] + p[(r - 1) * w + (c - 1)];"],["- p[r2 * w + (c1 - 1)] + p[(r1 - 1) * w + (c1 - 1)];","- p[r2 * w + (c1 - 1)] - p[(r1 - 1) * w + (c1 - 1)];"],["- p[(r1 - 1) * w + c2] - p[r2 * w + (c1 - 1)] + p[(r1 - 1) * w + (c1 - 1)];","- p[r1 * w + c2] - p[r2 * w + (c1 - 1)] + p[r1 * w + (c1 - 1)];"],["long long w = m + 1;","long long w = m;"],["for (long long r = 1; r <= n; r++)","for (long long r = 1; r < n; r++)"],["p[(r1 - 1) * w + c2]","p[r1 - 1 * w + c2]"],["    free(p);\n    return 0;\n}","    return 0;\n}"]]
+=== hints
+A single flat `(n + 1) * (m + 1)` array handles tall, wide, and square grids alike without exceeding memory or indexing out of bounds on `100 000 x 1` inputs.
+---
+Let `p[r][c]` be the sum of all cells `(i, j)` with `1 <= i <= r` and `1 <= j <= c`, with row `0` and column `0` initialized to `0`.
+---
+By inclusion-exclusion, `p[r][c] = a[r][c] + p[r - 1][c] + p[r][c - 1] - p[r - 1][c - 1]`, and any submatrix `[r1..r2] x [c1..c2]` has sum `p[r2][c2] - p[r1 - 1][c2] - p[r2][c1 - 1] + p[r1 - 1][c1 - 1]`.
+=== editorial
+A naive loop over each queried rectangle `[r1..r2] x [c1..c2]` takes `O((r2 - r1 + 1) * (c2 - c1 + 1))` time per query, or `O(Q * n * m)` in the worst case — up to ~`10^11` operations for `n * m = 10^6` and `Q = 2 * 10^5`. Even keeping 1D prefix sums per row or per column still takes `O(Q * n)` or `O(Q * m)`, which times out on `100 000 x 1` or `1 x 100 000` grids.
+
+Instead, build a 2D prefix sum table `p` of dimensions `(n + 1) x (m + 1)` with row `0` and column `0` initialized to `0`, where `p[r][c]` stores the sum of all cells `(i, j)` with `1 <= i <= r` and `1 <= j <= c`.
+
+By inclusion-exclusion, each entry is computed in row-major order in `O(1)` time:
+
+```text
+p[r][c] = a[r][c] + p[r - 1][c] + p[r][c - 1] - p[r - 1][c - 1]
+```
+
+And each rectangle query `[r1..r2] x [c1..c2]` is answered in `O(1)` time:
+
+```text
+sum = p[r2][c2] - p[r1 - 1][c2] - p[r2][c1 - 1] + p[r1 - 1][c1 - 1]
+```
+
+Two practical details matter in C and C++:
+- Because `n` or `m` can be up to `10^6` when the other is `1`, store `p` in a flat dynamically allocated array of `(n + 1) * (m + 1)` elements indexed as `r * (m + 1) + c` (and remember to `free` it in C).
+- Sums can reach `10^15`, so use `long long` throughout.
+
+Total time complexity is `O(n * m + Q)` and space complexity is `O(n * m)`.
+=== gen
+const makeGrid = (n, m, lo, hi) => {
+    const rows = [];
+    for (let i = 0; i < n; i++) rows.push(r.ints(m, lo, hi).join(' '));
+    return rows.join('\n');
+};
+const randQueries = (n, m, q, minH, minW) => {
+    const out = [];
+    for (let i = 0; i < q; i++) {
+        let r1 = r.int(1, n), r2 = r.int(1, n);
+        if (r1 > r2) { const t = r1; r1 = r2; r2 = t; }
+        if (minH > 1 && r2 - r1 + 1 < minH) {
+            r1 = r.int(1, n - minH + 1);
+            r2 = r.int(r1 + minH - 1, n);
+        }
+        let c1 = r.int(1, m), c2 = r.int(1, m);
+        if (c1 > c2) { const t = c1; c1 = c2; c2 = t; }
+        if (minW > 1 && c2 - c1 + 1 < minW) {
+            c1 = r.int(1, m - minW + 1);
+            c2 = r.int(c1 + minW - 1, m);
+        }
+        out.push(r1 + ' ' + c1 + ' ' + r2 + ' ' + c2);
+    }
+    return out.join('\n');
+};
+const makeCase = (n, m, q, lo, hi, fixed, minH, minW) => {
+    const parts = [n + ' ' + m + ' ' + q];
+    parts.push(makeGrid(n, m, lo, hi));
+    const qs = fixed.slice(0, q);
+    const rem = q - qs.length;
+    if (qs.length) parts.push(qs.join('\n'));
+    if (rem > 0) parts.push(randQueries(n, m, rem, minH, minW));
+    return parts.join('\n') + '\n';
+};
+
+return [
+    '3 4 3\n1 2 3 4\n5 -1 2 0\n-3 4 1 2\n1 1 3 4\n2 2 3 3\n2 4 2 4\n',
+    '1 1 1\n-1000000000\n1 1 1 1\n',
+    '4 5 5\n0 0 0 0 0\n0 0 0 0 0\n0 0 0 0 0\n0 0 0 0 0\n1 1 1 1\n1 5 1 5\n4 1 4 1\n4 5 4 5\n1 1 4 5\n',
+    '1 5 5\n1000000000 -1000000000 42 0 1000000000\n1 1 1 1\n1 5 1 5\n1 1 1 5\n1 2 1 4\n1 1 1 4\n',
+    '5 1 5\n1000000000\n1000000000\n1000000000\n1000000000\n1000000000\n1 1 1 1\n5 1 5 1\n1 1 5 1\n2 1 4 1\n1 1 3 1\n',
+    makeCase(50, 50, 200, 1000000000, 1000000000, [
+        '1 1 50 50', '1 1 1 1', '50 50 50 50', '1 1 1 50', '1 1 50 1', '2 2 49 49'
+    ], 1, 1),
+    makeCase(150, 150, 3000, -1000000000, 1000000000, [
+        '1 1 1 1', '150 150 150 150', '1 1 150 150', '1 1 1 150', '1 1 150 1', '75 75 120 120'
+    ], 1, 1),
+    makeCase(137, 211, 6000, -1000, 1000, [
+        '1 1 137 211', '1 1 1 1', '137 211 137 211', '2 2 136 210'
+    ], 1, 1),
+    makeCase(100000, 1, 20000, -9, 9, [
+        '1 1 100000 1', '1 1 1 1', '100000 1 100000 1', '2 1 99999 1'
+    ], 70000, 1),
+    makeCase(1, 100000, 20000, -9, 9, [
+        '1 1 1 100000', '1 1 1 1', '1 100000 1 100000', '1 2 1 99999'
+    ], 1, 70000),
+    makeCase(1000, 1000, 200000, 0, 9, [
+        '1 1 1000 1000', '1 1 1 1', '1000 1000 1000 1000', '1 1000 1000 1000', '1000 1 1000 1000', '1 1 1 1000', '1 1 1000 1'
+    ], 600, 600)
+];

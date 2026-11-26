@@ -11,6 +11,10 @@ import { accept, SCHEMA } from '../lib/quiz.js';
 const [topicId, what, ...only] = process.argv.slice(2);
 const ROOT = path.join(import.meta.dirname, '..'), DIR = path.join(ROOT, 'content', topicId), ROUNDS = 4;
 const outline = JSON.parse(readFileSync(path.join(DIR, 'outline.json'), 'utf8'));
+// outline.lang: "cpp" makes a topic C++ only (the Algorithms & data structures group); otherwise C and C++ side by side.
+const LANG_RULE = outline.lang === 'cpp'
+  ? 'technically exact for x86-64 Linux, GCC and C++20. Every example is C++ (```cpp run, ```cpp run ub, ```cpp bad or plain ```cpp); never write C examples or compare with C. Use the standard library (std::vector, std::sort, std::unordered_map, ...) where a C++ programmer would. Code is built with -std=gnu++20.'
+  : 'technically exact for x86-64 Linux, GCC, C17/C23 and C++20; say explicitly where C and C++ differ. C code is built with -std=gnu17, C++ with -std=gnu++20, so C23-only syntax goes into plain unexecuted blocks.';
 const guide = readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
 const model = f => readFileSync(path.join(ROOT, 'content', 'pointers', f), 'utf8');
 const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
@@ -51,7 +55,7 @@ async function lecture(ch) {
   const file = path.join(DIR, 'lectures', `${ch.id}-${ch.file}.md`);
   if (existsSync(file)) return;
   const plan = outline.chapters.map(c => `${c.id} ${c.title}`).join('\n');
-  let { markdown } = await call(`${guide}\n\nYou write one lecture chapter for the topic "${outline.title}". ${outline.note}\nAll chapters:\n${plan}\n\nModel chapter (format, density and tone to match):\n<model>\n${model('lectures/13-structs.md')}\n</model>\n\nWrite chapter ${ch.id} "${ch.title}". Cover ALL of: ${ch.points}.\nRules: technically exact for x86-64 Linux, GCC, C17/C23 and C++20; say explicitly where C and C++ differ. 9000 to 13000 characters. 6 to 10 examples, most of them runnable, short, each showing one thing, with //> marks (they are verified against the real output; a mark is written at the end of the line that prints). C code is built with -std=gnu17, C++ with -std=gnu++20, so C23-only syntax goes into plain unexecuted blocks. Use mem sketches, tables and callouts where they help. Plain short sentences, no filler, no emoji, no greetings. The last section is "## What to put in your notes". Put the whole chapter into the markdown field.`, O({ markdown: S }));
+  let { markdown } = await call(`${guide}\n\nYou write one lecture chapter for the topic "${outline.title}". ${outline.note}\nAll chapters:\n${plan}\n\nModel chapter (format, density and tone to match):\n<model>\n${model('lectures/13-structs.md')}\n</model>\n\nWrite chapter ${ch.id} "${ch.title}". Cover ALL of: ${ch.points}.\nRules: ${LANG_RULE} 9000 to 13000 characters. 6 to 10 examples, most of them runnable, short, each showing one thing, with //> marks (they are verified against the real output; a mark is written at the end of the line that prints). Use mem sketches, tables and callouts where they help. Plain short sentences, no filler, no emoji, no greetings. The last section is "## What to put in your notes". Put the whole chapter into the markdown field.`, O({ markdown: S }));
   for (let i = 0; i <= ROUNDS; i++) {
     markdown = markdown.trim() + '\n';
     const bad = await lectureProblems(markdown, ch);
@@ -68,7 +72,7 @@ async function quiz(ch) {
   if (existsSync(file)) return;
   mkdirSync(path.dirname(file), { recursive: true });
   const text = readFileSync(path.join(DIR, 'lectures', `${ch.id}-${ch.file}.md`), 'utf8');
-  const out = await call(`Write 12 quiz questions for the chapter below, in English, hard but fair: they test understanding, not trivia or wording. Mix: 4 "what does the program print" (full programs, no UB, deterministic on x86-64 Linux GCC, output short enough to type), 6 with one right option, 2 with several right options. Every question must be answerable from C/C++ knowledge with exactly the stated answer: no ambiguous or disputable options, wrong options plausible but clearly wrong, about the same length as the right one. Say the language or standard when it matters. "ch" is always "${ch.id}".\nElements:\n{"ch":"${ch.id}","q":"...","ok":["right"],"no":["wrong","wrong","wrong"],"why":"..."}\n{"ch":"${ch.id}","q":"Which are true?","ok":["right","right"],"no":["wrong","wrong"],"why":"..."}\n{"ch":"${ch.id}","q":"What does the program print?","lang":"c","code":"...","ans":"exact output","why":"..."}\n\nCHAPTER:\n${text}`, SCHEMA);
+  const out = await call(`Write 12 quiz questions for the chapter below, in English, hard but fair: they test understanding, not trivia or wording.${outline.lang === 'cpp' ? ' Every program and code fragment is C++20 (lang "cpp").' : ''} Mix: 4 "what does the program print" (full programs, no UB, deterministic on x86-64 Linux GCC, output short enough to type), 6 with one right option, 2 with several right options. Every question must be answerable from C/C++ knowledge with exactly the stated answer: no ambiguous or disputable options, wrong options plausible but clearly wrong, about the same length as the right one. Say the language or standard when it matters. "ch" is always "${ch.id}".\nElements:\n{"ch":"${ch.id}","q":"...","ok":["right"],"no":["wrong","wrong","wrong"],"why":"..."}\n{"ch":"${ch.id}","q":"Which are true?","ok":["right","right"],"no":["wrong","wrong"],"why":"..."}\n{"ch":"${ch.id}","q":"What does the program print?","lang":"c","code":"...","ans":"exact output","why":"..."}\n\nCHAPTER:\n${text}`, SCHEMA);
   const T = { chapters: outline.chapters };
   let { good, broken } = await accept(T, out.items, []);
   if (broken.length) {
@@ -77,7 +81,7 @@ async function quiz(ch) {
   }
   // A blind second opinion: a fresh call answers the choice questions without seeing the key.
   const choice = good.filter(q => q.ok), view = choice.map((q, i) => ({ i, q: q.q, code: q.code, opts: [...[].concat(q.ok), ...q.no].sort() }));
-  const blind = await call(`Answer these questions about C and C++ (x86-64 Linux, GCC). For each give the list of ALL correct options, copied exactly, and set doubtful to true with a reason if the question is ambiguous, wrong, or has a different number of correct answers than one would expect.\n\n${JSON.stringify(view, null, 1)}`, O({ items: A(O({ i: { type: 'integer' }, right: A(S), doubtful: { type: 'boolean' }, reason: S })) }));
+  const blind = await call(`Answer these questions about ${outline.lang === 'cpp' ? 'C++ and algorithms' : 'C and C++'} (x86-64 Linux, GCC). For each give the list of ALL correct options, copied exactly, and set doubtful to true with a reason if the question is ambiguous, wrong, or has a different number of correct answers than one would expect.\n\n${JSON.stringify(view, null, 1)}`, O({ items: A(O({ i: { type: 'integer' }, right: A(S), doubtful: { type: 'boolean' }, reason: S })) }));
   const doubts = [];
   for (const b of blind.items) {
     const q = choice[b.i];

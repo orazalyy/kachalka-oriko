@@ -1,0 +1,230 @@
+=== meta
+{"id":"kadane","title":"Maximum subarray sum","kg":10,"ch":"04","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Given an array of `n` integers, find a contiguous **non-empty** subarray with the maximum possible sum. Among all non-empty subarrays achieving that maximum sum, choose the **leftmost** one (smallest starting index `l`); if there is still a tie, choose the **shortest** one (smallest ending index `r`).
+
+A brute-force `O(n^2)` search is too slow for the largest inputs; aim for `O(n)` time and `O(1)` extra space.
+
+### Input
+
+The first integer on standard input is `n` (`0 <= n <= 1 000 000`). If `n > 0`, it is followed by `n` integers `a[0], a[1], ..., a[n - 1]` (`-1 000 000 000 <= a[i] <= 1 000 000 000`), separated by spaces or newlines.
+
+### Output
+
+- If `n == 0`, print `EMPTY` on a single line.
+- Otherwise, print three space-separated integers `S l r` on a single line, where `S` is the maximum subarray sum and `l` and `r` (`0 <= l <= r < n`) are the `0`-based inclusive boundaries of the chosen subarray.
+
+### Notes
+
+- Elements may all be negative. Because the subarray must be non-empty, `S` can be negative; do not default to `0` or an empty slice when `n > 0`.
+- Prefix and subarray sums can reach `10^15` in magnitude and overflow a 32-bit `int`. Use `long long` for sums.
+- Keep track of the best subarray ending at the current position in a single pass, updating it and its boundaries carefully to preserve the leftmost-shortest tie-break.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("EMPTY");
+        return 0;
+    }
+
+    long long x;
+    if (scanf("%lld", &x) != 1) {
+        return 1;
+    }
+
+    long long cur_sum = x;
+    int cur_l = 0;
+    long long best_sum = x;
+    int best_l = 0;
+    int best_r = 0;
+
+    for (int i = 1; i < n; i++) {
+        if (scanf("%lld", &x) != 1) {
+            return 1;
+        }
+        if (cur_sum < 0) {
+            cur_sum = x;
+            cur_l = i;
+        } else {
+            cur_sum += x;
+        }
+        if (cur_sum > best_sum) {
+            best_sum = cur_sum;
+            best_l = cur_l;
+            best_r = i;
+        }
+    }
+
+    printf("%lld %d %d\n", best_sum, best_l, best_r);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("EMPTY");
+        return 0;
+    }
+
+    long long *a = malloc((size_t)n * sizeof *a);
+    if (!a) {
+        return 1;
+    }
+    for (int i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+
+    long long best_sum = a[0];
+    int best_l = 0;
+    int best_r = 0;
+
+    for (int l = 0; l < n; l++) {
+        long long s = 0;
+        for (int r = l; r < n; r++) {
+            s += a[r];
+            if (s > best_sum) {
+                best_sum = s;
+                best_l = l;
+                best_r = r;
+            }
+        }
+    }
+
+    printf("%lld %d %d\n", best_sum, best_l, best_r);
+    free(a);
+    return 0;
+}
+=== wrong WA cpp
+#include <iostream>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    int n;
+    if (!(std::cin >> n) || n <= 0) {
+        std::cout << "EMPTY\n";
+        return 0;
+    }
+
+    long long best_sum = 0;
+    long long cur_sum = 0;
+    int cur_l = 0;
+    int best_l = 0;
+    int best_r = 0;
+
+    for (int i = 0; i < n; i++) {
+        long long x;
+        if (!(std::cin >> x)) {
+            return 1;
+        }
+        cur_sum += x;
+        if (cur_sum > best_sum) {
+            best_sum = cur_sum;
+            best_l = cur_l;
+            best_r = i;
+        }
+        if (cur_sum < 0) {
+            cur_sum = 0;
+            cur_l = i + 1;
+        }
+    }
+
+    std::cout << best_sum << ' ' << best_l << ' ' << best_r << '\n';
+    return 0;
+}
+=== wrong RE c
+#include <stdio.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("EMPTY");
+        return 0;
+    }
+
+    long long a[100000];
+    for (int i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            return 1;
+        }
+    }
+
+    long long cur_sum = a[0];
+    int cur_l = 0;
+    long long best_sum = a[0];
+    int best_l = 0;
+    int best_r = 0;
+
+    for (int i = 1; i < n; i++) {
+        if (cur_sum < 0) {
+            cur_sum = a[i];
+            cur_l = i;
+        } else {
+            cur_sum += a[i];
+        }
+        if (cur_sum > best_sum) {
+            best_sum = cur_sum;
+            best_l = cur_l;
+            best_r = i;
+        }
+    }
+
+    printf("%lld %d %d\n", best_sum, best_l, best_r);
+    return 0;
+}
+=== mutants
+[["if (cur_sum < 0) {","if (cur_sum <= 0) {"],["if (cur_sum > best_sum) {","if (cur_sum >= best_sum) {"],["long long best_sum = x;","long long best_sum = 0;"],["long long cur_sum = x;\n    int cur_l = 0;\n    long long best_sum = x;","int cur_sum = (int)x;\n    int cur_l = 0;\n    int best_sum = (int)x;"],["cur_sum = x;\n            cur_l = i;","cur_sum = 0;\n            cur_l = i;"],["for (int i = 1; i < n; i++) {","for (int i = 1; i < n - 1; i++) {"],["cur_l = i;","cur_l = i + 1;"],["if (scanf(\"%d\", &n) != 1 || n <= 0) {","if (scanf(\"%d\", &n) != 1 || n < 0) {"]]
+=== hints
+For each index `i`, track the maximum sum of a non-empty subarray ending at `i`: either extend the best subarray ending at `i - 1` or start a new subarray at `i`.
+---
+Handle `n == 0` separately, then initialize both the running sum and the best sum from `a[0]` rather than `0` so all-negative inputs work correctly.
+---
+To preserve leftmost-shortest boundaries, extend whenever `cur_sum >= 0` (only reset `cur_l = i` when `cur_sum < 0`) and update the global answer only on strict improvement `cur_sum > best_sum`.
+=== editorial
+Read `n` and process the array in a single streaming pass in `O(n)` time and `O(1)` extra space using Kadane's algorithm.
+
+Initialize `cur_sum = best_sum = a[0]` and `cur_l = best_l = best_r = 0` so that arrays with all negative elements still pick a valid non-empty subarray. For each `i >= 1`:
+- If `cur_sum < 0`, extending the previous subarray strictly worsens the sum of any subarray ending at `i` or later, so start fresh at `i` (`cur_sum = a[i]`, `cur_l = i`). If `cur_sum == 0`, keep `cur_l` because prepending a zero-sum prefix yields the same sum with a strictly smaller starting index `l`.
+- Update `(best_sum, best_l, best_r)` only when `cur_sum > best_sum` (strictly greater). Since `cur_l` is non-decreasing, any later subarray with `cur_sum == best_sum` starts at `cur_l >= best_l` and ends at `i > best_r`, so skipping equal sums preserves the leftmost-shortest tie-break.
+
+Use `long long` for `cur_sum` and `best_sum` because sums can reach `10^15`.
+=== gen
+return [
+  '6\n3 -3 4 -1 2 -5\n',
+  '0\n',
+  '1\n-42\n',
+  '2\n-5 10\n',
+  '6\n-7 -3 -5 -3 -9 -3\n',
+  '5\n0 0 0 0 0\n',
+  '7\n5 -5 5 -1 2 0 -6\n',
+  '8\n-1000000000 -1000000000 1000000000 1000000000 1000000000 -1000000000 1000000000 1000000000\n',
+  '5000\n' + r.ints(5000, -1000000000, 1000000000).join(' ') + '\n',
+  '2000\n' + r.ints(2000, -5, 5).join(' ') + '\n',
+  '200000\n' + r.ints(200000, -1000, 1000).join(' ') + '\n',
+  '1000000\n' + r.ints(1000000, -99, 99).join(' ') + '\n',
+];

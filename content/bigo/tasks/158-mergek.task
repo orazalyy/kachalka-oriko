@@ -1,0 +1,429 @@
+=== meta
+{"id":"mergek","title":"Merge k sorted lists","kg":15,"ch":"09","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Given $k$ sorted lists of integers with total length $N$, merge them into a single sequence in non-decreasing order.
+
+Repeatedly scanning all $k$ list heads takes $O(Nk)$ time and exceeds the time limit on large inputs. Use a min-heap of active list heads or pairwise merging to achieve $O(N \log k)$ time.
+
+### Input
+
+- The first integer is $k$ ($1 \le k \le 10^5$), the number of lists.
+- Each of the next $k$ lists begins with an integer $m_i$ ($m_i \ge 0$), the number of elements in that list, followed by $m_i$ integers already sorted in non-decreasing order.
+- Input tokens are separated by arbitrary whitespace (spaces or newlines).
+- The total number of elements satisfies $1 \le N = \sum_{i=0}^{k-1} m_i \le 10^6$ (at least one list is non-empty).
+- All element values fit in a signed 64-bit integer (`long long`, range $[-2^{63}, 2^{63} - 1]$). Individual lists may be empty ($m_i = 0$) and may contain negative numbers and duplicates.
+
+### Output
+
+Print a single line containing all $N$ merged integers in non-decreasing order, separated by single spaces and ending with a newline (no leading or trailing spaces).
+
+### Constraints & notes
+
+- Values can reach `LLONG_MIN` and `LLONG_MAX`; avoid subtraction-based comparators (`a - b`) that cause signed overflow, and avoid `int` truncation.
+- Read with fast I/O (`scanf`/`printf` in C, or `ios::sync_with_stdio(false)` in C++).
+- Free all dynamically allocated memory before exit.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+// Keep at most one active entry per non-empty list in a min-heap.
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <queue>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+static void sift_down(size_t *heap, size_t hsize, size_t i,
+                      const long long *vals, const size_t *head) {
+    size_t item = heap[i];
+    long long v = vals[head[item]];
+    while (1) {
+        size_t left = 2 * i + 1;
+        if (left >= hsize) break;
+        size_t best = left;
+        long long bv = vals[head[heap[left]]];
+        size_t right = left + 1;
+        if (right < hsize) {
+            long long rv = vals[head[heap[right]]];
+            if (rv < bv) {
+                best = right;
+                bv = rv;
+            }
+        }
+        if (v <= bv) break;
+        heap[i] = heap[best];
+        i = best;
+    }
+    heap[i] = item;
+}
+
+int main(void) {
+    size_t k = 0;
+    if (scanf("%zu", &k) != 1 || k == 0) return 0;
+
+    size_t *head = malloc(k * sizeof *head);
+    size_t *end = malloc(k * sizeof *end);
+    size_t *heap = malloc(k * sizeof *heap);
+    if (!head || !end || !heap) {
+        free(head);
+        free(end);
+        free(heap);
+        return 1;
+    }
+
+    long long *vals = NULL;
+    size_t n = 0, cap = 0, hsize = 0;
+
+    for (size_t i = 0; i < k; i++) {
+        size_t m = 0;
+        if (scanf("%zu", &m) != 1) {
+            free(vals);
+            free(head);
+            free(end);
+            free(heap);
+            return 1;
+        }
+        head[i] = n;
+        if (m > cap - n) {
+            size_t ncap = cap ? cap : 1024;
+            while (ncap - n < m) {
+                ncap *= 2;
+            }
+            long long *tmp = realloc(vals, ncap * sizeof *tmp);
+            if (!tmp) {
+                free(vals);
+                free(head);
+                free(end);
+                free(heap);
+                return 1;
+            }
+            vals = tmp;
+            cap = ncap;
+        }
+        for (size_t j = 0; j < m; j++) {
+            if (scanf("%lld", &vals[n++]) != 1) {
+                free(vals);
+                free(head);
+                free(end);
+                free(heap);
+                return 1;
+            }
+        }
+        end[i] = n;
+        if (head[i] < end[i]) {
+            heap[hsize++] = i;
+        }
+    }
+
+    for (size_t i = hsize / 2; i-- > 0; ) {
+        sift_down(heap, hsize, i, vals, head);
+    }
+
+    int first = 1;
+    while (hsize > 0) {
+        size_t li = heap[0];
+        long long v = vals[head[li]++];
+        if (!first) putchar(' ');
+        printf("%lld", v);
+        first = 0;
+        if (head[li] < end[li]) {
+            sift_down(heap, hsize, 0, vals, head);
+        } else {
+            heap[0] = heap[--hsize];
+            if (hsize > 0) {
+                sift_down(heap, hsize, 0, vals, head);
+            }
+        }
+    }
+    putchar('\n');
+
+    free(vals);
+    free(head);
+    free(end);
+    free(heap);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    size_t k = 0;
+    if (scanf("%zu", &k) != 1 || k == 0) return 0;
+
+    size_t *head = malloc(k * sizeof *head);
+    size_t *end = malloc(k * sizeof *end);
+    if (!head || !end) {
+        free(head);
+        free(end);
+        return 1;
+    }
+
+    long long *vals = NULL;
+    size_t n = 0, cap = 0;
+    for (size_t i = 0; i < k; i++) {
+        size_t m = 0;
+        if (scanf("%zu", &m) != 1) {
+            free(vals);
+            free(head);
+            free(end);
+            return 1;
+        }
+        head[i] = n;
+        if (m > cap - n) {
+            size_t ncap = cap ? cap : 1024;
+            while (ncap - n < m) ncap *= 2;
+            long long *tmp = realloc(vals, ncap * sizeof *tmp);
+            if (!tmp) {
+                free(vals);
+                free(head);
+                free(end);
+                return 1;
+            }
+            vals = tmp;
+            cap = ncap;
+        }
+        for (size_t j = 0; j < m; j++) {
+            if (scanf("%lld", &vals[n++]) != 1) {
+                free(vals);
+                free(head);
+                free(end);
+                return 1;
+            }
+        }
+        end[i] = n;
+    }
+
+    int first = 1;
+    while (1) {
+        size_t best = k;
+        for (size_t i = 0; i < k; i++) {
+            if (head[i] < end[i]) {
+                if (best == k || vals[head[i]] < vals[head[best]]) {
+                    best = i;
+                }
+            }
+        }
+        if (best == k) break;
+        if (!first) putchar(' ');
+        printf("%lld", vals[head[best]++]);
+        first = 0;
+    }
+    putchar('\n');
+
+    free(vals);
+    free(head);
+    free(end);
+    return 0;
+}
+=== wrong WA cpp
+#include <cstddef>
+#include <iostream>
+#include <queue>
+#include <utility>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    std::size_t k = 0;
+    if (!(std::cin >> k)) return 0;
+
+    std::vector<std::vector<long long>> lists(k);
+    for (std::size_t i = 0; i < k; ++i) {
+        std::size_t m = 0;
+        std::cin >> m;
+        lists[i].resize(m);
+        for (std::size_t j = 0; j < m; ++j) {
+            std::cin >> lists[i][j];
+        }
+    }
+
+    using Entry = std::pair<long long, std::size_t>;
+    std::priority_queue<Entry> pq;
+    std::vector<std::size_t> idx(k, 0);
+    for (std::size_t i = 0; i < k; ++i) {
+        if (!lists[i].empty()) {
+            pq.push({lists[i][0], i});
+        }
+    }
+
+    bool first = true;
+    while (!pq.empty()) {
+        auto [val, i] = pq.top();
+        pq.pop();
+        if (!first) std::cout << ' ';
+        std::cout << val;
+        first = false;
+        if (++idx[i] < lists[i].size()) {
+            pq.push({lists[i][idx[i]], i});
+        }
+    }
+    std::cout << '\n';
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+
+static void sift_down(size_t *heap, size_t hsize, size_t i,
+                      long long *const *lists, const size_t *pos) {
+    size_t item = heap[i];
+    long long v = lists[item][pos[item]];
+    while (1) {
+        size_t left = 2 * i + 1;
+        if (left >= hsize) break;
+        size_t best = left;
+        long long bv = lists[heap[left]][pos[heap[left]]];
+        size_t right = left + 1;
+        if (right < hsize) {
+            long long rv = lists[heap[right]][pos[heap[right]]];
+            if (rv < bv) {
+                best = right;
+                bv = rv;
+            }
+        }
+        if (v <= bv) break;
+        heap[i] = heap[best];
+        i = best;
+    }
+    heap[i] = item;
+}
+
+int main(void) {
+    size_t k = 0;
+    if (scanf("%zu", &k) != 1 || k == 0) return 0;
+
+    long long **lists = calloc(k, sizeof *lists);
+    size_t *len = calloc(k, sizeof *len);
+    size_t *pos = calloc(k, sizeof *pos);
+    size_t *heap = malloc(k * sizeof *heap);
+    if (!lists || !len || !pos || !heap) return 1;
+
+    size_t hsize = 0;
+    for (size_t i = 0; i < k; i++) {
+        size_t m = 0;
+        if (scanf("%zu", &m) != 1) return 1;
+        len[i] = m;
+        if (m > 0) {
+            lists[i] = malloc(m * sizeof *lists[i]);
+            if (!lists[i]) return 1;
+            for (size_t j = 0; j < m; j++) {
+                if (scanf("%lld", &lists[i][j]) != 1) return 1;
+            }
+            heap[hsize++] = i;
+        }
+    }
+
+    for (size_t i = hsize / 2; i-- > 0; ) {
+        sift_down(heap, hsize, i, lists, pos);
+    }
+
+    int first = 1;
+    while (hsize > 0) {
+        size_t li = heap[0];
+        if (!first) putchar(' ');
+        printf("%lld", lists[li][pos[li]++]);
+        first = 0;
+        if (pos[li] < len[li]) {
+            sift_down(heap, hsize, 0, lists, pos);
+        } else {
+            heap[0] = heap[--hsize];
+            if (hsize > 0) sift_down(heap, hsize, 0, lists, pos);
+        }
+    }
+    putchar('\n');
+
+    free(heap);
+    free(pos);
+    free(len);
+    free(lists);
+    return 0;
+}
+=== mutants
+[["for (size_t i = hsize / 2; i-- > 0; )","for (size_t i = hsize / 2; i > 0; i--)"],["if (right < hsize) {","if (right + 1 < hsize) {"],["if (rv < bv) {","if (rv > bv) {"],["        } else {\n            heap[0] = heap[--hsize];\n            if (hsize > 0) {\n                sift_down(heap, hsize, 0, vals, head);\n            }\n        }","        } else {\n            heap[0] = heap[--hsize];\n        }"],["size_t left = 2 * i + 1;","size_t left = 2 * i;"],["if (!first) putchar(' ');","putchar(' ');"],["        if (head[i] < end[i]) {\n            heap[hsize++] = i;\n        }","        heap[hsize++] = i;"],["long long v = vals[head[item]];","int v = vals[head[item]];"]]
+=== hints
+At any point, the next smallest value in the merged output must be the current front element of one of the non-empty lists.
+---
+Scanning all k list fronts for every output element costs O(Nk). Keep the active front of each non-empty list in a structure that finds and updates the minimum in O(log k).
+---
+Store list indices in a min-heap of size at most k, ordered by the current front value of each list. When a list yields its front element, advance its index and sift down; if that list becomes empty, move the last heap element to the root, shrink the heap, and sift down.
+---
+Skip empty lists (m_i = 0) when building the initial heap, and handle 64-bit extremes (LLONG_MIN / LLONG_MAX) by comparing directly with < and <= instead of subtracting.
+=== editorial
+Repeatedly scanning all $k$ list heads for the next minimum takes $O(k)$ work per output element, or $O(Nk)$ overall. When $k = 10^5$ and $N = 10^6$, that approaches $10^{11}$ comparisons and times out.
+
+Instead, maintain a min-heap of size at most $k$ containing the index of each non-empty list, ordered by its current front element `vals[head[i]]`. Building the initial heap bottom-up takes $O(k)$ time. Each extraction reads the root list `li = heap[0]`, advances `head[li]`, and either sifts the root down if `head[li] < end[li]` or replaces the root with `heap[--hsize]` and sifts down. Because the heap never holds more than $k$ entries, each of the $N$ extractions takes $O(\log k)$ time, giving $O(N \log k)$ total time and $O(N + k)$ memory.
+
+Storing all input values in a single dynamically grown flat array with `(head[i], end[i])` offsets avoids $k$ separate heap allocations and makes cleanup trivial. An alternative $O(N \log k)$ approach is pairwise divide-and-conquer merging in $\lceil \log_2 k \rceil$ rounds. Note also that comparing values directly with `<` / `<=` avoids signed overflow on 64-bit extremes like `LLONG_MIN` and `LLONG_MAX`.
+=== gen
+const mkList = (m, lo, hi) => {
+  if (m === 0) return '0';
+  const a = r.ints(m, lo, hi).sort((x, y) => x - y);
+  return m + ' ' + a.join(' ');
+};
+
+const mkRand = (k, maxM, lo, hi, emptyProb = 0) => {
+  const lines = [String(k)];
+  let total = 0;
+  for (let i = 0; i < k; i++) {
+    const m = r.int(1, 100) <= emptyProb ? 0 : r.int(1, maxM);
+    total += m;
+    lines.push(mkList(m, lo, hi));
+  }
+  if (total === 0) {
+    lines[r.int(1, k)] = mkList(1, lo, hi);
+  }
+  return lines.join('\n') + '\n';
+};
+
+const sparseParts = ['100000'];
+for (let i = 0; i < 50000; i++) sparseParts.push('0');
+sparseParts.push('1 42');
+for (let i = 50001; i < 100000; i++) sparseParts.push('0');
+
+const rev = ['50'];
+for (let i = 0; i < 50; i++) rev.push(`2 ${50 - i} ${100 - i}`);
+
+const balanced = ['50000'];
+for (let i = 0; i < 50000; i++) balanced.push(mkList(8, 0, 99));
+
+const cnt = new Int32Array(100);
+for (let i = 0; i < 600004; i++) cnt[r.int(0, 99)]++;
+const bigParts = ['600004'];
+for (let v = 0; v < 100; v++) {
+  const s = String(v);
+  for (let c = 0; c < cnt[v]; c++) bigParts.push(s);
+}
+const maxTest = ['100000', bigParts.join(' ')];
+for (let i = 0; i < 99999; i++) maxTest.push(mkList(4, 100, 999));
+
+return [
+  '4\n3 -5 0 7\n0\n2 0 4\n1 10\n',
+  '1\n1 42\n',
+  '5\n0\n0\n1 -7\n0\n0\n',
+  sparseParts.join('\n') + '\n',
+  '5\n3 -9223372036854775808 0 9223372036854775807\n0\n2 -9223372036854775808 9223372036854775807\n1 -1\n2 0 1\n',
+  '5\n1 10\n1 0\n1 4\n1 6\n1 1\n',
+  rev.join('\n') + '\n',
+  mkRand(15, 20, -100, 100, 20),
+  mkRand(1000, 35, -1000000, 1000000, 30),
+  mkRand(10000, 5, -100000, 100000, 10),
+  balanced.join('\n') + '\n',
+  maxTest.join('\n') + '\n'
+];

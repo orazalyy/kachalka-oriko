@@ -1,0 +1,250 @@
+=== meta
+{"id":"pairsum","title":"Pair sum count","kg":10,"ch":"12","langs":["c","cpp"],"samples":1,"tl":1000}
+=== text
+Given an integer `S` and an array `a` of `n` integers, count the pairs of indices `(i, j)` with `0 <= i < j < n` and `a[i] + a[j] == S`.
+
+Equal values at different positions form distinct pairs. For example, if `a` is `[2, 2, 2]` and `S = 4`, all three index pairs `(0, 1)`, `(0, 2)`, and `(1, 2)` count, so the answer is `3`.
+
+### Input
+
+The first line contains two integers `n` and `S` (`0 <= n <= 200 000`, `-2 000 000 000 <= S <= 2 000 000 000`).
+
+The second line contains `n` space-separated integers `a[0], a[1], ..., a[n - 1]` (`-1 000 000 000 <= a[i] <= 1 000 000 000`). If `n = 0`, the second line is empty.
+
+### Output
+
+Print one integer: the count of valid pairs `(i, j)`. When `n < 2`, print `0`.
+
+### Constraints and complexity
+
+- Values may be negative, zero, or repeated, and the input is not necessarily sorted.
+- Each sum `a[i] + a[j]` fits in a 64-bit signed integer (`long long`), and the pair count itself can reach `n * (n - 1) / 2` (nearly `20 000 000 000`), which does not fit in a 32-bit integer.
+- An `O(n^2)` nested loop is too slow for `n = 200 000`. Use an `O(n log n)` algorithm (such as sorting followed by two pointers) or `O(n)` expected time with a hash table.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+static int cmp_ll(const void *p, const void *q) {
+    long long x = *(const long long *)p;
+    long long y = *(const long long *)q;
+    return (x > y) - (x < y);
+}
+
+int main(void) {
+    size_t n;
+    long long target;
+    if (scanf("%zu %lld", &n, &target) != 2) return 0;
+    if (n < 2) {
+        puts("0");
+        return 0;
+    }
+    long long *a = malloc(n * sizeof *a);
+    if (!a) return 1;
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+    qsort(a, n, sizeof *a, cmp_ll);
+
+    long long ans = 0;
+    size_t l = 0, r = n - 1;
+    while (l < r) {
+        long long sum = a[l] + a[r];
+        if (sum < target) {
+            l++;
+        } else if (sum > target) {
+            r--;
+        } else if (a[l] == a[r]) {
+            long long k = (long long)(r - l + 1);
+            ans += k * (k - 1) / 2;
+            break;
+        } else {
+            size_t cl = 1, cr = 1;
+            while (l + cl < r && a[l + cl] == a[l]) cl++;
+            while (r - cr > l && a[r - cr] == a[r]) cr++;
+            ans += (long long)cl * (long long)cr;
+            l += cl;
+            r -= cr;
+        }
+    }
+
+    printf("%lld\n", ans);
+    free(a);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    size_t n;
+    long long target;
+    if (scanf("%zu %lld", &n, &target) != 2) return 0;
+    if (n < 2) {
+        puts("0");
+        return 0;
+    }
+    long long *a = malloc(n * sizeof *a);
+    if (!a) return 1;
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+    long long ans = 0;
+    for (size_t i = 0; i < n; i++) {
+        for (size_t j = i + 1; j < n; j++) {
+            if (a[i] + a[j] == target) ans++;
+        }
+    }
+    printf("%lld\n", ans);
+    free(a);
+    return 0;
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+
+static int cmp_ll(const void *p, const void *q) {
+    long long x = *(const long long *)p;
+    long long y = *(const long long *)q;
+    return (x > y) - (x < y);
+}
+
+int main(void) {
+    size_t n;
+    long long target;
+    if (scanf("%zu %lld", &n, &target) != 2) return 0;
+    if (n < 2) {
+        puts("0");
+        return 0;
+    }
+    long long *a = malloc(n * sizeof *a);
+    if (!a) return 1;
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+    qsort(a, n, sizeof *a, cmp_ll);
+
+    long long ans = 0;
+    size_t l = 0, r = n - 1;
+    while (l < r) {
+        long long sum = a[l] + a[r];
+        if (sum < target) l++;
+        else if (sum > target) r--;
+        else {
+            ans++;
+            l++;
+            r--;
+        }
+    }
+    printf("%lld\n", ans);
+    free(a);
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+
+static int cmp_ll(const void *p, const void *q) {
+    long long x = *(const long long *)p;
+    long long y = *(const long long *)q;
+    return (x > y) - (x < y);
+}
+
+int main(void) {
+    size_t n;
+    long long target;
+    if (scanf("%zu %lld", &n, &target) != 2) return 0;
+    if (n < 2) {
+        puts("0");
+        return 0;
+    }
+    long long *a = malloc(n * sizeof *a);
+    if (!a) return 1;
+    for (size_t i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) return 1;
+    }
+    qsort(a, n, sizeof *a, cmp_ll);
+
+    long long ans = 0;
+    size_t l = 0, r = n - 1;
+    while (l < r) {
+        long long sum = a[l] + a[r];
+        if (sum < target) {
+            l++;
+        } else if (sum > target) {
+            r--;
+        } else if (a[l] == a[r]) {
+            long long k = (long long)(r - l + 1);
+            ans += k * (k - 1) / 2;
+            break;
+        } else {
+            size_t cl = 1, cr = 1;
+            while (l + cl < r && a[l + cl] == a[l]) cl++;
+            while (r - cr > l && a[r - cr] == a[r]) cr++;
+            ans += (long long)cl * (long long)cr;
+            l += cl;
+            r -= cr;
+        }
+    }
+
+    printf("%lld\n", ans);
+    return 0;
+}
+=== mutants
+[["ans += k * (k - 1) / 2;","ans += k / 2;"],["ans += (long long)cl * (long long)cr;","ans += (long long)(cl + cr);"],["return (x > y) - (x < y);","return (x < y) - (x > y);"],["long long k = (long long)(r - l + 1);","long long k = (long long)(r - l);"],["            l += cl;\n            r -= cr;","            l++;\n            r--;"],["if (sum < target) {","if (sum <= target) {"],["while (r - cr > l && a[r - cr] == a[r]) cr++;","while (r - cr > l && a[r - cr] == a[r - 1]) cr++;"],["if (n < 2) {","if (n <= 2) {"]]
+=== hints
+Checking every pair `(i, j)` takes `O(n^2)` time, which is roughly `2 * 10^10` operations for `n = 200 000`. Think about how sorting the array or tracking seen counts changes the cost of finding `S - a[i]`.
+---
+After sorting `a` in `O(n log n)` time, place two indices at the ends: `l = 0` and `r = n - 1`. Compare `a[l] + a[r]` against `S`: if it is too small, increment `l`; if it is too large, decrement `r`.
+---
+Handle duplicate values carefully when `a[l] + a[r] == S`. If `a[l] == a[r]`, every pair in `[l, r]` sums to `S`, adding `k * (k - 1) / 2` where `k = r - l + 1`. Otherwise count `cl` copies of `a[l]` and `cr` copies of `a[r]`, add `cl * cr`, and skip both blocks. Use `long long` for sums and the answer.
+=== editorial
+A brute-force double loop checks `n * (n - 1) / 2` pairs — up to `2 * 10^10` iterations for `n = 200 000`, which takes many seconds (`TL`). Sorting the array first takes `O(n log n)` time, after which a single two-pointer pass takes `O(n)` time. With `l = 0` and `r = n - 1`, if `a[l] + a[r] < S` we increment `l` (the only way to increase the sum), and if `a[l] + a[r] > S` we decrement `r`. When `a[l] + a[r] == S`, we handle duplicates as blocks: if `a[l] == a[r]`, all `k = r - l + 1` elements in the range are equal, contributing `k * (k - 1) / 2` pairs and finishing the scan; otherwise we count `cl` equal elements on the left and `cr` equal elements on the right, add `cl * cr` in 64-bit arithmetic, and advance `l += cl`, `r -= cr`. Alternatively, one can scan once in `O(n)` expected time while maintaining a hash table of frequencies of previously seen values and adding `freq[S - a[i]]` before incrementing `freq[a[i]]`.
+=== gen
+const fmt = (s, arr) => `${arr.length} ${s}\n${arr.join(' ')}\n`;
+const t8 = r.ints(500, -50, 50);
+const t9 = r.ints(10000, -1000000000, 1000000000);
+const t9s = t9[0] + t9[1];
+const t10 = Array.from({ length: 200000 }, (_, i) => (i % 2 === 0 ? 0 : 1));
+const t11 = Array(200000).fill(-1000000000);
+const t12 = r.ints(200000, -1000000000, 1000000000);
+const t12s = t12[r.int(0, 99999)] + t12[r.int(100000, 199999)];
+return [
+    '7 5\n2 3 2 -1 6 5 0\n',
+    '0 0\n',
+    '1 10\n5\n',
+    '2 2000000000\n1000000000 1000000000\n',
+    '5 4\n1 1 3 1 3\n',
+    '3 4\n2 2 2\n',
+    '3 4\n1 2 3\n',
+    fmt(0, t8),
+    fmt(t9s, t9),
+    fmt(1, t10),
+    fmt(-2000000000, t11),
+    fmt(t12s, t12),
+];

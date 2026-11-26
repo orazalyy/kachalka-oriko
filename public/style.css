@@ -53,6 +53,9 @@ pre { margin: 0; overflow-x: auto; padding: 10px; font: 14px/1.5 var(--mono); ta
 .t-kw { color: var(--kw); font-weight: bold } .t-ty { color: var(--ty) } .t-st { color: var(--st) } .t-nu { color: var(--nu) } .t-co { color: var(--co) } .t-pp { color: var(--pp) }
 .notes { position: sticky; top: var(--head); height: calc(100vh - var(--head)); padding: 20px 16px; display: flex; flex-direction: column; gap: 10px; overflow: auto } .notes #note { flex: 1; min-height: 240px; resize: none }
 details summary { cursor: pointer } details > * + * { margin-top: 10px } .answer { max-height: 340px; overflow: auto }
+#gem.wide { position: fixed; inset: max(24px, 4vh) max(16px, 6vw); z-index: 20; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ink) 35%, transparent); padding: 16px 20px; display: flex; flex-direction: column; gap: 10px }
+#gem.wide > * + * { margin-top: 0 } #gem.wide #ask { min-height: 90px } #gem.wide .answer { flex: 1; max-height: none; font-size: 15px } #gem.wide .answer.prose { max-width: 900px; width: 100%; margin: 0 auto }
+.gemhead { justify-content: space-between }
 .next { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line); margin-top: 36px !important; padding-top: 16px }
 /* quiz */
 .dots { display: flex; flex-wrap: wrap; gap: 4px } .dots button { width: 34px; padding: 5px 0; background: none } .dots button.has { background: var(--sunken); border-color: var(--muted) } .dots button[aria-current] { outline: 2px solid var(--link) }

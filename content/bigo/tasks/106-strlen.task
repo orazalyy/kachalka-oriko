@@ -1,0 +1,232 @@
+=== meta
+{"id":"strlen","title":"Linear-time text filter","kg":10,"ch":"09","langs":["c","cpp"],"samples":1,"tl":1000}
+=== text
+Read a single line of text, count how often each English letter appears, and print the line with all vowels removed.
+
+Input consists of at most one line of up to 1 000 000 printable ASCII characters (codes 32 through 126), optionally followed by a newline (`'\n'`). An empty input or a single newline represents an empty string of length 0.
+
+Count the total occurrences of each of the 26 English letters `'a'` through `'z'` **case-insensitively**: `'A'` and `'a'` both increment the count for `'a'`, `'B'` and `'b'` increment `'b'`, and so on. Characters that are not English letters (spaces, digits, punctuation) do not affect the letter counts.
+
+Then form the filtered string by keeping every character of the input line in its original order and original case **except** vowels. The vowels are `a`, `e`, `i`, `o`, `u` and their uppercase counterparts `A`, `E`, `I`, `O`, `U`. Note that `y` and `Y` are **not** vowels and must be kept. Spaces, digits, and punctuation are also kept as-is.
+
+Print two lines to standard output:
+
+1. Twenty-six integers separated by single spaces: the counts for `'a'` through `'z'` in alphabetical order.
+2. The filtered string followed by a newline (if the filtered string is empty, print an empty line).
+
+Because the input line can be up to 1 000 000 characters long, your program must process the string in `O(n)` time. Calling `strlen` in a loop condition such as `for (i = 0; i < strlen(s); i++)` re-scans the string on every step, turning a linear pass into `O(n^2)` work and exceeding the time limit.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+// Remember: calling strlen inside a loop condition makes a pass quadratic.
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <string>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+static int is_vowel(unsigned char c) {
+    return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' ||
+           c == 'A' || c == 'E' || c == 'I' || c == 'O' || c == 'U';
+}
+
+int main(void) {
+    size_t cap = 4096;
+    size_t len = 0;
+    char *s = malloc(cap);
+    if (!s) return 1;
+
+    int ch;
+    while ((ch = getchar()) != EOF && ch != '\n') {
+        if (len + 1 >= cap) {
+            cap *= 2;
+            char *tmp = realloc(s, cap);
+            if (!tmp) {
+                free(s);
+                return 1;
+            }
+            s = tmp;
+        }
+        s[len++] = (char)ch;
+    }
+    s[len] = '\0';
+
+    size_t cnt[26] = {0};
+    size_t out_len = 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c >= 'a' && c <= 'z') {
+            cnt[c - 'a']++;
+        } else if (c >= 'A' && c <= 'Z') {
+            cnt[c - 'A']++;
+        }
+        if (!is_vowel(c)) {
+            s[out_len++] = (char)c;
+        }
+    }
+    s[out_len] = '\0';
+
+    for (int i = 0; i < 26; i++) {
+        if (i > 0) putchar(' ');
+        printf("%zu", cnt[i]);
+    }
+    putchar('\n');
+    puts(s);
+
+    free(s);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int is_vowel(unsigned char c) {
+    return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' ||
+           c == 'A' || c == 'E' || c == 'I' || c == 'O' || c == 'U';
+}
+
+int main(void) {
+    size_t cap = 4096, len = 0;
+    char *s = malloc(cap);
+    if (!s) return 1;
+    int ch;
+    while ((ch = getchar()) != EOF && ch != '\n') {
+        if (len + 1 >= cap) {
+            cap *= 2;
+            char *tmp = realloc(s, cap);
+            if (!tmp) { free(s); return 1; }
+            s = tmp;
+        }
+        s[len++] = (char)ch;
+    }
+    s[len] = '\0';
+
+    size_t cnt[26] = {0};
+    size_t out_len = 0;
+    for (size_t i = 0; i < strlen(s); i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c >= 'a' && c <= 'z') cnt[c - 'a']++;
+        else if (c >= 'A' && c <= 'Z') cnt[c - 'A']++;
+        if (!is_vowel(c)) s[out_len++] = (char)c;
+    }
+    s[out_len] = '\0';
+
+    for (int i = 0; i < 26; i++) {
+        if (i > 0) putchar(' ');
+        printf("%zu", cnt[i]);
+    }
+    putchar('\n');
+    puts(s);
+    free(s);
+    return 0;
+}
+=== wrong WA cpp
+#include <array>
+#include <cstddef>
+#include <iostream>
+#include <string>
+
+int main() {
+    std::string s;
+    std::getline(std::cin, s);
+    std::array<std::size_t, 26> cnt{};
+    std::string out;
+    out.reserve(s.size());
+    for (unsigned char c : s) {
+        if (c >= 'a' && c <= 'z') cnt[c - 'a']++;
+        else if (c >= 'A' && c <= 'Z') cnt[c - 'A']++;
+        if (c != 'a' && c != 'e' && c != 'i' && c != 'o' && c != 'u') {
+            out.push_back(static_cast<char>(c));
+        }
+    }
+    for (int i = 0; i < 26; i++) {
+        if (i > 0) std::cout << ' ';
+        std::cout << cnt[i];
+    }
+    std::cout << '\n' << out << '\n';
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+
+static int is_vowel(unsigned char c) {
+    return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' ||
+           c == 'A' || c == 'E' || c == 'I' || c == 'O' || c == 'U';
+}
+
+int main(void) {
+    size_t cap = 4096, len = 0;
+    char *s = malloc(cap);
+    if (!s) return 1;
+    int ch;
+    while ((ch = getchar()) != EOF && ch != '\n') {
+        if (len + 1 >= cap) {
+            cap *= 2;
+            char *tmp = realloc(s, cap);
+            if (!tmp) return 1;
+            s = tmp;
+        }
+        s[len++] = (char)ch;
+    }
+    s[len] = '\0';
+
+    size_t cnt[26] = {0};
+    char *out = malloc(len + 1);
+    if (!out) return 1;
+    size_t out_len = 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c >= 'a' && c <= 'z') cnt[c - 'a']++;
+        else if (c >= 'A' && c <= 'Z') cnt[c - 'A']++;
+        if (!is_vowel(c)) out[out_len++] = (char)c;
+    }
+    out[out_len] = '\0';
+
+    for (int i = 0; i < 26; i++) {
+        if (i > 0) putchar(' ');
+        printf("%zu", cnt[i]);
+    }
+    putchar('\n');
+    puts(out);
+    return 0;
+}
+=== mutants
+[["while ((ch = getchar()) != EOF && ch != '\\n') {","while ((ch = getchar()) != EOF && ch != '\\n' && ch != ' ') {"],["if (c >= 'a' && c <= 'z') {","if (c >= 'a' && c < 'z') {"],["} else if (c >= 'A' && c <= 'Z') {","} else if (c > 'A' && c <= 'Z') {"],["return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' ||","return c == 'a' || c == 'e' || c == 'i' || c == 'o' ||"],["c == 'A' || c == 'E' || c == 'I' || c == 'O' || c == 'U';","c == 'A' || c == 'E' || c == 'I' || c == 'O';"],["if (!is_vowel(c)) {","if (is_vowel(c)) {"],["s[out_len] = '\\0';","s[len] = '\\0';"],["for (int i = 0; i < 26; i++) {","for (int i = 0; i < 25; i++) {"]]
+=== hints
+To handle lines up to 1 000 000 characters without guessing a fixed buffer size, grow a dynamically allocated buffer with `realloc` (doubling capacity) as you read characters until `EOF` or `'\n'`, or use `std::getline` in C++.
+---
+Store the string length in a variable (`size_t len`) once—either tracked while reading or returned by a single call to `strlen` before the loop—so the loop condition `i < len` runs in `O(1)` time per iteration.
+---
+In a single pass over `0 .. len - 1`, map `'a'..'z'` and `'A'..'Z'` into `cnt[26]` and write non-vowels back to `s[out_len++]` (since `out_len <= i`, in-place filtering never overwrites unread characters). Terminate with `s[out_len] = '\0'` before printing.
+=== editorial
+In C, `strlen(s)` does not look up a stored length—it scans from `s` until the terminating `'\0'` byte, taking `O(n)` time. Writing `for (size_t i = 0; i < strlen(s); i++)` while modifying `s` inside the loop forces a full `O(n)` scan on each of the `n` iterations, giving `O(n^2)` total time; for `n = 1 000 000`, that is roughly `10^12` byte inspections. Tracking `len` as the line is read (or caching `size_t len = strlen(s)` once before the loop) keeps the counting and in-place vowel removal pass `O(n)` time and `O(n)` memory.
+=== gen
+const alpha = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,!?-_:;()[]{}';
+const letters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ ';
+return [
+    'Hello, World! 2026\n',
+    '',
+    '\n',
+    'a\n',
+    'aeiouAEIOU\n',
+    'aAzZ yY!09? bcdfghjklmnpqrstvwxz BCDFGHJKLMNPQRSTVWXZ\n',
+    '   0123456789 !@#$%^&*()-_=+[]{}|;:\',.<>/?',
+    r.str(500, alpha) + '\n',
+    r.str(50000, alpha),
+    r.str(1000000, letters) + '\n',
+    'a'.repeat(1000000) + '\n'
+];

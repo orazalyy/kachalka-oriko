@@ -1,0 +1,277 @@
+=== meta
+{"id":"subarrayk","title":"Subarrays with given sum","kg":20,"ch":"12","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Count the number of **non-empty** contiguous subarrays of an integer array `a[1..n]` whose elements sum to `K`. Values in the array may be negative, zero, or positive.
+
+Formally, count all pairs of indices `(l, r)` with `1 <= l <= r <= n` such that `a[l] + a[l+1] + ... + a[r] = K`.
+
+Because elements can be negative, prefix sums are not monotonic and a sliding window does not work. Checking every `(l, r)` pair takes `O(n^2)` time and will exceed the time limit on large inputs; use prefix sums with a hash map (`O(n)` expected time) or sorting (`O(n log n)` worst-case time).
+
+## Input
+
+The first line contains two integers `n` and `K`:
+
+- `0 <= n <= 200 000`
+- `-10^15 <= K <= 10^15`
+
+If `n > 0`, the input continues with `n` integers `a[1], ..., a[n]` (`-10^9 <= a[i] <= 10^9`), separated by spaces or newlines. If `n = 0`, the array is empty and no element integers follow.
+
+## Output
+
+Print a single integer followed by a newline: the number of non-empty contiguous subarrays with sum `K`.
+
+- If `n = 0`, there are no non-empty subarrays, so the output is `0` (even when `K = 0`).
+- Prefix sums can reach `+-2 * 10^14` and the answer can reach `n * (n + 1) / 2 = 20 000 100 000` (when `n = 200 000`, `K = 0`, and all elements are `0`), so use a signed 64-bit integer (`long long`) for both prefix sums and the answer.
+- With the given bounds, every prefix sum `P[i]` and every `P[i] - K` fits in `long long` without signed overflow.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef struct {
+    long long key;
+    long long cnt;
+    unsigned char used;
+} Entry;
+
+static uint64_t hash_ll(long long v) {
+    uint64_t x = (uint64_t)v;
+    x += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+static size_t find_slot(const Entry *tab, size_t mask, long long key) {
+    size_t i = (size_t)hash_ll(key) & mask;
+    while (tab[i].used && tab[i].key != key) {
+        i = (i + 1) & mask;
+    }
+    return i;
+}
+
+int main(void) {
+    int n;
+    long long k;
+    if (scanf("%d %lld", &n, &k) != 2 || n < 0) return 0;
+
+    size_t cap = 16;
+    while (cap < (size_t)n * 2 + 4) cap <<= 1;
+    size_t mask = cap - 1;
+
+    Entry *tab = calloc(cap, sizeof *tab);
+    if (!tab) return 1;
+
+    size_t s0 = find_slot(tab, mask, 0);
+    tab[s0].used = 1;
+    tab[s0].key = 0;
+    tab[s0].cnt = 1;
+
+    long long sum = 0;
+    long long ans = 0;
+
+    for (int i = 0; i < n; i++) {
+        long long x;
+        if (scanf("%lld", &x) != 1) {
+            free(tab);
+            return 1;
+        }
+        sum += x;
+        long long need = sum - k;
+        size_t q = find_slot(tab, mask, need);
+        if (tab[q].used) ans += tab[q].cnt;
+
+        size_t s = find_slot(tab, mask, sum);
+        if (tab[s].used) {
+            tab[s].cnt++;
+        } else {
+            tab[s].used = 1;
+            tab[s].key = sum;
+            tab[s].cnt = 1;
+        }
+    }
+
+    printf("%lld\n", (long long)ans);
+    free(tab);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    long long k;
+    if (scanf("%d %lld", &n, &k) != 2 || n < 0) return 0;
+
+    long long *a = malloc((size_t)(n + 1) * sizeof *a);
+    if (!a) return 1;
+    for (int i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+
+    long long ans = 0;
+    for (int l = 0; l < n; l++) {
+        long long sum = 0;
+        for (int r = l; r < n; r++) {
+            sum += a[r];
+            if (sum == k) ans++;
+        }
+    }
+
+    printf("%lld\n", ans);
+    free(a);
+    return 0;
+}
+=== wrong WA cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    int n;
+    long long k;
+    if (!(std::cin >> n >> k) || n < 0) return 0;
+
+    std::vector<long long> a(n);
+    for (int i = 0; i < n; i++) std::cin >> a[i];
+
+    long long sum = 0;
+    long long ans = 0;
+    int l = 0;
+    for (int r = 0; r < n; r++) {
+        sum += a[r];
+        while (l <= r && sum > k) {
+            sum -= a[l++];
+        }
+        if (l <= r && sum == k) ans++;
+    }
+
+    std::cout << ans << '\n';
+    return 0;
+}
+=== wrong LEAK c
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef struct {
+    long long key;
+    long long cnt;
+    unsigned char used;
+} Entry;
+
+static uint64_t hash_ll(long long v) {
+    uint64_t x = (uint64_t)v;
+    x += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+static size_t find_slot(const Entry *tab, size_t mask, long long key) {
+    size_t i = (size_t)hash_ll(key) & mask;
+    while (tab[i].used && tab[i].key != key) {
+        i = (i + 1) & mask;
+    }
+    return i;
+}
+
+int main(void) {
+    int n;
+    long long k;
+    if (scanf("%d %lld", &n, &k) != 2 || n < 0) return 0;
+
+    size_t cap = 16;
+    while (cap < (size_t)n * 2 + 4) cap <<= 1;
+    size_t mask = cap - 1;
+
+    Entry *tab = calloc(cap, sizeof *tab);
+    if (!tab) return 1;
+
+    size_t s0 = find_slot(tab, mask, 0);
+    tab[s0].used = 1;
+    tab[s0].key = 0;
+    tab[s0].cnt = 1;
+
+    long long sum = 0;
+    long long ans = 0;
+
+    for (int i = 0; i < n; i++) {
+        long long x;
+        if (scanf("%lld", &x) != 1) return 1;
+        sum += x;
+        size_t q = find_slot(tab, mask, sum - k);
+        if (tab[q].used) ans += tab[q].cnt;
+
+        size_t s = find_slot(tab, mask, sum);
+        if (tab[s].used) {
+            tab[s].cnt++;
+        } else {
+            tab[s].used = 1;
+            tab[s].key = sum;
+            tab[s].cnt = 1;
+        }
+    }
+
+    printf("%lld\n", ans);
+    return 0;
+}
+=== mutants
+[["tab[s0].cnt = 1;","tab[s0].cnt = 0;"],["long long need = sum - k;","long long need = sum + k;"],["if (tab[q].used) ans += tab[q].cnt;","if (tab[q].used) ans += 1;"],["tab[s].cnt++;","tab[s].cnt = 1;"],["long long sum = 0;","int sum = 0;"],["long long ans = 0;","int ans = 0;"],["        long long need = sum - k;\n        size_t q = find_slot(tab, mask, need);\n        if (tab[q].used) ans += tab[q].cnt;\n\n        size_t s = find_slot(tab, mask, sum);\n        if (tab[s].used) {\n            tab[s].cnt++;\n        } else {\n            tab[s].used = 1;\n            tab[s].key = sum;\n            tab[s].cnt = 1;\n        }","        size_t s = find_slot(tab, mask, sum);\n        if (tab[s].used) {\n            tab[s].cnt++;\n        } else {\n            tab[s].used = 1;\n            tab[s].key = sum;\n            tab[s].cnt = 1;\n        }\n\n        long long need = sum - k;\n        size_t q = find_slot(tab, mask, need);\n        if (tab[q].used) ans += tab[q].cnt;"]]
+=== hints
+Rewrite the subarray sum a[l..r] as a difference of two prefix sums P[r] - P[l - 1], with P[0] = 0. Why does a sliding window break when negative numbers are allowed?
+---
+As you scan from left to right and hold the current prefix sum P[r], you only need to know how many earlier prefix sums P[l - 1] (with 0 <= l - 1 < r) equal P[r] - K. Store counts of seen prefix sums as you go.
+---
+Seed your hash map (or open-addressing table) with {0: 1} for P[0]. At each step, add x to sum (64-bit), add freq[sum - K] to ans (64-bit) BEFORE incrementing freq[sum], or sort (P[i], i) pairs and binary-search for value P[r] - K with index < r.
+=== editorial
+A subarray `a[l..r]` sums to `K` if and only if `P[r] - P[l - 1] = K`, where `P[0] = 0` and `P[i] = a[1] + ... + a[i]`. Rearranging gives `P[l - 1] = P[r] - K`.
+
+Because `a[i]` can be negative, prefix sums are not monotonic and a sliding window fails. Scanning all `(l, r)` pairs takes `O(n^2)` time, which exceeds the time limit for `n = 200 000`.
+
+Instead, scan left to right while maintaining the current prefix sum `sum` and a frequency table of previously seen prefix sums, seeded with `{0: 1}` for `P[0] = 0`. At each element:
+1. Update `sum += x`.
+2. Add the recorded frequency of `sum - K` to `ans`. Querying **before** inserting `sum` ensures `l - 1 < r`, so empty subarrays are never counted (critical when `K = 0`).
+3. Increment the frequency of `sum`.
+
+Using an open-addressing hash table sized to a power of two larger than `2 * n + 4` with a 64-bit mixer gives `O(n)` expected time and `O(n)` space. Alternatively, sorting `(P[i], i)` pairs and binary-searching for entries with value `P[r] - K` and index `< r` gives `O(n log n)` worst-case time. Both `sum` and `ans` must be signed 64-bit integers (`long long`).
+=== gen
+const a10 = r.ints(200000, -1000000000, 1000000000);
+let k10 = 0;
+for (let i = 50000; i < 150000; i++) k10 += a10[i];
+return [
+  '6 3\n1 2 -1 1 2 0\n',
+  '0 0\n',
+  '1 0\n5\n',
+  '1 -1000000000\n-1000000000\n',
+  '10 5000000000\n1000000000 1000000000 1000000000 1000000000 1000000000 -1000000000 -1000000000 1000000000 1000000000 1000000000\n',
+  '20 0\n' + Array(20).fill('0').join(' ') + '\n',
+  '100 -1000000000000000\n' + r.ints(100, -1000000000, 1000000000).join(' ') + '\n',
+  '50 ' + r.int(-10, 10) + '\n' + r.ints(50, -5, 5).join(' ') + '\n',
+  '5000 ' + r.int(-200, 200) + '\n' + r.ints(5000, -100, 100).join(' ') + '\n',
+  '200000 0\n' + Array(200000).fill('0').join(' ') + '\n',
+  '200000 ' + k10 + '\n' + a10.join(' ') + '\n',
+  '200000 0\n' + r.ints(200000, -3, 3).join(' ') + '\n'
+];

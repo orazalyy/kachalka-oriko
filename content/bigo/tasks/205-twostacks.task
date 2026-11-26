@@ -1,0 +1,508 @@
+=== meta
+{"id":"twostacks","title":"Two-stack queue","kg":20,"ch":"06","langs":["c","cpp"],"tl":2000,"forbid":[{"msg":"Do not include <queue> or <deque>; implement the queue with two stacks.","raw":true,"re":"#\\s*include\\s*<\\s*(queue|deque)\\s*>"}]}
+=== text
+`twostacks.h` declares an opaque queue type and six operations:
+
+```c
+typedef struct queue queue_t;
+
+queue_t *q_create(void);
+void     q_destroy(queue_t *q);
+void     q_push(queue_t *q, int val);
+bool     q_pop(queue_t *q, int *out);
+bool     q_front(queue_t *q, int *out);
+size_t   q_size(const queue_t *q);
+```
+
+Define `struct queue` and implement a FIFO queue using **two stacks** (for example, two dynamic arrays in C, or two `std::vector` / `std::stack` containers in C++). In C++, do not include `<queue>` or `<deque>`.
+
+- `q_create` allocates and returns a new empty queue.
+- `q_destroy` frees all memory owned by `q`; passing `NULL` must be a safe no-op.
+- `q_push` appends `val` to the back of `q`. Values may be any `int`, including `INT_MIN` and `INT_MAX`.
+- `q_pop` removes the front element of `q`. If `q` is empty, it returns `false` and leaves `*out` unchanged. Otherwise, if `out` is not `NULL`, it writes the removed value to `*out`, and returns `true`.
+- `q_front` inspects the front element without removing it. If `q` is empty, it returns `false` and leaves `*out` unchanged. Otherwise, if `out` is not `NULL`, it writes the front value to `*out`, and returns `true`.
+- `q_size` returns the number of elements currently in `q`.
+
+Every operation must run in amortized `O(1)` time. The grader creates multiple independent queues simultaneously (do not use global or static state) and runs up to 2 000 000 operations; moving all elements back and forth on every `pop` or `front` will time out. Free all allocated memory so ASan reports no leaks.
+=== header twostacks.h
+#ifndef TWOSTACKS_H
+#define TWOSTACKS_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+typedef struct queue queue_t;
+
+queue_t *q_create(void);
+void     q_destroy(queue_t *q);
+void     q_push(queue_t *q, int val);
+bool     q_pop(queue_t *q, int *out);
+bool     q_front(queue_t *q, int *out);
+size_t   q_size(const queue_t *q);
+
+#endif
+=== starter c
+#include "twostacks.h"
+
+struct queue {
+    
+};
+
+queue_t *q_create(void) {
+    
+}
+
+void q_destroy(queue_t *q) {
+    
+}
+
+void q_push(queue_t *q, int val) {
+    
+}
+
+bool q_pop(queue_t *q, int *out) {
+    
+}
+
+bool q_front(queue_t *q, int *out) {
+    
+}
+
+size_t q_size(const queue_t *q) {
+    
+}
+=== starter cpp
+#include "twostacks.h"
+
+struct queue {
+    
+};
+
+queue_t *q_create(void) {
+    
+}
+
+void q_destroy(queue_t *q) {
+    
+}
+
+void q_push(queue_t *q, int val) {
+    
+}
+
+bool q_pop(queue_t *q, int *out) {
+    
+}
+
+bool q_front(queue_t *q, int *out) {
+    
+}
+
+size_t q_size(const queue_t *q) {
+    
+}
+=== grader
+#include "twostacks.h"
+#ifdef __cplusplus
+#include "solution.cpp"
+#else
+#include "solution.c"
+#endif
+
+#include <stdint.h>
+#include <stdio.h>
+
+int main(void) {
+    queue_t *q[2];
+    q[0] = q_create();
+    q[1] = q_create();
+    if (!q[0] || !q[1]) {
+        q_destroy(q[0]);
+        q_destroy(q[1]);
+        return 1;
+    }
+    queue_t *cur = q[0];
+    char op;
+    while (scanf(" %c", &op) == 1) {
+        if (op == 'w') {
+            int k;
+            if (scanf("%d", &k) != 1 || (k != 0 && k != 1)) break;
+            cur = q[k];
+        } else if (op == '+') {
+            int v;
+            if (scanf("%d", &v) != 1) break;
+            q_push(cur, v);
+        } else if (op == '-') {
+            int out = -777;
+            bool ok = q_pop(cur, &out);
+            printf("- %d %d\n", (int)ok, out);
+        } else if (op == 'n') {
+            bool ok = q_pop(cur, NULL);
+            printf("n %d\n", (int)ok);
+        } else if (op == 'f') {
+            int out = -777;
+            bool ok = q_front(cur, &out);
+            printf("f %d %d\n", (int)ok, out);
+        } else if (op == 'g') {
+            bool ok = q_front(cur, NULL);
+            printf("g %d\n", (int)ok);
+        } else if (op == 's') {
+            printf("s %zu\n", q_size(cur));
+        } else if (op == 'A') {
+            long cnt;
+            unsigned int seed;
+            if (scanf("%ld %u", &cnt, &seed) != 2) break;
+            uint32_t u = seed;
+            for (long i = 0; i < cnt; i++) {
+                u = u * 1664525u + 1013904223u;
+                int val = (int)(u & 0x7fffffffu) - 1073741824;
+                q_push(cur, val);
+            }
+        } else if (op == 'D') {
+            long cnt;
+            if (scanf("%ld", &cnt) != 1) break;
+            long ok_cnt = 0;
+            uint64_t h = 0;
+            for (long i = 0; i < cnt; i++) {
+                int out = -777;
+                bool ok = q_pop(cur, &out);
+                if (ok) ok_cnt++;
+                h = h * 1315423911ULL + (ok ? (uint64_t)(uint32_t)out + 1ULL : 0ULL);
+            }
+            printf("D %ld %llu\n", ok_cnt, (unsigned long long)h);
+        } else if (op == 'F') {
+            long cnt;
+            if (scanf("%ld", &cnt) != 1) break;
+            long ok_cnt = 0;
+            uint64_t h = 0;
+            for (long i = 0; i < cnt; i++) {
+                int out = -777;
+                bool ok = q_front(cur, &out);
+                if (ok) ok_cnt++;
+                h = h * 1315423911ULL + (ok ? (uint64_t)(uint32_t)out + 1ULL : 0ULL);
+            }
+            printf("F %ld %llu\n", ok_cnt, (unsigned long long)h);
+        } else if (op == 'M') {
+            long cnt;
+            unsigned int seed;
+            if (scanf("%ld %u", &cnt, &seed) != 2) break;
+            uint32_t u = seed;
+            uint64_t h = 0;
+            for (long i = 0; i < cnt; i++) {
+                u = u * 1664525u + 1013904223u;
+                uint32_t r = (u >> 16) % 10u;
+                if (r < 4u) {
+                    int val = (int)(u & 0x7fffffffu) - 1073741824;
+                    q_push(cur, val);
+                } else if (r < 7u) {
+                    int out = -777;
+                    bool ok = q_pop(cur, &out);
+                    h = h * 1315423911ULL + (ok ? (uint64_t)(uint32_t)out + 1ULL : 1234567ULL);
+                } else if (r < 9u) {
+                    int out = -777;
+                    bool ok = q_front(cur, &out);
+                    h = h * 1315423911ULL + (ok ? (uint64_t)(uint32_t)out + 2ULL : 7654321ULL);
+                } else {
+                    h = h * 1315423911ULL + (uint64_t)q_size(cur) + 3ULL;
+                }
+            }
+            printf("M %llu %zu\n", (unsigned long long)h, q_size(cur));
+        }
+    }
+    printf("end %zu %zu\n", q_size(q[0]), q_size(q[1]));
+    q_destroy(q[0]);
+    q_destroy(q[1]);
+    q_destroy(NULL);
+    return 0;
+}
+=== solution c
+#include "twostacks.h"
+#include <stdlib.h>
+
+struct stack {
+    int *data;
+    size_t len;
+    size_t cap;
+};
+
+struct queue {
+    struct stack in;
+    struct stack out;
+};
+
+static void st_push(struct stack *s, int val) {
+    if (s->len == s->cap) {
+        size_t ncap = s->cap ? s->cap * 2 : 8;
+        int *p = realloc(s->data, ncap * sizeof *p);
+        if (!p) abort();
+        s->data = p;
+        s->cap = ncap;
+    }
+    s->data[s->len++] = val;
+}
+
+static int st_pop(struct stack *s) {
+    return s->data[--s->len];
+}
+
+static void pour(struct queue *q) {
+    if (q->out.len == 0) {
+        while (q->in.len > 0) {
+            st_push(&q->out, st_pop(&q->in));
+        }
+    }
+}
+
+queue_t *q_create(void) {
+    queue_t *q = calloc(1, sizeof *q);
+    return q;
+}
+
+void q_destroy(queue_t *q) {
+    if (!q) return;
+    free(q->in.data);
+    free(q->out.data);
+    free(q);
+}
+
+void q_push(queue_t *q, int val) {
+    st_push(&q->in, val);
+}
+
+bool q_pop(queue_t *q, int *out) {
+    pour(q);
+    if (q->out.len == 0) return false;
+    int v = st_pop(&q->out);
+    if (out) *out = v;
+    return true;
+}
+
+bool q_front(queue_t *q, int *out) {
+    pour(q);
+    if (q->out.len == 0) return false;
+    if (out) *out = q->out.data[q->out.len - 1];
+    return true;
+}
+
+size_t q_size(const queue_t *q) {
+    return q->in.len + q->out.len;
+}
+=== wrong TL cpp
+#include "twostacks.h"
+#include <vector>
+
+struct queue {
+    std::vector<int> in;
+    std::vector<int> out;
+};
+
+queue_t *q_create(void) {
+    return new queue();
+}
+
+void q_destroy(queue_t *q) {
+    delete q;
+}
+
+void q_push(queue_t *q, int val) {
+    q->in.push_back(val);
+}
+
+bool q_pop(queue_t *q, int *out) {
+    if (q->in.empty()) return false;
+    while (!q->in.empty()) {
+        q->out.push_back(q->in.back());
+        q->in.pop_back();
+    }
+    int v = q->out.back();
+    q->out.pop_back();
+    while (!q->out.empty()) {
+        q->in.push_back(q->out.back());
+        q->out.pop_back();
+    }
+    if (out) *out = v;
+    return true;
+}
+
+bool q_front(queue_t *q, int *out) {
+    if (q->in.empty()) return false;
+    while (!q->in.empty()) {
+        q->out.push_back(q->in.back());
+        q->in.pop_back();
+    }
+    int v = q->out.back();
+    while (!q->out.empty()) {
+        q->in.push_back(q->out.back());
+        q->out.pop_back();
+    }
+    if (out) *out = v;
+    return true;
+}
+
+size_t q_size(const queue_t *q) {
+    return q->in.size();
+}
+=== wrong WA c
+#include "twostacks.h"
+#include <stdlib.h>
+
+struct stack {
+    int *data;
+    size_t len;
+    size_t cap;
+};
+
+struct queue {
+    struct stack in;
+    struct stack out;
+};
+
+static void st_push(struct stack *s, int val) {
+    if (s->len == s->cap) {
+        size_t ncap = s->cap ? s->cap * 2 : 8;
+        int *p = realloc(s->data, ncap * sizeof *p);
+        if (!p) abort();
+        s->data = p;
+        s->cap = ncap;
+    }
+    s->data[s->len++] = val;
+}
+
+static void pour(struct queue *q) {
+    while (q->in.len > 0) {
+        st_push(&q->out, q->in.data[--q->in.len]);
+    }
+}
+
+queue_t *q_create(void) {
+    return calloc(1, sizeof(struct queue));
+}
+
+void q_destroy(queue_t *q) {
+    if (!q) return;
+    free(q->in.data);
+    free(q->out.data);
+    free(q);
+}
+
+void q_push(queue_t *q, int val) {
+    st_push(&q->in, val);
+}
+
+bool q_pop(queue_t *q, int *out) {
+    pour(q);
+    if (q->out.len == 0) return false;
+    int v = q->out.data[--q->out.len];
+    if (out) *out = v;
+    return true;
+}
+
+bool q_front(queue_t *q, int *out) {
+    pour(q);
+    if (q->out.len == 0) return false;
+    if (out) *out = q->out.data[q->out.len - 1];
+    return true;
+}
+
+size_t q_size(const queue_t *q) {
+    return q->in.len + q->out.len;
+}
+=== wrong LEAK c
+#include "twostacks.h"
+#include <stdlib.h>
+
+struct stack {
+    int *data;
+    size_t len;
+    size_t cap;
+};
+
+struct queue {
+    struct stack in;
+    struct stack out;
+};
+
+static void st_push(struct stack *s, int val) {
+    if (s->len == s->cap) {
+        size_t ncap = s->cap ? s->cap * 2 : 8;
+        int *p = realloc(s->data, ncap * sizeof *p);
+        if (!p) abort();
+        s->data = p;
+        s->cap = ncap;
+    }
+    s->data[s->len++] = val;
+}
+
+static void pour(struct queue *q) {
+    if (q->out.len == 0) {
+        while (q->in.len > 0) {
+            st_push(&q->out, q->in.data[--q->in.len]);
+        }
+    }
+}
+
+queue_t *q_create(void) {
+    return calloc(1, sizeof(struct queue));
+}
+
+void q_destroy(queue_t *q) {
+    free(q);
+}
+
+void q_push(queue_t *q, int val) {
+    st_push(&q->in, val);
+}
+
+bool q_pop(queue_t *q, int *out) {
+    pour(q);
+    if (q->out.len == 0) return false;
+    int v = q->out.data[--q->out.len];
+    if (out) *out = v;
+    return true;
+}
+
+bool q_front(queue_t *q, int *out) {
+    pour(q);
+    if (q->out.len == 0) return false;
+    if (out) *out = q->out.data[q->out.len - 1];
+    return true;
+}
+
+size_t q_size(const queue_t *q) {
+    return q->in.len + q->out.len;
+}
+=== mutants
+[["if (q->out.len == 0) {","if (1) {"],["int v = st_pop(&q->out);\n    if (out) *out = v;","st_pop(&q->out);"],["if (out) *out = q->out.data[q->out.len - 1];","if (out) *out = q->out.data[0];"],["return q->in.len + q->out.len;","return q->out.len;"],["free(q->in.data);\n    free(q->out.data);","free(q->out.data);"],["bool q_front(queue_t *q, int *out) {\n    pour(q);","bool q_front(queue_t *q, int *out) {"],["if (!q) return;",""],["size_t ncap = s->cap ? s->cap * 2 : 8;","size_t ncap = s->cap + 8;"]]
+=== hints
+Keep two stacks: an input stack `in` where every `q_push` appends, and an output stack `out` whose top is the front of the queue whenever `out` is non-empty.
+---
+Never move elements from `in` to `out` while `out` still has elements—doing so would put newer elements on top of older ones. Only pour `in` into `out` when `out` is empty.
+---
+Each element is pushed onto `in` once, moved to `out` at most once, and popped from `out` at most once. That gives at most 3 stack operations per element, or amortized `O(1)` per queue operation.
+=== editorial
+Keep two stacks: `in` for newly pushed elements and `out` for elements ready to leave at the front. `q_push` always pushes onto `in`. Whenever `q_pop` or `q_front` needs the front element and `out` is empty, it pops every element from `in` and pushes it onto `out`, reversing their order so the oldest element ends up on top of `out`. Crucially, never pour `in` into `out` while `out` is still non-empty, or newer items will bury older ones.
+
+Each element is pushed onto `in` once, moved to `out` at most once, and popped from `out` at most once—at most 3 stack operations per element, giving amortized `O(1)` time per queue operation (with doubling capacity in the underlying dynamic arrays). Moving elements back on every `pop` or `front` degrades to `O(n)` per operation and times out on 2 000 000 operations.
+=== gen
+const randOps = (n) => {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const op = r.pick(['+', '+', '+', '-', 'f', 's', 'w', 'n', 'g']);
+    if (op === '+') out.push(`+ ${r.int(-1000000000, 1000000000)}`);
+    else if (op === 'w') out.push(`w ${r.int(0, 1)}`);
+    else out.push(op);
+  }
+  return `${out.join('\n')}\n`;
+};
+return [
+  '+ 10\n+ 20\ns\nf\n+ 30\n-\n-\nf\n-\n-\ns\n',
+  '',
+  '-\nn\nf\ng\ns\nw 1\n-\nf\ns\nw 0\n+ 42\ng\nf\nn\n-\ns\n',
+  '+ -2147483648\n+ 2147483647\n+ 0\n+ -1\nw 1\n+ 99\n+ 100\ns\nf\nw 0\ns\n-\n-\n-\n-\n-\nw 1\n-\ns\n',
+  '+ 1\n+ 2\n-\n+ 3\n+ 4\ns\nf\n-\nf\n+ 5\n-\n-\n-\n-\n',
+  randOps(200),
+  randOps(5000),
+  `A 1000000 ${r.int(1, 1000000)}\nD 1000000\n`,
+  `A 500000 ${r.int(1, 1000000)}\nF 1000000\nD 500000\n`,
+  `M 1000000 ${r.int(1, 1000000)}\nw 1\nM 1000000 ${r.int(1, 1000000)}\n`
+];

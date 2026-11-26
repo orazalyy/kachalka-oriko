@@ -1,0 +1,172 @@
+=== meta
+{"id":"divisors","title":"Divisor counts","kg":15,"ch":"04","langs":["c","cpp"],"samples":1,"tl":1000}
+=== text
+For each integer `i` from `1` to `n`, let `d(i)` denote the number of positive divisors of `i` (including `1` and `i` itself).
+
+Given `n`, compute two values:
+
+- `best`: the integer `i` in `1..n` that has the largest `d(i)`. If several integers in `1..n` share the maximum number of divisors, pick the **smallest** such `i`.
+- `total`: the sum `d(1) + d(2) + ... + d(n)`, computed and printed as a 64-bit integer.
+
+For example, when `n = 6`, the counts `d(1)..d(6)` are `1, 2, 2, 3, 2, 4`, so `best = 6` and `total = 14`.
+
+### Input
+
+The input is either empty (zero bytes or whitespace only) or contains a single integer `n` (`1 <= n <= 1 000 000`), possibly with leading or trailing whitespace.
+
+### Output
+
+- If the input is empty, print `0 0` followed by a newline.
+- Otherwise, print a single line containing `best` and `total` separated by a single space, followed by a newline.
+
+### Constraints & complexity
+
+`1 <= n <= 1 000 000` when the input is non-empty. Naive `O(n^2)` counting and unoptimized `O(n sqrt(n))` trial division will exceed the time limit for `n = 1 000 000`. Design an `O(n log n)` algorithm that stays well within the 256 MB memory limit, avoids stack overflow from large local arrays, and frees all allocated memory before exiting.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n < 1) {
+        printf("0 0\n");
+        return 0;
+    }
+
+    int *d = calloc((size_t)n + 1, sizeof *d);
+    if (!d) {
+        return 1;
+    }
+
+    for (int i = 1; i <= n; i++) {
+        for (int j = i; j <= n; j += i) {
+            d[j]++;
+        }
+    }
+
+    int best = 1;
+    long long total = 0;
+    for (int i = 1; i <= n; i++) {
+        total += d[i];
+        if (d[i] > d[best]) {
+            best = i;
+        }
+    }
+
+    printf("%d %lld\n", best, total);
+    free(d);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n < 1) {
+        printf("0 0\n");
+        return 0;
+    }
+    int best = 1, best_d = 1;
+    long long total = 0;
+    for (int i = 1; i <= n; i++) {
+        int cnt = 0;
+        for (int d = 1; (long long)d * d <= i; d++) {
+            if (i % d == 0) {
+                cnt += ((long long)d * d == i) ? 1 : 2;
+            }
+        }
+        total += cnt;
+        if (cnt > best_d) {
+            best_d = cnt;
+            best = i;
+        }
+    }
+    printf("%d %lld\n", best, total);
+    return 0;
+}
+=== wrong WA cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    int n;
+    if (!(std::cin >> n) || n < 1) {
+        std::cout << "0 0\n";
+        return 0;
+    }
+    std::vector<int> d(n + 1, 0);
+    for (int i = 1; i <= n; i++) {
+        for (int j = i; j <= n; j += i) {
+            d[j]++;
+        }
+    }
+    int best = 1;
+    long long total = 0;
+    for (int i = 1; i <= n; i++) {
+        total += d[i];
+        if (d[i] >= d[best]) {
+            best = i;
+        }
+    }
+    std::cout << best << ' ' << total << '\n';
+    return 0;
+}
+=== wrong RE c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n < 1) {
+        printf("0 0\n");
+        return 0;
+    }
+    int *d = calloc((size_t)n, sizeof *d);
+    if (!d) {
+        return 1;
+    }
+    for (int i = 1; i <= n; i++) {
+        for (int j = i; j <= n; j += i) {
+            d[j]++;
+        }
+    }
+    int best = 1;
+    long long total = 0;
+    for (int i = 1; i <= n; i++) {
+        total += d[i];
+        if (d[i] > d[best]) {
+            best = i;
+        }
+    }
+    printf("%d %lld\n", best, total);
+    free(d);
+    return 0;
+}
+=== mutants
+[["if (d[i] > d[best])","if (d[i] >= d[best])"],["for (int j = i; j <= n; j += i)","for (int j = i; j < n; j += i)"],["for (int i = 1; i <= n; i++) {\n        for (int j = i;","for (int i = 1; i < n; i++) {\n        for (int j = i;"],["j += i","j++"],["calloc((size_t)n + 1, sizeof *d)","calloc((size_t)n, sizeof *d)"],["best = i;","best = d[i];"],["    free(d);\n    return 0;","    return 0;"],["for (int i = 1; i <= n; i++) {\n        total += d[i];","for (int i = 2; i <= n; i++) {\n        total += d[i];"]]
+=== hints
+Instead of asking how many divisors each number `i` has, flip the question: for each potential divisor `k`, which numbers in `1..n` does `k` divide?
+---
+Every `k` from `1` to `n` divides its multiples `k, 2k, 3k, ... <= n`. The total number of increments across all `k` is the harmonic sum `n/1 + n/2 + ... + n/n = O(n log n)`.
+---
+Handle empty input by printing `0 0` when reading `n` fails. Otherwise allocate `int *d = calloc((size_t)n + 1, sizeof *d);`, increment `d[j]` for multiples `j` of `i`, scan `1..n` with strict `>` (`d[i] > d[best]`) so ties keep the smallest index, accumulate the sum in `long long`, and free `d` before exit.
+=== editorial
+If `scanf` finds no integer (empty or whitespace-only input), output `0 0` and exit. Otherwise, iterating over each `i` from `1` to `n` and testing divisors up to `sqrt(i)` performs `sum_{i=1}^n floor(sqrt(i)) ≈ (2/3) n^(3/2)` integer divisions, which is roughly `6.7 * 10^8` divisions for `n = 1 000 000` and times out. Reversing the loop—fixing each divisor `k` from `1` to `n` and incrementing `d[j]` at every multiple `j = k, 2k, 3k, ... <= n`—performs `sum_{k=1}^n floor(n / k) = O(n log n)` additions (`~1.4 * 10^7` steps for `n = 1 000 000`) and uses no division at all. Use `calloc` for `n + 1` elements so `4 MB` lives on the heap rather than the stack, break ties with strict `>` so the smallest index wins, sum into a 64-bit integer, and free the array before exit.
+=== gen
+return ['6\n', '1\n', '', '   \n\t  \n', '3\n', '  100  \n', String(r.int(50, 500)) + '\n', String(r.int(5000, 50000)) + '\n', String(r.int(800000, 999999)) + '\n', '1000000\n'];

@@ -1,0 +1,230 @@
+=== meta
+{"id":"diff","title":"Difference array","kg":10,"ch":"12","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+You start with an array `a` of `n` integers, all initially `0`, indexed from `0` to `n - 1`.
+
+You are given `q` range-addition queries. Each query consists of three integers `l`, `r`, and `v`, and adds `v` to every element `a[i]` with `l <= i <= r`. After all `q` queries have been processed, print the final array.
+
+Updating every element from `l` to `r` directly takes up to `n` steps per query, or `O(n * q)` time in the worst case, which exceeds the time limit. To solve the problem in `O(n + q)` time, record each update in `O(1)` time using a **difference array**, then take prefix sums once at the end.
+
+### Input
+
+The first line contains two integers `n` and `q`:
+- `1 <= n <= 200 000`
+- `0 <= q <= 200 000`
+
+Each of the next `q` lines contains three integers `l`, `r`, and `v`:
+- `0 <= l <= r < n`
+- `-1 000 000 000 <= v <= 1 000 000 000`
+
+### Output
+
+Print the `n` final elements of `a` on one line, separated by single spaces, followed by a newline.
+
+### Edge cases and types
+
+- `v` may be positive, negative, or `0`.
+- Sums of updates at an index can reach `+-2 * 10^14`, which overflows 32-bit `int`; use 64-bit signed integers (`long long`).
+- Queries may overlap, repeat, cover a single element (`l = r`), or cover the whole array (`l = 0, r = n - 1`).
+- If `q = 0`, no updates are applied and all `n` printed numbers are `0`.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n, q;
+    if (scanf("%d %d", &n, &q) != 2) return 0;
+    long long *diff = calloc((size_t)n + 1, sizeof *diff);
+    if (!diff) return 1;
+
+    for (int i = 0; i < q; i++) {
+        int l, r;
+        long long v;
+        if (scanf("%d %d %lld", &l, &r, &v) != 3) {
+            free(diff);
+            return 1;
+        }
+        diff[l] += v;
+        diff[r + 1] -= v;
+    }
+
+    long long cur = 0;
+    for (int i = 0; i < n; i++) {
+        cur += diff[i];
+        if (i > 0) putchar(' ');
+        printf("%lld", cur);
+    }
+    putchar('\n');
+
+    free(diff);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n, q;
+    if (scanf("%d %d", &n, &q) != 2) return 0;
+    long long *a = calloc(n ? (size_t)n : 1, sizeof *a);
+    if (!a) return 1;
+
+    for (int i = 0; i < q; i++) {
+        int l, r;
+        long long v;
+        if (scanf("%d %d %lld", &l, &r, &v) != 3) {
+            free(a);
+            return 1;
+        }
+        for (int j = l; j <= r; j++) a[j] += v;
+    }
+
+    for (int i = 0; i < n; i++) {
+        if (i > 0) putchar(' ');
+        printf("%lld", a[i]);
+    }
+    putchar('\n');
+    free(a);
+    return 0;
+}
+=== wrong WA cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    int n, q;
+    if (!(std::cin >> n >> q)) return 0;
+    std::vector<long long> diff(n + 1, 0);
+
+    for (int i = 0; i < q; i++) {
+        int l, r;
+        long long v;
+        std::cin >> l >> r >> v;
+        diff[l] += v;
+        diff[r] -= v;
+    }
+
+    long long cur = 0;
+    for (int i = 0; i < n; i++) {
+        cur += diff[i];
+        if (i > 0) std::cout << ' ';
+        std::cout << cur;
+    }
+    std::cout << '\n';
+    return 0;
+}
+=== wrong RE c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n, q;
+    if (scanf("%d %d", &n, &q) != 2) return 0;
+    long long *diff = calloc(n ? (size_t)n : 1, sizeof *diff);
+    if (!diff) return 1;
+
+    for (int i = 0; i < q; i++) {
+        int l, r;
+        long long v;
+        if (scanf("%d %d %lld", &l, &r, &v) != 3) {
+            free(diff);
+            return 1;
+        }
+        diff[l] += v;
+        diff[r + 1] -= v;
+    }
+
+    long long cur = 0;
+    for (int i = 0; i < n; i++) {
+        cur += diff[i];
+        if (i > 0) putchar(' ');
+        printf("%lld", cur);
+    }
+    putchar('\n');
+    free(diff);
+    return 0;
+}
+=== mutants
+[["diff[r + 1] -= v;","diff[r] -= v;"],["diff[r + 1] -= v;","diff[r + 1] += v;"],["diff[r + 1] -= v;","diff[r + 1] = -v;"],["diff[l] += v;","diff[l] = v;"],["cur += diff[i];","cur = diff[i];"],["calloc((size_t)n + 1, sizeof *diff)","calloc((size_t)n, sizeof *diff)"],["for (int i = 0; i < q; i++)","for (int i = 0; i < q - 1; i++)"],["for (int i = 0; i < n; i++)","for (int i = 1; i <= n; i++)"]]
+=== hints
+Think about how the difference between adjacent elements `a[i] - a[i - 1]` changes when you add `v` to every element in `[l, r]`.
+---
+Each query only modifies two positions in a difference array: add `v` at `l` and subtract `v` at `r + 1`.
+---
+Allocate `n + 1` zero-initialized `long long` entries so `r + 1` is always in bounds when `r = n - 1`. After all `q` updates, print the running prefix sum `cur += diff[i]` for `i = 0` to `n - 1`.
+=== editorial
+Updating all `r - l + 1` elements per query takes `O(n)` time per update and `O(n * q)` overall, which times out when `n, q = 200 000`.
+
+Instead, maintain a difference array `diff` of length `n + 1` initialized to `0`, where `diff[0] = a[0]` and `diff[i] = a[i] - a[i - 1]` for `1 <= i < n`. Adding `v` to `a[l..r]` increases `a[l] - a[l - 1]` by `v` and decreases `a[r + 1] - a[r]` by `v`, while leaving all differences inside `[l + 1, r]` unchanged. Each query therefore takes `O(1)` time:
+
+```c
+diff[l] += v;
+diff[r + 1] -= v;
+```
+
+Allocating `n + 1` elements guarantees `diff[r + 1]` is in bounds even when `r = n - 1`. After all `q` queries, a single left-to-right prefix sum `cur += diff[i]` recovers `a[i]` in `O(n)` time, for `O(n + q)` total time and `O(n)` space. Because up to `200 000` updates of `+-10^9` can overlap, `diff` and `cur` must use 64-bit signed integers (`long long`).
+=== gen
+const rnd = (n, q, lo, hi) => {
+  const lines = [`${n} ${q}`];
+  for (let i = 0; i < q; i++) {
+    let a = r.int(0, n - 1), b = r.int(0, n - 1);
+    if (a > b) { const t = a; a = b; b = t; }
+    lines.push(`${a} ${b} ${r.int(lo, hi)}`);
+  }
+  return lines.join('\n') + '\n';
+};
+const stress = (n, q) => {
+  const lines = [`${n} ${q}`];
+  for (let i = 0; i < q; i++) {
+    const mode = i % 4;
+    let a, b;
+    if (mode === 0) { a = 0; b = n - 1; }
+    else if (mode === 1) { a = r.int(0, n - 1); b = a; }
+    else if (mode === 2) { a = 0; b = r.int(0, n - 1); }
+    else { a = r.int(0, n - 1); b = n - 1; }
+    lines.push(`${a} ${b} ${r.int(-1000000000, 1000000000)}`);
+  }
+  return lines.join('\n') + '\n';
+};
+const maxCase = () => {
+  const n = 200000, q = 200000;
+  const lines = [`${n} ${q}`];
+  for (let i = 0; i < q; i++) {
+    const a = r.int(0, 99);
+    const b = r.int(199900, n - 1);
+    const v = i < 150000 ? 1000000000 : r.int(-1000000000, 1000000000);
+    lines.push(`${a} ${b} ${v}`);
+  }
+  return lines.join('\n') + '\n';
+};
+return [
+  '5 3\n1 3 4\n0 2 -2\n3 4 10\n',
+  '1 0\n',
+  '6 0\n',
+  '1 4\n0 0 5\n0 0 -2\n0 0 0\n0 0 1000000000\n',
+  '4 8\n0 3 1000000000\n0 3 1000000000\n0 3 1000000000\n1 2 -1000000000\n1 2 -1000000000\n1 2 -1000000000\n0 0 -1000000000\n3 3 1000000000\n',
+  rnd(50, 80, -1000, 1000),
+  rnd(2000, 3000, -1000000000, 1000000000),
+  stress(50000, 40000),
+  rnd(200000, 60000, -1000000000, 1000000000),
+  maxCase(),
+];

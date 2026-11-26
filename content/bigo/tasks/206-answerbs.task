@@ -1,0 +1,246 @@
+=== meta
+{"id":"answerbs","title":"Minimize the largest part","kg":20,"ch":"12","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+You are given an array of `n` positive integers `a_1, a_2, ..., a_n` and an integer `k`. Split the array into **at most `k`** contiguous parts so that the largest sum among the parts is as small as possible.
+
+Every element must belong to one part, preserving order. Parts may be empty; an empty part has sum `0`. In particular, if `n = 0`, the array is empty and the minimum largest part sum is `0`.
+
+### Input
+
+The first line contains two integers `n` and `k` (`0 <= n <= 200 000`, `1 <= k <= 200 000`).
+
+If `n > 0`, the second line contains `n` positive integers `a_1, a_2, ..., a_n` (`1 <= a_i <= 1 000 000 000`), separated by spaces. If `n = 0`, no array elements follow.
+
+### Output
+
+Print a single integer: the minimum possible value of the maximum part sum.
+
+### Notes and Constraints
+
+- Since `n` can be `200 000` and each element up to `1 000 000 000`, the total sum can reach `200 000 000 000 000`, which does not fit in a 32-bit `int`. Use a 64-bit integer type (`long long`).
+- If `k >= n` and `n > 0`, each element can form its own part, so the answer is the largest element.
+- An `O(n^2 k)` dynamic programming solution or exhaustive search is too slow for `n = 200 000`. Aim for `O(n log S)` time, where `S` is the sum of all elements, and `O(n)` memory.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+static int feasible(const long long *a, int n, int k, long long limit) {
+    long long sum = 0;
+    int parts = 1;
+    for (int i = 0; i < n; i++) {
+        if (sum + a[i] > limit) {
+            parts++;
+            sum = a[i];
+        } else {
+            sum += a[i];
+        }
+    }
+    return parts <= k;
+}
+
+int main(void) {
+    int n, k;
+    if (scanf("%d %d", &n, &k) != 2) return 0;
+    if (n == 0) {
+        puts("0");
+        return 0;
+    }
+    long long *a = malloc((size_t)n * sizeof *a);
+    if (!a) return 1;
+    long long lo = 0, hi = 0;
+    for (int i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+        if (a[i] > lo) lo = a[i];
+        hi += a[i];
+    }
+    while (lo < hi) {
+        long long mid = lo + (hi - lo) / 2;
+        if (feasible(a, n, k, mid)) hi = mid;
+        else lo = mid + 1;
+    }
+    printf("%lld\n", lo);
+    free(a);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n, k;
+    if (scanf("%d %d", &n, &k) != 2) return 0;
+    if (n == 0) {
+        puts("0");
+        return 0;
+    }
+    if (k > n) k = n;
+    long long *pref = calloc((size_t)n + 1, sizeof *pref);
+    long long *dp = malloc(((size_t)n + 1) * sizeof *dp);
+    long long *ndp = malloc(((size_t)n + 1) * sizeof *ndp);
+    if (!pref || !dp || !ndp) {
+        free(pref); free(dp); free(ndp);
+        return 1;
+    }
+    for (int i = 1; i <= n; i++) {
+        long long x;
+        if (scanf("%lld", &x) != 1) {
+            free(pref); free(dp); free(ndp);
+            return 1;
+        }
+        pref[i] = pref[i - 1] + x;
+    }
+    const long long INF = (long long)4e18;
+    for (int i = 0; i <= n; i++) dp[i] = pref[i];
+    for (int p = 2; p <= k; p++) {
+        ndp[0] = 0;
+        for (int i = 1; i <= n; i++) {
+            long long best = INF;
+            for (int j = 0; j < i; j++) {
+                long long tail = pref[i] - pref[j];
+                long long cur = dp[j] > tail ? dp[j] : tail;
+                if (cur < best) best = cur;
+            }
+            ndp[i] = best;
+        }
+        for (int i = 0; i <= n; i++) dp[i] = ndp[i];
+    }
+    printf("%lld\n", dp[n]);
+    free(pref);
+    free(dp);
+    free(ndp);
+    return 0;
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n, k;
+    if (scanf("%d %d", &n, &k) != 2) return 0;
+    if (n == 0) {
+        puts("0");
+        return 0;
+    }
+    long long *a = malloc((size_t)n * sizeof *a);
+    if (!a) return 1;
+    long long sum = 0;
+    for (int i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+        sum += a[i];
+    }
+    long long target = (sum + k - 1) / k;
+    long long cur = 0, ans = 0;
+    int used = 1;
+    for (int i = 0; i < n; i++) {
+        if (used < k && cur > 0 && cur + a[i] > target) {
+            if (cur > ans) ans = cur;
+            cur = a[i];
+            used++;
+        } else {
+            cur += a[i];
+        }
+    }
+    if (cur > ans) ans = cur;
+    printf("%lld\n", ans);
+    free(a);
+    return 0;
+}
+=== wrong RE c
+#include <stdio.h>
+#include <stdlib.h>
+
+static int feasible(const int *a, int n, int k, int limit) {
+    int sum = 0, parts = 1;
+    for (int i = 0; i < n; i++) {
+        if (sum + a[i] > limit) {
+            parts++;
+            sum = a[i];
+        } else {
+            sum += a[i];
+        }
+    }
+    return parts <= k;
+}
+
+int main(void) {
+    int n, k;
+    if (scanf("%d %d", &n, &k) != 2) return 0;
+    if (n == 0) {
+        puts("0");
+        return 0;
+    }
+    int *a = malloc((size_t)n * sizeof *a);
+    if (!a) return 1;
+    int lo = 0, hi = 0;
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+        if (a[i] > lo) lo = a[i];
+        hi += a[i];
+    }
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (feasible(a, n, k, mid)) hi = mid;
+        else lo = mid + 1;
+    }
+    printf("%d\n", lo);
+    free(a);
+    return 0;
+}
+=== mutants
+[["if (a[i] > lo) lo = a[i];","lo = 1;"],["hi += a[i];","hi = 1000000000LL;"],["if (sum + a[i] > limit)","if (sum + a[i] >= limit)"],["int parts = 1;","int parts = 0;"],["if (feasible(a, n, k, mid)) hi = mid;","if (feasible(a, n, k, mid)) hi = mid - 1;"],["else lo = mid + 1;","else lo = mid;"],["return parts <= k;","return parts == k;"],["sum = a[i];","sum = 0;"]]
+=== hints
+Instead of searching directly for the optimal split, turn the problem into a yes/no question: given a cap `M`, can we split the array into at most `k` parts so that no part exceeds `M`?
+---
+The feasibility predicate is monotonic: if a cap `M` works, every larger cap works as well. The minimum valid `M` lies between `max(a_i)` and `sum(a_i)`.
+---
+To check a fixed `M` in `O(n)` time, sweep left to right greedily adding elements to the current part; whenever `current_sum + a[i] > M`, start a new part (`parts++`, `current_sum = a[i]`). Accept `M` if `parts <= k`.
+=== editorial
+The optimal largest part sum `M` is monotonic: if `n` elements can be split into at most `k` parts of sum at most `M`, they can also be split with any cap `M' > M`. For `n = 0`, the answer is `0`. For `n > 0`, `M` must be at least `max(a_i)` (every element must fit in some part) and at most `sum(a_i)` (all elements in one part).
+
+We binary search `M` in `[max(a_i), sum(a_i)]`. To test a candidate `M` in `O(n)` time, sweep from left to right keeping the running sum `sum` of the current part. Greedily keep adding `a[i]` while `sum + a[i] <= M`; otherwise increment the part counter and start a new part with `sum = a[i]`. Delaying a cut as long as possible never increases the number of parts needed for the remaining suffix, so the greedy check finds the minimum number of parts for cap `M`. The cap `M` is feasible if and only if `parts <= k`.
+
+Using 64-bit integers (`long long`) prevents overflow on sums up to `2e14`. With `S = sum(a_i)`, binary search runs at most `ceil(log2(S)) <= 48` iterations, giving `O(n log S)` time and `O(n)` space.
+=== gen
+const row = (n, k, arr) => `${n} ${k}\n${arr.length ? arr.join(' ') + '\n' : ''}`;
+const a8 = Array.from({ length: 5000 }, () =>
+    r.int(0, 9) === 0 ? r.int(100000000, 1000000000) : r.int(1, 500)
+);
+return [
+    row(5, 3, [4, 2, 7, 3, 5]),
+    row(0, 3, []),
+    row(1, 1, [42]),
+    row(4, 10, [1, 1, 10, 1]),
+    row(3, 1, [1000000000, 1000000000, 1000000000]),
+    row(5, 3, [4, 4, 3, 3, 3]),
+    row(3, 2, [2, 2, 2]),
+    row(200, 17, r.ints(200, 1, 1000)),
+    row(5000, 100, a8),
+    row(100000, 1000, r.ints(100000, 1, 1000000)),
+    row(200000, 12345, r.ints(200000, 1, 1000000000)),
+    row(200000, 2, r.ints(200000, 999000000, 1000000000)),
+];

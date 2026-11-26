@@ -1,0 +1,241 @@
+=== meta
+{"id":"inversions","title":"Inversion count","kg":20,"ch":"05","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Given an array `a` of `n` integers, an **inversion** is a pair of indices `(i, j)` such that `0 <= i < j < n` and `a[i] > a[j]`.
+
+Notice the strict inequality: two equal elements (`a[i] == a[j]`) do **not** form an inversion. For example, in `[2, 4, 1, 3, 5]`, the inversions are `(0, 2)`, `(1, 2)`, and `(1, 3)`, so the answer is `3`.
+
+Compute the total number of inversions in the array. Your solution must run in **O(n log n)** time using **O(n)** auxiliary memory (for example, by counting inversions during merge sort). A quadratic `O(n^2)` loop will exceed the time limit on the largest inputs.
+
+### Input
+
+The first line contains a single integer `n` (`0 <= n <= 1 000 000`).
+
+If `n > 0`, the second line contains `n` space-separated integers `a[0]`, `a[1]`, ..., `a[n - 1]`, each satisfying `-1 000 000 000 <= a[i] <= 1 000 000 000`. If `n = 0`, the second line is empty or omitted.
+
+### Output
+
+Print a single integer — the total number of inversions — followed by a newline.
+
+### Notes and edge cases
+
+- If `n = 0` (empty array) or `n = 1`, there are no pairs `(i, j)` with `i < j`, so the output is `0`.
+- If the array is already sorted in non-decreasing order, or all elements are equal, the output is `0`.
+- For a strictly decreasing array of length `1 000 000`, the number of inversions is `n * (n - 1) / 2 = 499 999 500 000`, which overflows a 32-bit signed `int`. Store and print the count as a 64-bit integer (`long long`).
+- Allocate any temporary buffer once and free all dynamically allocated memory before exiting.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+static long long merge_count(int *a, int *tmp, int l, int r) {
+    if (r - l <= 1) return 0;
+    int m = l + (r - l) / 2;
+    long long inv = merge_count(a, tmp, l, m) + merge_count(a, tmp, m, r);
+    int i = l, j = m, k = l;
+    while (i < m && j < r) {
+        if (a[i] <= a[j]) {
+            tmp[k++] = a[i++];
+        } else {
+            inv += m - i;
+            tmp[k++] = a[j++];
+        }
+    }
+    while (i < m) tmp[k++] = a[i++];
+    while (j < r) tmp[k++] = a[j++];
+    for (int p = l; p < r; p++) a[p] = tmp[p];
+    return inv;
+}
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("0");
+        return 0;
+    }
+    int *a = malloc((size_t)n * sizeof *a);
+    int *tmp = malloc((size_t)n * sizeof *tmp);
+    if (!a || !tmp) {
+        free(a);
+        free(tmp);
+        return 1;
+    }
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) {
+            free(a);
+            free(tmp);
+            return 1;
+        }
+    }
+    printf("%lld\n", merge_count(a, tmp, 0, n));
+    free(a);
+    free(tmp);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("0");
+        return 0;
+    }
+    int *a = malloc((size_t)n * sizeof *a);
+    if (!a) return 1;
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+    long long inv = 0;
+    for (int i = 0; i < n; i++) {
+        for (int j = i + 1; j < n; j++) {
+            if (a[i] > a[j]) inv++;
+        }
+    }
+    printf("%lld\n", inv);
+    free(a);
+    return 0;
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+
+static long long merge_count(int *a, int *tmp, int l, int r) {
+    if (r - l <= 1) return 0;
+    int m = l + (r - l) / 2;
+    long long inv = merge_count(a, tmp, l, m) + merge_count(a, tmp, m, r);
+    int i = l, j = m, k = l;
+    while (i < m && j < r) {
+        if (a[i] < a[j]) {
+            tmp[k++] = a[i++];
+        } else {
+            inv += m - i;
+            tmp[k++] = a[j++];
+        }
+    }
+    while (i < m) tmp[k++] = a[i++];
+    while (j < r) tmp[k++] = a[j++];
+    for (int p = l; p < r; p++) a[p] = tmp[p];
+    return inv;
+}
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("0");
+        return 0;
+    }
+    int *a = malloc((size_t)n * sizeof *a);
+    int *tmp = malloc((size_t)n * sizeof *tmp);
+    if (!a || !tmp) {
+        free(a);
+        free(tmp);
+        return 1;
+    }
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) {
+            free(a);
+            free(tmp);
+            return 1;
+        }
+    }
+    printf("%lld\n", merge_count(a, tmp, 0, n));
+    free(a);
+    free(tmp);
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+
+static long long merge_count(int *a, int *tmp, int l, int r) {
+    if (r - l <= 1) return 0;
+    int m = l + (r - l) / 2;
+    long long inv = merge_count(a, tmp, l, m) + merge_count(a, tmp, m, r);
+    int i = l, j = m, k = l;
+    while (i < m && j < r) {
+        if (a[i] <= a[j]) {
+            tmp[k++] = a[i++];
+        } else {
+            inv += m - i;
+            tmp[k++] = a[j++];
+        }
+    }
+    while (i < m) tmp[k++] = a[i++];
+    while (j < r) tmp[k++] = a[j++];
+    for (int p = l; p < r; p++) a[p] = tmp[p];
+    return inv;
+}
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("0");
+        return 0;
+    }
+    int *a = malloc((size_t)n * sizeof *a);
+    int *tmp = malloc((size_t)n * sizeof *tmp);
+    if (!a || !tmp) return 1;
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) return 1;
+    }
+    printf("%lld\n", merge_count(a, tmp, 0, n));
+    return 0;
+}
+=== mutants
+[["if (a[i] <= a[j]) {","if (a[i] < a[j]) {"],["long long inv = merge_count(a, tmp, l, m) + merge_count(a, tmp, m, r);","int inv = merge_count(a, tmp, l, m) + merge_count(a, tmp, m, r);"],["inv += m - i;","inv += 1;"],["for (int p = l; p < r; p++) a[p] = tmp[p];","for (int p = l; p < r - 1; p++) a[p] = tmp[p];"],["if (r - l <= 1) return 0;","if (r - l < 1) return 0;"],["free(a);\n    free(tmp);\n    return 0;","free(a);\n    return 0;"],["printf(\"%lld\\n\", merge_count(a, tmp, 0, n));","printf(\"%lld\\n\", merge_count(a, tmp, 0, n - 1));"]]
+=== hints
+Think divide and conquer: split the array into two halves, count inversions completely inside the left half and completely inside the right half, and then count inversions that cross between the two halves.
+---
+If both halves are already sorted when you count the cross-inversions, you can find how many left-half elements are greater than a right-half element in `O(1)` time during a standard merge.
+---
+During the merge of `a[l..m)` and `a[m..r)`: if `a[i] <= a[j]`, emit `a[i++]` with no new inversions; otherwise `a[j]` is strictly smaller than every remaining element `a[i..m - 1]`, so add `m - i` to the inversion count and emit `a[j++]`.
+---
+Allocate a single temporary buffer of size `n` once in `main` and pass it into the recursive helper; accumulate the answer in `long long` and handle `n == 0` without dereferencing a null or zero-sized buffer.
+=== editorial
+Checking every pair `(i, j)` takes `O(n^2)` time, which performs up to `5 * 10^11` comparisons at `n = 10^6` and times out. Instead, augment **merge sort** to run in `O(n log n)` time and `O(n)` space.
+
+Split `a[l..r)` at `m = l + (r - l) / 2`, recursively sort and count inversions in `a[l..m)` and `a[m..r)`, and then merge the two sorted halves. Whenever `a[i] <= a[j]`, `a[i]` is not greater than `a[j]` (handling equal elements cleanly without overcounting), so place `a[i++]` into the buffer. Whenever `a[i] > a[j]`, because `a[l..m)` is already sorted in non-decreasing order, `a[j]` is strictly smaller than `a[i]` and all remaining elements `a[i], a[i + 1], ..., a[m - 1]`, adding `m - i` cross-inversions at once.
+
+Allocate the scratch buffer `tmp` once in `main` (avoiding repeated allocations per recursive call), guard `n <= 0` up front, accumulate the count in `long long` (`n * (n - 1) / 2` reaches nearly `5 * 10^11`), and free both buffers before exiting.
+=== gen
+const fmt = a => a.length + '\n' + (a.length ? a.join(' ') + '\n' : '');
+const big = new Array(1000000);
+for (let i = 0; i < 1000000; i++) big[i] = 999999 - i;
+const alt = new Array(20000);
+for (let i = 0; i < 20000; i++) alt[i] = (i & 1) ? -1000000000 + i : 1000000000 - i;
+return [
+    '5\n2 4 1 3 5\n',
+    '0\n',
+    '1\n-1000000000\n',
+    '8\n5 5 2 2 5 1 1 5\n',
+    fmt(Array(10).fill(42)),
+    fmt([1000000000, -1000000000, 0, 1000000000, -1000000000, 999999999, -999999999]),
+    fmt(r.ints(200, -1000000000, 1000000000)),
+    fmt(r.ints(25, -5, 5)),
+    fmt(r.ints(2000, -100000, 100000)),
+    fmt(r.ints(30000, -100, 100)),
+    fmt(alt),
+    fmt(big)
+];

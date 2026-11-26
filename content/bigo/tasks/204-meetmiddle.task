@@ -1,0 +1,237 @@
+=== meta
+{"id":"meetmiddle","title":"Subset sums in a range","kg":20,"ch":"11","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Given $n$ integers $a_1, a_2, \dots, a_n$ and bounds $L, R$, count how many subsets of indices $I \subseteq \{1, 2, \dots, n\}$ have a sum $S = \sum_{i \in I} a_i$ satisfying $L \le S \le R$.
+
+Two subsets are considered different if their index sets differ, even when the selected numbers have equal values. The empty subset ($I = \emptyset$) is included and has sum $0$.
+
+### Input
+
+The first line contains three integers $n$, $L$, and $R$ ($0 \le n \le 40$, $-10^{15} \le L \le R \le 10^{15}$).
+
+If $n > 0$, the second line contains $n$ space-separated integers $a_1, a_2, \dots, a_n$ ($|a_i| \le 10^{12}$). If $n = 0$, the second line is empty.
+
+### Output
+
+Print a single integer — the number of subsets whose sum lies in $[L, R]$.
+
+### Notes
+
+- When $n = 0$, only the empty subset exists (with sum $0$), so the output is `1` if $L \le 0 \le R$ and `0` otherwise.
+- Both intermediate sums (up to $\pm 4 \cdot 10^{13}$) and the answer (up to $2^{40} = 1\,099\,511\\,627\,776$) exceed 32-bit `int`; use 64-bit integers (`long long`).
+- Checking all $2^n$ subsets directly exceeds the time limit for $n = 40$; split the input into two halves of size at most $20$.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    long long L, R;
+    if (scanf("%d %lld %lld", &n, &L, &R) != 3) return 0;
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    int n;
+    long long L, R;
+    if (!(std::cin >> n >> L >> R)) return 0;
+
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+static long long *gen_sorted(const long long *a, int k, size_t *out_n) {
+    size_t n = 1;
+    long long *cur = malloc(sizeof *cur);
+    if (!cur) exit(1);
+    cur[0] = 0;
+    for (int i = 0; i < k; i++) {
+        long long x = a[i];
+        long long *nxt = malloc(2 * n * sizeof *nxt);
+        if (!nxt) exit(1);
+        size_t p = 0, q = 0, m = 0;
+        while (p < n && q < n) {
+            if (cur[p] <= cur[q] + x) nxt[m++] = cur[p++];
+            else nxt[m++] = cur[q++] + x;
+        }
+        while (p < n) nxt[m++] = cur[p++];
+        while (q < n) nxt[m++] = cur[q++] + x;
+        free(cur);
+        cur = nxt;
+        n *= 2;
+    }
+    *out_n = n;
+    return cur;
+}
+
+int main(void) {
+    int n;
+    long long L, R;
+    if (scanf("%d %lld %lld", &n, &L, &R) != 3) return 1;
+    long long a[40];
+    for (int i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) return 1;
+    }
+    int mid = n / 2;
+    size_t nL = 0, nR = 0;
+    long long *left = gen_sorted(a, mid, &nL);
+    long long *right = gen_sorted(a + mid, n - mid, &nR);
+
+    long long ans = 0;
+    size_t lo = nR, hi = nR;
+    for (size_t i = 0; i < nL; i++) {
+        while (hi > 0 && left[i] + right[hi - 1] > R) hi--;
+        while (lo > 0 && left[i] + right[lo - 1] >= L) lo--;
+        ans += (long long)(hi - lo);
+    }
+    printf("%lld\n", ans);
+    free(left);
+    free(right);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+
+static int n;
+static long long L, R, a[40], ans = 0;
+
+static void dfs(int i, long long sum) {
+    if (i == n) {
+        if (sum >= L && sum <= R) ans++;
+        return;
+    }
+    dfs(i + 1, sum);
+    dfs(i + 1, sum + a[i]);
+}
+
+int main(void) {
+    if (scanf("%d %lld %lld", &n, &L, &R) != 3) return 1;
+    for (int i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) return 1;
+    }
+    dfs(0, 0);
+    printf("%lld\n", ans);
+    return 0;
+}
+=== wrong WA cpp
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    int n;
+    long long L, R;
+    if (!(std::cin >> n >> L >> R)) return 1;
+    std::vector<long long> a(n);
+    for (int i = 0; i < n; i++) std::cin >> a[i];
+    int mid = n / 2;
+    auto build = [&](int l, int r) {
+        std::vector<long long> s = {0};
+        for (int i = l; i < r; i++) {
+            size_t sz = s.size();
+            for (size_t j = 0; j < sz; j++) s.push_back(s[j] + a[i]);
+        }
+        std::sort(s.begin(), s.end());
+        return s;
+    };
+    auto left = build(0, mid);
+    auto right = build(mid, n);
+    long long ans = 0;
+    for (long long x : left) {
+        auto lo = std::lower_bound(right.begin(), right.end(), L - x);
+        auto hi = std::lower_bound(right.begin(), right.end(), R - x);
+        ans += hi - lo;
+    }
+    std::cout << ans << '\n';
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+
+static long long *gen_sorted(const long long *a, int k, size_t *out_n) {
+    size_t n = 1;
+    long long *cur = malloc(sizeof *cur);
+    if (!cur) exit(1);
+    cur[0] = 0;
+    for (int i = 0; i < k; i++) {
+        long long x = a[i];
+        long long *nxt = malloc(2 * n * sizeof *nxt);
+        if (!nxt) exit(1);
+        size_t p = 0, q = 0, m = 0;
+        while (p < n && q < n) {
+            if (cur[p] <= cur[q] + x) nxt[m++] = cur[p++];
+            else nxt[m++] = cur[q++] + x;
+        }
+        while (p < n) nxt[m++] = cur[p++];
+        while (q < n) nxt[m++] = cur[q++] + x;
+        free(cur);
+        cur = nxt;
+        n *= 2;
+    }
+    *out_n = n;
+    return cur;
+}
+
+int main(void) {
+    int n;
+    long long L, R;
+    if (scanf("%d %lld %lld", &n, &L, &R) != 3) return 1;
+    long long a[40];
+    for (int i = 0; i < n; i++) {
+        if (scanf("%lld", &a[i]) != 1) return 1;
+    }
+    int mid = n / 2;
+    size_t nL = 0, nR = 0;
+    long long *left = gen_sorted(a, mid, &nL);
+    long long *right = gen_sorted(a + mid, n - mid, &nR);
+
+    long long ans = 0;
+    size_t lo = nR, hi = nR;
+    for (size_t i = 0; i < nL; i++) {
+        while (hi > 0 && left[i] + right[hi - 1] > R) hi--;
+        while (lo > 0 && left[i] + right[lo - 1] >= L) lo--;
+        ans += (long long)(hi - lo);
+    }
+    printf("%lld\n", ans);
+    return 0;
+}
+=== mutants
+[["left[i] + right[lo - 1] >= L","left[i] + right[lo - 1] > L"],["left[i] + right[hi - 1] > R","left[i] + right[hi - 1] >= R"],["gen_sorted(a + mid, n - mid, &nR)","gen_sorted(a + mid + 1, n - mid - 1, &nR)"],["if (cur[p] <= cur[q] + x)","if (cur[p] <= cur[q])"],["size_t lo = nR, hi = nR;","size_t lo = 0, hi = nR;"],["while (hi > 0 && left[i] + right[hi - 1] > R) hi--;","if (hi > 0 && left[i] + right[hi - 1] > R) hi--;"],["while (lo > 0 && left[i] + right[lo - 1] >= L) lo--;","if (lo > 0 && left[i] + right[lo - 1] >= L) lo--;"]]
+=== hints
+With $n \le 40$, enumerating all $2^n$ subsets takes over $10^{12}$ steps, which is far too slow. However, $2^{n/2} = 2^{20} \approx 10^6$ easily fits in memory and time.
+---
+Split the array into two halves of sizes $\lfloor n/2 \rfloor$ and $\lceil n/2 \rceil$, and generate all subset sums for each half separately (each half has at most $2^{20}$ sums, including `0` for the empty subset).
+---
+Sort both lists of half-sums. For each sum $x$ in the left half, a right-half sum $y$ forms a valid total iff $L - x \le y \le R - x$. Count those $y$ using binary search (`upper_bound` minus `lower_bound`) or a single two-pointer sweep over the sorted right list.
+=== editorial
+Brute force enumerates all $2^n$ subsets, which exceeds $10^{12}$ operations at $n = 40$. Meet-in-the-middle splits the $n$ elements into two halves of size at most $20$, generating two lists of at most $2^{20} = 1\,048\,576$ subset sums.
+
+Each half can be built in sorted order directly in $O(2^{n/2})$ time by repeatedly merging the current sorted list with a copy shifted by the next element $a_i$ (or sorted afterwards in $O(2^{n/2} \cdot n)$). Once both lists are sorted, we scan the left list in non-decreasing order with two indices `lo` and `hi` moving monotonically downward on the right list: `hi` is the count of right sums with `left[i] + right[j] <= R`, and `lo` is the count with `left[i] + right[j] < L`. Each `left[i]` contributes `hi - lo` valid pairs in $O(2^{n/2})$ total time and $O(2^{n/2})$ memory. Using `long long` prevents overflow for both sums (up to $\pm 4 \cdot 10^{13}$) and the final count (up to $2^{40}$).
+=== gen
+const big = () => r.int(-999999, 999999) * 1000000 + r.int(-999999, 999999);
+const even25 = r.ints(25, -50, 50).map(x => x * 2);
+return [
+  '4 2 5\n3 -1 4 2\n',
+  '0 -10 10\n',
+  '0 1 5\n',
+  '1 -1000000000000 -1000000000000\n-1000000000000\n',
+  '40 0 0\n' + Array(40).fill('0').join(' ') + '\n',
+  '40 20000000000000 40000000000000\n' + Array(40).fill('1000000000000').join(' ') + '\n',
+  '40 -40000000000000 -39000000000000\n' + Array(40).fill('-1000000000000').join(' ') + '\n',
+  '25 1 1\n' + even25.join(' ') + '\n',
+  '25 -500000 500000\n' + r.ints(25, -1000000, 1000000).join(' ') + '\n',
+  '39 -1000000000000 1000000000000\n' + Array.from({ length: 39 }, big).join(' ') + '\n',
+  '40 -1000000000000 1000000000000\n' + Array.from({ length: 40 }, big).join(' ') + '\n'
+];

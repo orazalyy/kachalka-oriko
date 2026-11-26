@@ -1,0 +1,441 @@
+{
+ "title": "Big O and complexity analysis",
+ "note": "Part of the Algorithms & data structures group, taught in C++ only (C++20, GCC, x86-64 Linux): all examples are C++ and use the standard library where natural. The student knows C and C++ basics, pointers and structures. Every claim about speed must be concrete.",
+ "chapters": [
+  {
+   "id": "01",
+   "file": "cost",
+   "title": "What we measure",
+   "points": "why count operations instead of seconds, the RAM model, input size n (and several parameters: n and m, n and k, value range), counting basic steps in C++ code, cost of a function call, examples of exact counts versus their growth"
+  },
+  {
+   "id": "02",
+   "file": "notation",
+   "title": "Asymptotic notation",
+   "points": "formal definitions of O, Omega, Theta, little o and omega with constants c and n0, proofs with concrete constants, limits as a tool, dropping constants and lower terms, sum and product rules, common mistakes (O as equality, O(2n) vs O(n), comparing functions like n log n and n^1.5, log bases)"
+  },
+  {
+   "id": "03",
+   "file": "classes",
+   "title": "Growth classes and what fits in a second",
+   "points": "O(1), O(log n), O(sqrt n), O(n), O(n log n), O(n^2), O(n^3), O(2^n), O(n!), a table of n that fits about 1e8 to 1e9 simple operations per second on a modern CPU, reading problem limits to choose an algorithm, why constants still matter, overflow of 32-bit counters"
+  },
+  {
+   "id": "04",
+   "file": "loops",
+   "title": "Analyzing loops",
+   "points": "single and nested loops, dependent bounds (sum of i), loops that multiply or divide (log n), the harmonic sum n/1 + n/2 + ... + n/n = O(n log n), sqrt loops (i*i <= n), loops with early exit, two pointers that move monotonically (amortized O(n)), recognizing hidden loops (strlen in a condition, memmove, string concatenation)"
+  },
+  {
+   "id": "05",
+   "file": "recurrences",
+   "title": "Recursion and recurrences",
+   "points": "writing T(n) from code, recursion trees, the master theorem with its three cases and examples (binary search, merge sort, Karatsuba, matrix multiplication), cases it does not cover, substitution and guessing, exponential recursion (naive Fibonacci) and how memoization changes it, recursion depth and stack limits"
+  },
+  {
+   "id": "06",
+   "file": "amortized",
+   "title": "Amortized analysis",
+   "points": "dynamic array doubling (aggregate method, why growth factor matters, why +k growth is quadratic), accounting method, potential method, stack with multipop, binary counter, queue from two stacks, amortized versus average, worst single operation, std::vector and realloc in practice"
+  },
+  {
+   "id": "07",
+   "file": "cases",
+   "title": "Best, worst, average and expected cases",
+   "points": "definitions with examples (linear search, insertion sort, quicksort), average over inputs versus expectation over random choices, randomized algorithms, hash tables expected O(1) and adversarial inputs, input-sensitive bounds (output size, number of inversions), when to quote which"
+  },
+  {
+   "id": "08",
+   "file": "space",
+   "title": "Space complexity",
+   "points": "auxiliary versus total space, stack depth of recursion, in-place algorithms, time-space trade-offs (precomputed tables, memoization), sizeof of real data structures in C++ (pointers, padding, std::vector overhead, node-based containers), memory limits in megabytes, cache effects as a constant factor that can dominate"
+  },
+  {
+   "id": "09",
+   "file": "library",
+   "title": "Complexity of C++ standard library operations",
+   "points": "std::string::find and the quadratic loop trap, std::copy and memmove, std::vector (push_back amortized, insert and erase in the middle), std::deque, std::list, std::map and std::set (O(log n)), unordered_map (average O(1), worst O(n), rehashing), std::string concatenation and +=, std::sort guarantee, std::find, std::lower_bound needs random access, iterator categories and std::distance"
+  },
+  {
+   "id": "10",
+   "file": "measuring",
+   "title": "Measuring and estimating in practice",
+   "points": "timing with clock_gettime and std::chrono, avoiding dead-code elimination, doubling experiments to estimate the exponent, log-log plots, warmup and noise, perf stat, comparing two algorithms fairly, when theory and measurement disagree (cache, branch prediction)"
+  },
+  {
+   "id": "11",
+   "file": "lower-bounds",
+   "title": "Lower bounds and hard problems",
+   "points": "what a lower bound means, the decision tree argument for comparison sorting Omega(n log n), element distinctness, adversary arguments, reductions, exponential brute force versus polynomial algorithms, P, NP and NP-complete at an intuitive level, pseudo-polynomial algorithms (knapsack in O(n*W))"
+  },
+  {
+   "id": "12",
+   "file": "summary",
+   "title": "Techniques that change the complexity",
+   "points": "a catalogue with examples in C++: precomputation and prefix sums, sorting first, hashing, two pointers and sliding windows, binary search on the answer, divide and conquer, meet in the middle, monotonic stack and deque, sieve, sqrt decomposition; how to pick one from the limits; checklist and summary tables"
+  }
+ ],
+ "tasks": [
+  {
+   "file": "101-prefix",
+   "id": "prefix",
+   "kg": 10,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Q range-sum queries on an array of n integers (n, Q up to 2e5, values up to 1e9 in absolute value, sums need 64 bits). Naive O(nQ) must get TL. Output each sum."
+  },
+  {
+   "file": "102-pairsum",
+   "id": "pairsum",
+   "kg": 10,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Count pairs i<j with a[i]+a[j]==S for n up to 2e5 (values up to 1e9, count can exceed 32 bits). Naive O(n^2) gets TL; intended sort + two pointers or hashing."
+  },
+  {
+   "file": "103-distinct",
+   "id": "distinct",
+   "kg": 10,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Print the number of distinct values and the most frequent value (smallest on ties) among n up to 1e6 integers in [-1e9,1e9]. Intended sort; quadratic counting gets TL."
+  },
+  {
+   "file": "104-window",
+   "id": "window",
+   "kg": 10,
+   "ch": "04",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Maximum sum of k consecutive elements and the first position where it occurs, n up to 1e6. Naive O(nk) gets TL for large k."
+  },
+  {
+   "file": "105-kadane",
+   "id": "kadane",
+   "kg": 10,
+   "ch": "04",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Maximum sum non-empty subarray with its leftmost-shortest boundaries, n up to 1e6, values may all be negative. O(n^2) gets TL."
+  },
+  {
+   "file": "106-strlen",
+   "id": "strlen",
+   "kg": 10,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Text processing where the naive C loop `for (i = 0; i < strlen(s); i++)` with s up to 1e6 characters is quadratic: count, for each of the 26 letters, how many times it appears, then output the string with every vowel removed. Input one line up to 1e6 chars. Wrong solution with strlen in the loop condition gets TL."
+  },
+  {
+   "file": "107-diff",
+   "id": "diff",
+   "kg": 10,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Difference array: n zeros, Q range additions [l,r] += v, then print the final array. n,Q up to 2e5. Naive O(nQ) TL."
+  },
+  {
+   "file": "108-harmonic",
+   "id": "harmonic",
+   "kg": 10,
+   "ch": "04",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "For every k from 1 to n (n up to 1e6) print the sum over multiples m of k (m<=n) of a[m]; output the n sums. Intended O(n log n) harmonic loops; O(n^2) TL."
+  },
+  {
+   "file": "151-sieve",
+   "id": "sieve",
+   "kg": 15,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Q queries (up to 1e5): how many primes are in [l,r] with 1<=l<=r<=1e7. Intended sieve + prefix counts; trial division per query TL. Memory 256 MB."
+  },
+  {
+   "file": "152-divisors",
+   "id": "divisors",
+   "kg": 15,
+   "ch": "04",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "For all i from 1 to n (n up to 1e6) compute d(i), the number of divisors, and print the i with the most divisors (smallest on ties) and the sum of d(i) as 64-bit. Intended harmonic O(n log n); per-number sqrt factoring O(n sqrt n) may also pass only if efficient, so set n so that O(n sqrt n) with naive trial division gets TL."
+  },
+  {
+   "file": "153-closest",
+   "id": "closest",
+   "kg": 15,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Given sorted? no: unsorted array n up to 2e5 and Q targets, for each target print the pair sum a[i]+a[j] (i<j) closest to target (smaller sum on ties). Intended sort + two pointers per query O(n) with Q up to 50; O(n^2) per query TL."
+  },
+  {
+   "file": "154-norepeat",
+   "id": "norepeat",
+   "kg": 15,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Length and first start of the longest substring without repeating characters, string up to 1e6 lowercase+digits. O(n^2) TL."
+  },
+  {
+   "file": "155-dynarray",
+   "id": "dynarray",
+   "kg": 15,
+   "ch": "06",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "grader",
+   "spec": "Implement a dynamic int array (grader kind) with push, pop, get, and report total element copies; growth must be geometric (factor 2) so that copies stay under 2N for N pushes; the grader checks a copy counter the solution maintains and fails if it exceeds 3N; wrong solution growing by +16 gets TL or WA on the counter."
+  },
+  {
+   "file": "156-matrix2d",
+   "id": "matrix2d",
+   "kg": 15,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "2D prefix sums: an n x m grid (n*m up to 1e6) and Q up to 2e5 rectangle sum queries. Naive TL."
+  },
+  {
+   "file": "157-nextgreater",
+   "id": "nextgreater",
+   "kg": 15,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "For each element print the index of the next strictly greater element to the right (or -1), n up to 1e6. Monotonic stack O(n); naive O(n^2) TL on increasing/decreasing patterns."
+  },
+  {
+   "file": "158-mergek",
+   "id": "mergek",
+   "kg": 15,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Merge k sorted lists of total length N up to 1e6 (k up to 1e5) into one sorted output. Intended heap O(N log k) or pairwise merging; naive repeated scanning of k heads O(Nk) TL."
+  },
+  {
+   "file": "201-inversions",
+   "id": "inversions",
+   "kg": 20,
+   "ch": "05",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Count inversions in a permutation or array with duplicates, n up to 1e6, answer 64-bit. Merge sort O(n log n); O(n^2) TL."
+  },
+  {
+   "file": "202-slidemin",
+   "id": "slidemin",
+   "kg": 20,
+   "ch": "06",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Sliding window minimum and maximum for every window of size k, n up to 1e6. Monotonic deque O(n); O(nk) TL; heap O(n log n) acceptable."
+  },
+  {
+   "file": "203-subarrayk",
+   "id": "subarrayk",
+   "kg": 20,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Number of subarrays with sum exactly K (values can be negative), n up to 2e5, answer 64-bit. Prefix sums + hash map or sort; O(n^2) TL."
+  },
+  {
+   "file": "204-meetmiddle",
+   "id": "meetmiddle",
+   "kg": 20,
+   "ch": "11",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Count subsets of n<=40 integers (up to 1e12 in absolute value) with sum in [L,R]. Meet in the middle O(2^(n/2) * n); brute force 2^n TL."
+  },
+  {
+   "file": "205-twostacks",
+   "id": "twostacks",
+   "kg": 20,
+   "ch": "06",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "grader",
+   "spec": "Implement a FIFO queue with two stacks (grader kind) with push, pop, front, size; each operation amortized O(1); the grader runs 2e6 operations and checks results; a version that moves all elements back on every pop gets TL."
+  },
+  {
+   "file": "206-answerbs",
+   "id": "answerbs",
+   "kg": 20,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Binary search on the answer: split an array of n up to 2e5 positive integers into at most k contiguous parts minimizing the largest part sum. O(n log S). Exhaustive or O(n^2 k) DP TL."
+  },
+  {
+   "file": "207-sqrtdec",
+   "id": "sqrtdec",
+   "kg": 20,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Array of n up to 2e5, Q up to 2e5 operations: point assign and range minimum query. Intended sqrt decomposition O(Q sqrt n) or segment tree; naive O(nQ) TL."
+  },
+  {
+   "file": "208-floorsum",
+   "id": "floorsum",
+   "kg": 20,
+   "ch": "04",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Exact operation count of the loop nest `for (i = 1; i <= n; i++) for (j = i; j <= n; j += i) work();`, which is the sum over i of floor(n/i). Q up to 1000 queries with n up to 1e12; print each count (fits in unsigned 64 bits). Intended O(sqrt n) per query by grouping equal values of floor(n/i); O(n) per query gets TL. Include n=1 and n near 1e12."
+  },
+  {
+   "file": "251-kthpair",
+   "id": "kthpair",
+   "kg": 25,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "k-th smallest absolute difference among all pairs of n up to 2e5 integers (k up to n(n-1)/2). Binary search on value + two pointers O(n log V + n log n). Generating all pairs TL/ML."
+  },
+  {
+   "file": "252-atmostk",
+   "id": "atmostk",
+   "kg": 25,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Count subarrays with at most k distinct values and the length of the longest one, n up to 1e6, values up to 1e9 (compress or hash). Two pointers with counts O(n)."
+  },
+  {
+   "file": "253-histogram",
+   "id": "histogram",
+   "kg": 25,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Largest rectangle in a histogram of n up to 1e6 bars with heights up to 1e9 (area 64-bit), print area and leftmost position. Monotonic stack O(n); divide and conquer without care worst O(n^2) TL on sorted input."
+  },
+  {
+   "file": "254-minwindow",
+   "id": "minwindow",
+   "kg": 25,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Minimum window substring: shortest substring of s (up to 1e6) containing every character of t with multiplicity (t up to 1e5, ASCII 33-126); print start and length (leftmost on ties) or -1. Sliding window O(|s|+|t|)."
+  },
+  {
+   "file": "255-runningmedian",
+   "id": "runningmedian",
+   "kg": 25,
+   "ch": "07",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Running median of a stream of n up to 1e6 integers: after each insertion print the lower median. Two heaps O(n log n); sorting each time or inserting into sorted array O(n^2) TL."
+  },
+  {
+   "file": "256-threesum",
+   "id": "threesum",
+   "kg": 25,
+   "ch": "05",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Count triples i<j<k with a[i]+a[j]+a[k]==0, n up to 5000 (values up to 1e6, duplicates allowed, 64-bit count). O(n^2) with sort and two pointers or hashing; O(n^3) TL."
+  }
+ ],
+ "lang": "cpp"
+}

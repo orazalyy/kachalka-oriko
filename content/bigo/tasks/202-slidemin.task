@@ -1,0 +1,233 @@
+=== meta
+{"id":"slidemin","title":"Sliding window minimum and maximum","kg":20,"ch":"06","langs":["c","cpp"],"samples":1,"tl":3000}
+=== text
+Given an array of `n` integers and a window size `k`, find the minimum and maximum value inside every contiguous window of length `k` as the window slides from left to right.
+
+The first line of input contains two integers `n` and `k` (`0 <= n <= 1 000 000`, `1 <= k <= 1 000 000`), separated by whitespace. If `n > 0`, the remaining input contains `n` integers `a[0], a[1], ..., a[n - 1]`, separated by spaces or newlines. Every element fits in a signed 32-bit integer (`-2 147 483 648 <= a[i] <= 2 147 483 647`).
+
+First, print a single line containing one integer `w`: the number of windows (`0` if the input is empty or `n < k`, and `n - k + 1` otherwise). Then, for each window `[i, i + k - 1]` from `i = 0` to `i = n - k`, print one line with two space-separated integers: the minimum and the maximum of that window.
+
+- If the input is empty, `n = 0`, or `n < k`, there are no windows, so print `0` on a single line and nothing else.
+- When `k = 1`, each window contains a single element, so its minimum and maximum both equal that element.
+- Duplicate values may appear in the array; each occurrence occupies its own position in the window.
+
+Your solution must run in **O(n)** time (an **O(n log n)** heap solution also fits within the limits, while an **O(nk)** scan over each window exceeds the time limit). The memory limit is 256 MB.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n, k;
+    if (scanf("%d %d", &n, &k) != 2 || n <= 0 || k <= 0 || k > n) {
+        printf("0\n");
+        return 0;
+    }
+
+    int *a = malloc((size_t)n * sizeof *a);
+    int *mn = malloc((size_t)n * sizeof *mn);
+    int *mx = malloc((size_t)n * sizeof *mx);
+    if (!a || !mn || !mx) {
+        free(a);
+        free(mn);
+        free(mx);
+        return 1;
+    }
+
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) {
+            free(a);
+            free(mn);
+            free(mx);
+            return 1;
+        }
+    }
+
+    printf("%d\n", n - k + 1);
+
+    int mn_h = 0, mn_t = 0;
+    int mx_h = 0, mx_t = 0;
+
+    for (int i = 0; i < n; i++) {
+        while (mn_h < mn_t && a[mn[mn_t - 1]] >= a[i]) {
+            mn_t--;
+        }
+        mn[mn_t++] = i;
+        if (mn[mn_h] <= i - k) {
+            mn_h++;
+        }
+
+        while (mx_h < mx_t && a[mx[mx_t - 1]] <= a[i]) {
+            mx_t--;
+        }
+        mx[mx_t++] = i;
+        if (mx[mx_h] <= i - k) {
+            mx_h++;
+        }
+
+        if (i >= k - 1) {
+            printf("%d %d\n", a[mn[mn_h]], a[mx[mx_h]]);
+        }
+    }
+
+    free(a);
+    free(mn);
+    free(mx);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n, k;
+    if (scanf("%d %d", &n, &k) != 2 || n <= 0 || k <= 0 || k > n) {
+        printf("0\n");
+        return 0;
+    }
+    int *a = malloc((size_t)n * sizeof *a);
+    if (!a) return 1;
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+    printf("%d\n", n - k + 1);
+    for (int i = 0; i <= n - k; i++) {
+        int mn = a[i], mx = a[i];
+        for (int j = i + 1; j < i + k; j++) {
+            if (a[j] < mn) mn = a[j];
+            if (a[j] > mx) mx = a[j];
+        }
+        printf("%d %d\n", mn, mx);
+    }
+    free(a);
+    return 0;
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n, k;
+    if (scanf("%d %d", &n, &k) != 2 || n <= 0 || k <= 0 || k > n) {
+        printf("0\n");
+        return 0;
+    }
+    int *a = malloc((size_t)n * sizeof *a);
+    int *mn = malloc((size_t)n * sizeof *mn);
+    int *mx = malloc((size_t)n * sizeof *mx);
+    if (!a || !mn || !mx) {
+        free(a);
+        free(mn);
+        free(mx);
+        return 1;
+    }
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) {
+            free(a);
+            free(mn);
+            free(mx);
+            return 1;
+        }
+    }
+    printf("%d\n", n - k + 1);
+    int mn_h = 0, mn_t = 0, mx_h = 0, mx_t = 0;
+    for (int i = 0; i < n; i++) {
+        if (i >= k && mn_h < mn_t && mn[mn_h] == a[i - k]) mn_h++;
+        while (mn_h < mn_t && mn[mn_t - 1] >= a[i]) mn_t--;
+        mn[mn_t++] = a[i];
+
+        if (i >= k && mx_h < mx_t && mx[mx_h] == a[i - k]) mx_h++;
+        while (mx_h < mx_t && mx[mx_t - 1] <= a[i]) mx_t--;
+        mx[mx_t++] = a[i];
+
+        if (i >= k - 1) {
+            printf("%d %d\n", mn[mn_h], mx[mx_h]);
+        }
+    }
+    free(a);
+    free(mn);
+    free(mx);
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n, k;
+    if (scanf("%d %d", &n, &k) != 2 || n <= 0 || k <= 0 || k > n) {
+        printf("0\n");
+        return 0;
+    }
+    int *a = malloc((size_t)n * sizeof *a);
+    int *mn = malloc((size_t)n * sizeof *mn);
+    int *mx = malloc((size_t)n * sizeof *mx);
+    if (!a || !mn || !mx) return 1;
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) return 1;
+    }
+    printf("%d\n", n - k + 1);
+    int mn_h = 0, mn_t = 0, mx_h = 0, mx_t = 0;
+    for (int i = 0; i < n; i++) {
+        while (mn_h < mn_t && a[mn[mn_t - 1]] >= a[i]) mn_t--;
+        mn[mn_t++] = i;
+        if (mn[mn_h] <= i - k) mn_h++;
+
+        while (mx_h < mx_t && a[mx[mx_t - 1]] <= a[i]) mx_t--;
+        mx[mx_t++] = i;
+        if (mx[mx_h] <= i - k) mx_h++;
+
+        if (i >= k - 1) {
+            printf("%d %d\n", a[mn[mn_h]], a[mx[mx_h]]);
+        }
+    }
+    return 0;
+}
+=== mutants
+[["if (mn[mn_h] <= i - k)","if (mn[mn_h] < i - k)"],["if (mx[mx_h] <= i - k)","if (mx[mx_h] < i - k)"],["a[mn[mn_t - 1]] >= a[i]","a[mn[mn_t - 1]] <= a[i]"],["a[mx[mx_t - 1]] <= a[i]","a[mx[mx_t - 1]] >= a[i]"],["if (i >= k - 1)","if (i >= k)"],["while (mn_h < mn_t && a[mn[mn_t - 1]] >= a[i])","if (mn_h < mn_t && a[mn[mn_t - 1]] >= a[i])"],["while (mx_h < mx_t && a[mx[mx_t - 1]] <= a[i])","if (mx_h < mx_t && a[mx[mx_t - 1]] <= a[i])"]]
+=== hints
+Recomputing the minimum and maximum from scratch for each window repeats almost all comparisons from the previous window. Think about which elements in the current window can never become the minimum or maximum of any future window.
+---
+Maintain two monotonic deques: one increasing for the minimum, and one decreasing for the maximum. Before appending a new element, pop from the back while the back cannot beat the new element.
+---
+Store indices in the deques rather than values. That way, duplicate values remain distinct, and you can check whether the front element has fallen out of the window with `idx <= i - k`.
+---
+Each index enters each deque at most once and leaves it at most once, so the total number of deque operations across all `n` elements is `O(n)`. Two flat arrays with head and tail indices suffice.
+=== editorial
+If the input is empty or `n < k`, print `0` and exit. Otherwise, print `n - k + 1` on the first line and maintain two monotonic deques of **indices**: one with values in non-decreasing order (so its front is the window minimum) and one with values in non-increasing order (so its front is the window maximum). When advancing to index `i`, pop from the back of the min-deque while `a[back] >= a[i]`, push `i`, and pop the front if `front <= i - k` (do the symmetric update for the max-deque). Storing indices rather than values handles duplicate elements and lets expiration run in `O(1)`. Because each index is pushed and popped at most once per deque, the algorithm runs in `O(n)` amortized time, unlike the `O(nk)` brute-force scan which performs up to `2.5e11` operations when `n = 10^6` and `k = 5 * 10^5`.
+=== gen
+const fmt = (k, a) => `${a.length} ${k}\n${a.join(' ')}\n`;
+const inc = [];
+for (let i = 0; i < 20000; i++) inc.push(i - 10000);
+return [
+  fmt(3, [4, -2, 7, 1, 1, 5, -6]),
+  fmt(1, [42]),
+  '',
+  '0 3\n',
+  fmt(7, [10, -5, 3, 8]),
+  fmt(1, [-2147483648, 2147483647, 0, -2147483648, 2147483647, -1]),
+  fmt(8, [2147483647, -2147483648, 5, 5, -2147483648, 2147483647, 100, -100]),
+  fmt(3, [1, 2, 3, 0, 5, 3, 1, 4, 2, 2, 3, 5, 5, 5]),
+  fmt(37, r.ints(1000, -1000000, 1000000)),
+  fmt(5000, inc),
+  fmt(1234, r.ints(50000, -1000000, 1000000)),
+  fmt(500000, r.ints(1000000, -999, 999)),
+];

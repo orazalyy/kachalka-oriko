@@ -121,7 +121,7 @@ async function lecture(id, ch) {
       <textarea id="note" aria-label="Notes text" placeholder="Use your own words: definitions, memory sketches, traps. Saved automatically.">${esc(c.note.text)}</textarea>
       <div class="row between"><label class="check"><input type="checkbox" id="paper" ${c.note.paper ? 'checked' : ''}> I write in a notebook</label><span class="muted small" id="count"></span></div>
       <button id="done" type="button"></button>
-      <details id="gem"><summary>Ask Gemini about this chapter</summary><textarea id="ask" rows="3" aria-label="Question" placeholder="For example: explain decay with another example"></textarea><button class="second" id="askgo" type="button">Ask</button><div class="answer prose" id="ans"></div></details></aside></div>`,
+      <details id="gem"><summary>Ask Gemini about this chapter</summary><div class="row between gemhead"><span class="muted small">Ctrl+Enter asks</span><button class="quiet" id="gemwide" type="button">Expand</button></div><textarea id="ask" rows="3" aria-label="Question" placeholder="For example: explain decay with another example"></textarea><button class="second" id="askgo" type="button">Ask</button><div class="answer prose" id="ans"></div></details></aside></div>`,
   init() {
     const note = $('#note'), paper = $('#paper'), done = $('#done'); let isDone = c.note.done;
     const draw = () => {
@@ -148,10 +148,15 @@ async function lecture(id, ch) {
     };
     draw();
     $$('[data-to]').forEach(a => a.onclick = e => { e.preventDefault(); document.getElementById(a.dataset.to)?.scrollIntoView(); });
+    const gem = $('#gem'), wide = $('#gemwide');
+    const setWide = on => { gem.classList.toggle('wide', on); wide.textContent = on ? 'Close' : 'Expand'; if (on) gem.open = true; };
+    wide.onclick = () => setWide(!gem.classList.contains('wide'));
+    gem.addEventListener('keydown', e => { if (e.key === 'Escape' && gem.classList.contains('wide')) setWide(false); if (e.key === 'Enter' && e.ctrlKey) $('#askgo').click(); });
+    cleanup.push(() => setWide(false));
     $('#askgo').onclick = async e => {
-      const b = e.currentTarget, q = $('#ask').value.trim(); if (!q) return;
+      const b = $('#askgo'), q = $('#ask').value.trim(); if (!q) return;
       b.disabled = true; b.textContent = 'Gemini is thinking…'; $('#ans').textContent = '';
-      try { const r = await api('ask', { topic: id, ch, question: q }); if ($('#ans')) $('#ans').innerHTML = md(r.answer); } catch (x) { if ($('#ans')) $('#ans').textContent = x.message; }
+      try { const r = await api('ask', { topic: id, ch, question: q }); if ($('#ans')) $('#ans').innerHTML = md(r.answer.replace(/^(\s*)[*+] /gm, '$1- ')); } catch (x) { if ($('#ans')) $('#ans').textContent = x.message; }
       b.disabled = false; b.textContent = 'Ask';
     };
     $$('.snip[data-code]').forEach(snippet);

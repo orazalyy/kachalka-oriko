@@ -1,0 +1,263 @@
+=== meta
+{"id":"distinct","title":"Distinct and most frequent","kg":10,"ch":"09","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Given a sequence of `n` integers, find how many distinct values appear in it and which value appears most often.
+
+The first integer on standard input is `n` (`0 <= n <= 1 000 000`). If `n > 0`, it is followed by `n` integers `a_1, a_2, ..., a_n` separated by whitespace (spaces or newlines), each in `[-1 000 000 000, 1 000 000 000]`.
+
+Output format:
+- If `n = 0`, print `0` on a single line.
+- Otherwise, print two integers separated by a single space: the number of distinct values, and the most frequent value. If several values tie for the highest frequency, print the smallest among them.
+
+Edge cases to handle:
+- Empty sequence (`n = 0`) and single-element sequence (`n = 1`).
+- Negative numbers, `0`, and boundary values `-1 000 000 000` and `1 000 000 000`.
+- All elements equal, all elements distinct, and ties for the highest frequency.
+
+Performance requirement:
+For `n` up to `1 000 000`, counting occurrences of each element by scanning the array takes `O(n^2)` time and will time out. Sort the values first so equal numbers become adjacent, then count runs in a single linear pass in `O(n log n)` time and `O(n)` memory.
+
+Example input:
+
+```
+6
+5 2 5 -3 2 9
+```
+
+Example output:
+
+```
+4 2
+```
+
+Here the `4` distinct values are `-3`, `2`, `5`, and `9`. Both `2` and `5` occur twice; `2` is printed because it is smaller.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+static int cmp_int(const void *pa, const void *pb) {
+    int a = *(const int *)pa;
+    int b = *(const int *)pb;
+    if (a < b) return -1;
+    if (a > b) return 1;
+    return 0;
+}
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("0");
+        return 0;
+    }
+
+    int *a = malloc((size_t)n * sizeof *a);
+    if (!a) return 1;
+
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+
+    qsort(a, (size_t)n, sizeof *a, cmp_int);
+
+    int distinct = 1;
+    int best_val = a[0];
+    int best_cnt = 1;
+    int cur_cnt = 1;
+
+    for (int i = 1; i < n; i++) {
+        if (a[i] == a[i - 1]) {
+            cur_cnt++;
+        } else {
+            distinct++;
+            cur_cnt = 1;
+        }
+        if (cur_cnt > best_cnt) {
+            best_cnt = cur_cnt;
+            best_val = a[i];
+        }
+    }
+
+    printf("%d %d\n", distinct, best_val);
+    free(a);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("0");
+        return 0;
+    }
+
+    int *a = malloc((size_t)n * sizeof *a);
+    if (!a) return 1;
+
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+
+    int distinct = 0;
+    int best_val = a[0];
+    int best_cnt = 0;
+
+    for (int i = 0; i < n; i++) {
+        int seen = 0;
+        for (int j = 0; j < i; j++) {
+            if (a[j] == a[i]) {
+                seen = 1;
+                break;
+            }
+        }
+        if (seen) continue;
+        distinct++;
+        int cnt = 0;
+        for (int j = i; j < n; j++) {
+            if (a[j] == a[i]) cnt++;
+        }
+        if (cnt > best_cnt || (cnt == best_cnt && a[i] < best_val)) {
+            best_cnt = cnt;
+            best_val = a[i];
+        }
+    }
+
+    printf("%d %d\n", distinct, best_val);
+    free(a);
+    return 0;
+}
+=== wrong WA cpp
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    int n;
+    if (!(std::cin >> n) || n <= 0) {
+        std::cout << 0 << '\n';
+        return 0;
+    }
+
+    std::vector<int> a(n);
+    for (int i = 0; i < n; i++) std::cin >> a[i];
+    std::sort(a.begin(), a.end());
+
+    int distinct = 1;
+    int best_val = a[0];
+    int best_cnt = 1;
+    int cur_cnt = 1;
+
+    for (int i = 1; i < n; i++) {
+        if (a[i] == a[i - 1]) {
+            cur_cnt++;
+        } else {
+            if (cur_cnt > best_cnt) {
+                best_cnt = cur_cnt;
+                best_val = a[i - 1];
+            }
+            distinct++;
+            cur_cnt = 1;
+        }
+    }
+
+    std::cout << distinct << ' ' << best_val << '\n';
+    return 0;
+}
+=== wrong RE c
+#include <stdio.h>
+#include <stdlib.h>
+
+static int cmp_int(const void *pa, const void *pb) {
+    int a = *(const int *)pa;
+    int b = *(const int *)pb;
+    if (a < b) return -1;
+    if (a > b) return 1;
+    return 0;
+}
+
+int main(void) {
+    static int a[100000];
+    int n;
+    if (scanf("%d", &n) != 1 || n <= 0) {
+        puts("0");
+        return 0;
+    }
+
+    for (int i = 0; i < n; i++) {
+        if (scanf("%d", &a[i]) != 1) return 1;
+    }
+
+    qsort(a, (size_t)n, sizeof *a, cmp_int);
+
+    int distinct = 1;
+    int best_val = a[0];
+    int best_cnt = 1;
+    int cur_cnt = 1;
+
+    for (int i = 1; i < n; i++) {
+        if (a[i] == a[i - 1]) {
+            cur_cnt++;
+        } else {
+            distinct++;
+            cur_cnt = 1;
+        }
+        if (cur_cnt > best_cnt) {
+            best_cnt = cur_cnt;
+            best_val = a[i];
+        }
+    }
+
+    printf("%d %d\n", distinct, best_val);
+    return 0;
+}
+=== mutants
+[["if (cur_cnt > best_cnt) {","if (cur_cnt >= best_cnt) {"],["int distinct = 1;","int distinct = 0;"],["distinct++;\n            cur_cnt = 1;","distinct++;"],["for (int i = 1; i < n; i++) {","for (int i = 1; i < n - 1; i++) {"],["if (scanf(\"%d\", &n) != 1 || n <= 0) {","if (scanf(\"%d\", &n) != 1) {"],["if (a < b) return -1;\n    if (a > b) return 1;","if (a < b) return 1;\n    if (a > b) return -1;"],["printf(\"%d %d\\n\", distinct, best_val);\n    free(a);","printf(\"%d %d\\n\", distinct, best_val);"]]
+=== hints
+Counting occurrences of each element by scanning the rest of the array takes `O(n^2)` time, which is too slow for `n = 1 000 000`. Think about how rearranging the elements first makes equal values easy to count.
+---
+Sort the array in `O(n log n)` time (`qsort` in C, `std::sort` in C++). Once sorted, all copies of the same value form a single contiguous run.
+---
+Handle `n = 0` before indexing `a[0]`. In a single pass from `i = 1` to `n - 1`, track the current run length `cur_cnt`, increment `distinct` whenever `a[i] != a[i - 1]`, and update the best answer only when `cur_cnt > best_cnt` (strictly greater) so ties keep the smaller value.
+=== editorial
+Sorting the array brings equal values next to each other, turning both counting distinct elements and finding the longest run into a single `O(n)` scan after an `O(n log n)` sort. Because the array is sorted in ascending order, strictly updating the best frequency with `cur_cnt > best_cnt` automatically preserves the smallest value on ties. In C, compare elements in `qsort` with `<` and `>` rather than subtraction (`a - b`) to avoid signed integer overflow on wide ranges, handle `n = 0` before allocating or indexing `a[0]`, and `free` the allocated array before exiting.
+=== gen
+return [
+  '6\n5 2 5 -3 2 9\n',
+  '0\n',
+  '1\n-1000000000\n',
+  '5\n1000000000 1000000000 1000000000 1000000000 1000000000\n',
+  '8\n1000000000 -1000000000 0 1000000000 -1000000000 0 500000000 -500000000\n',
+  '7\n-10 -5 0 3 7 12 12\n',
+  '200\n' + r.ints(200, -20, 20).join(' ') + '\n',
+  '5000\n' + r.ints(5000, -1000000000, 1000000000).join(' ') + '\n',
+  '100000\n' + Array(100000).fill('0').join(' ') + '\n',
+  '120000\n' + r.ints(120000, -1000000000, 1000000000).join(' ') + '\n',
+  '1000000\n' + r.ints(1000000, -9999, 9999).join(' ') + '\n'
+];

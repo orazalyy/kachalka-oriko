@@ -1,0 +1,227 @@
+=== meta
+{"id":"norepeat","title":"Longest unique substring","kg":15,"ch":"12","langs":["c","cpp"],"samples":1,"tl":1000}
+=== text
+Given a string `s`, find the longest contiguous substring in which every character appears at most once. If multiple substrings have the maximum length, choose the one with the smallest starting index.
+
+### Input
+
+Standard input contains a single string `s` made exclusively of lowercase English letters (`a`–`z`) and decimal digits (`0`–`9`), optionally followed by a trailing newline (`\n`).
+
+- The length satisfies `0 <= |s| <= 1 000 000`.
+- Input may be empty (0 bytes) or consist solely of a newline; in both cases `s` is the empty string (`|s| = 0`).
+
+### Output
+
+Print two space-separated integers `L` and `p` followed by a newline:
+
+- `L` is the maximum length of a contiguous substring of `s` whose characters are all distinct;
+- `p` is the smallest 0-based starting index of such a substring (`0 <= p <= |s| - L`).
+
+If `s` is empty, print `0 0`.
+
+### Notes
+
+- For `pwwkew`, both `wke` (index `2`) and `kew` (index `3`) have maximum length `3`, so the answer is `3 2`.
+- For `bbbbb`, every character is identical, so the answer is `1 0`.
+- An `O(n^2)` approach—such as testing every pair of endpoints or trying candidate lengths from `|s|` downward—will exceed the time limit when `|s| = 1 000 000`. Aim for an `O(n)` sliding-window algorithm.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+// Track the last seen index of each character to update the window start in O(1).
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+
+int main(void) {
+    int last[256];
+    for (int i = 0; i < 256; i++) {
+        last[i] = -1;
+    }
+
+    int left = 0;
+    int pos = 0;
+    int best_len = 0;
+    int best_start = 0;
+
+    unsigned char buf[65536];
+    size_t nread;
+    int done = 0;
+    while (!done && (nread = fread(buf, 1, sizeof buf, stdin)) > 0) {
+        for (size_t k = 0; k < nread; k++) {
+            unsigned char c = buf[k];
+            if (c == '\n' || c == '\r') {
+                done = 1;
+                break;
+            }
+            if (last[c] >= left) {
+                left = last[c] + 1;
+            }
+            last[c] = pos;
+            int cur = pos - left + 1;
+            if (cur > best_len) {
+                best_len = cur;
+                best_start = left;
+            }
+            pos++;
+        }
+    }
+
+    printf("%d %d\n", best_len, best_start);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    size_t cap = 1024, n = 0;
+    char *s = malloc(cap);
+    if (!s) return 1;
+    int ch;
+    while ((ch = getchar()) != EOF && ch != '\n' && ch != '\r') {
+        if (n == cap) {
+            cap *= 2;
+            char *t = realloc(s, cap);
+            if (!t) {
+                free(s);
+                return 1;
+            }
+            s = t;
+        }
+        s[n++] = (char)ch;
+    }
+
+    for (size_t len = n; len >= 1; len--) {
+        for (size_t i = 0; i + len <= n; i++) {
+            unsigned long long mask = 0;
+            int ok = 1;
+            for (size_t j = 0; j < len; j++) {
+                unsigned char c = (unsigned char)s[i + j];
+                int bit = (c >= 'a') ? (c - 'a') : (26 + c - '0');
+                if (mask & (1ULL << bit)) {
+                    ok = 0;
+                    break;
+                }
+                mask |= (1ULL << bit);
+            }
+            if (ok) {
+                printf("%zu %zu\n", len, i);
+                free(s);
+                return 0;
+            }
+        }
+    }
+
+    printf("0 0\n");
+    free(s);
+    return 0;
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    std::string s;
+    std::getline(std::cin, s);
+
+    std::vector<int> seen(256, 0);
+    int left = 0;
+    int best_len = 0;
+    int best_start = 0;
+
+    for (int i = 0; i < static_cast<int>(s.size()); i++) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        if (seen[c]) {
+            seen.assign(256, 0);
+            left = i;
+        }
+        seen[c] = 1;
+        int cur = i - left + 1;
+        if (cur > best_len) {
+            best_len = cur;
+            best_start = left;
+        }
+    }
+
+    std::cout << best_len << ' ' << best_start << '\n';
+    return 0;
+}
+=== wrong RE c
+#include <stdio.h>
+
+static char s[100005];
+
+int main(void) {
+    int n = 0;
+    int ch;
+    while ((ch = getchar()) != EOF && ch != '\n' && ch != '\r') {
+        s[n++] = (char)ch;
+    }
+
+    int last[256];
+    for (int i = 0; i < 256; i++) {
+        last[i] = -1;
+    }
+
+    int left = 0;
+    int best_len = 0;
+    int best_start = 0;
+    for (int i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (last[c] >= left) {
+            left = last[c] + 1;
+        }
+        last[c] = i;
+        int cur = i - left + 1;
+        if (cur > best_len) {
+            best_len = cur;
+            best_start = left;
+        }
+    }
+
+    printf("%d %d\n", best_len, best_start);
+    return 0;
+}
+=== mutants
+[["last[i] = -1;","last[i] = 0;"],["if (last[c] >= left)","if (last[c] > left)"],["left = last[c] + 1;","left = last[c];"],["if (cur > best_len)","if (cur >= best_len)"],["int cur = pos - left + 1;","int cur = pos - left;"],["best_start = left;","best_start = pos;"],["if (last[c] >= left) {\n                left = last[c] + 1;\n            }","left = last[c] + 1;"]]
+=== hints
+Maintain a sliding window `[left, right]` that never contains duplicate characters. As `right` moves forward one character at a time, `left` never needs to move backward.
+---
+Store the most recent index `last[c]` where each character `c` appeared (initialized to `-1`). When reading `c` at `pos`, only an earlier occurrence with `last[c] >= left` is inside the current window and forces `left` to jump to `last[c] + 1`.
+---
+Update the best answer only on a strict improvement `cur > best_len` (`cur = pos - left + 1`); since `left` never decreases, the first window of any given length automatically has the smallest start. Read stdin in chunks or a dynamically sized buffer so inputs up to `1 000 000` characters fit in `O(n)` time.
+=== editorial
+A brute-force search tests `O(n^2)` substrings (or candidate lengths from `n` down to `1`), which times out when `n = 1 000 000`. Instead, maintain a sliding window `[left, pos]` with an array `last[256]` initialized to `-1`. At index `pos` with character `c`, if `last[c] >= left`, then `c` already lies inside the current window, so advance `left` to `last[c] + 1`; otherwise any earlier occurrence lies before `left` and must be ignored. Update `last[c] = pos`, compute `cur = pos - left + 1`, and update `(best_len, best_start)` only when `cur > best_len` so ties keep the smallest starting index. Each character is processed in `O(1)` time, giving `O(n)` total time and `O(1)` auxiliary space when streaming input with `fread`.
+=== gen
+const alph = 'abcdefghijklmnopqrstuvwxyz0123456789';
+return [
+    'abcabcbb\n',
+    '',
+    '\n',
+    'z',
+    'pwwkew\n',
+    'dvdf\n',
+    'abba\n',
+    '7'.repeat(100000) + '\n',
+    r.str(50000, alph) + '\n',
+    'b'.repeat(999964) + alph + '\n',
+    r.str(1000000, alph) + '\n'
+];

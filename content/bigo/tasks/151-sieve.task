@@ -1,0 +1,285 @@
+=== meta
+{"id":"sieve","title":"Prime counts in ranges","kg":15,"ch":"12","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Answer `Q` range queries asking how many prime numbers lie in an inclusive interval `[l, r]`.
+
+Testing each integer in `[l, r]` by trial division per query is far too slow for the largest inputs. Precompute primes up to `10 000 000` once (for example, with the Sieve of Eratosthenes), build a prefix sum array of prime counts, and answer each query in `O(1)` time.
+
+### Input
+
+The first line contains a single integer `Q` (`1 <= Q <= 100 000`), the number of queries.
+
+Each of the next `Q` lines contains two integers `l` and `r` (`1 <= l <= r <= 10 000 000`), separated by whitespace.
+
+### Output
+
+For each query, print on its own line the number of prime numbers `p` such that `l <= p <= r`.
+
+### Details
+
+- `1` is **not** prime; `2` is the smallest prime.
+- Both endpoints `l` and `r` are included. When `l = r`, the answer is `1` if `l` is prime and `0` otherwise.
+- Constraints: `1 <= Q <= 100 000`, `1 <= l <= r <= 10 000 000`.
+- Memory limit: 256 MB. Avoid wasting memory on 64-bit integer arrays when a byte array for the sieve and a 32-bit `int` array for prefix counts suffice (~50 MB total, leaving ample headroom for runtime overhead).
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+
+#define MAXN 10000000
+
+int main(void) {
+    int q;
+    if (scanf("%d", &q) != 1) return 0;
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+constexpr int MAXN = 10000000;
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    int q;
+    if (!(std::cin >> q)) return 0;
+
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+
+#define MAXN 10000000
+
+int main(void) {
+    int q;
+    if (scanf("%d", &q) != 1 || q <= 0) return 0;
+
+    uint8_t *comp = calloc((size_t)MAXN + 1, sizeof *comp);
+    int *pref = calloc((size_t)MAXN + 1, sizeof *pref);
+    if (!comp || !pref) {
+        free(comp);
+        free(pref);
+        return 1;
+    }
+
+    comp[0] = 1;
+    comp[1] = 1;
+    for (int i = 2; i * i <= MAXN; i++) {
+        if (!comp[i]) {
+            for (int j = i * i; j <= MAXN; j += i) {
+                comp[j] = 1;
+            }
+        }
+    }
+
+    for (int i = 1; i <= MAXN; i++) {
+        pref[i] = pref[i - 1] + (comp[i] == 0);
+    }
+
+    for (int i = 0; i < q; i++) {
+        int l, r;
+        if (scanf("%d %d", &l, &r) != 2) break;
+        printf("%d\n", pref[r] - pref[l - 1]);
+    }
+
+    free(comp);
+    free(pref);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+
+static int is_prime(int n) {
+    if (n < 2) return 0;
+    if (n == 2) return 1;
+    if (n % 2 == 0) return 0;
+    for (int d = 3; d * d <= n; d += 2) {
+        if (n % d == 0) return 0;
+    }
+    return 1;
+}
+
+int main(void) {
+    int q;
+    if (scanf("%d", &q) != 1 || q <= 0) return 0;
+    for (int i = 0; i < q; i++) {
+        int l, r;
+        if (scanf("%d %d", &l, &r) != 2) break;
+        int cnt = 0;
+        for (int x = l; x <= r; x++) {
+            cnt += is_prime(x);
+        }
+        printf("%d\n", cnt);
+    }
+    return 0;
+}
+=== wrong WA cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    int q;
+    if (!(std::cin >> q) || q <= 0) return 0;
+
+    const int MAXN = 10000000;
+    std::vector<char> prime(MAXN + 1, 1);
+    prime[0] = 0;
+    for (int i = 2; i * i <= MAXN; i++) {
+        if (prime[i]) {
+            for (int j = i * i; j <= MAXN; j += i) {
+                prime[j] = 0;
+            }
+        }
+    }
+
+    std::vector<int> pref(MAXN + 1, 0);
+    for (int i = 1; i <= MAXN; i++) {
+        pref[i] = pref[i - 1] + prime[i];
+    }
+
+    for (int i = 0; i < q; i++) {
+        int l, r;
+        std::cin >> l >> r;
+        std::cout << pref[r] - pref[l - 1] << '\n';
+    }
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+
+#define MAXN 10000000
+
+int main(void) {
+    int q;
+    if (scanf("%d", &q) != 1 || q <= 0) return 0;
+
+    uint8_t *comp = calloc((size_t)MAXN + 1, sizeof *comp);
+    int *pref = calloc((size_t)MAXN + 1, sizeof *pref);
+    if (!comp || !pref) return 1;
+
+    comp[0] = 1;
+    comp[1] = 1;
+    for (int i = 2; i * i <= MAXN; i++) {
+        if (!comp[i]) {
+            for (int j = i * i; j <= MAXN; j += i) {
+                comp[j] = 1;
+            }
+        }
+    }
+
+    for (int i = 1; i <= MAXN; i++) {
+        pref[i] = pref[i - 1] + (comp[i] == 0);
+    }
+
+    for (int i = 0; i < q; i++) {
+        int l, r;
+        if (scanf("%d %d", &l, &r) != 2) break;
+        printf("%d\n", pref[r] - pref[l - 1]);
+    }
+
+    return 0;
+}
+=== mutants
+[["comp[0] = 1;\n    comp[1] = 1;","comp[0] = 1;"],["for (int j = i * i; j <= MAXN; j += i)","for (int j = i * i + i; j <= MAXN; j += i)"],["j <= MAXN; j += i","j < MAXN; j += i"],["for (int i = 1; i <= MAXN; i++)","for (int i = 1; i < MAXN; i++)"],["pref[r] - pref[l - 1]","pref[r] - pref[l]"],["pref[r] - pref[l - 1]","pref[r - 1] - pref[l - 1]"],["for (int i = 2; i * i <= MAXN; i++)","for (int i = 2; i <= 1000; i++)"]]
+=== hints
+Testing each integer in `[l, r]` separately for every query takes `O(Q * (r - l + 1) * sqrt(r))` time. Instead, precompute primality for all integers up to `10 000 000` once before processing the queries.
+---
+Use the Sieve of Eratosthenes up to `N = 10 000 000`: mark `0` and `1` as composite, then for each `i` from `2` while `i * i <= N`, if `i` is not marked composite, mark every multiple `j = i * i, i * i + i, ... <= N` as composite.
+---
+Build a prefix count array `pref` where `pref[0] = 0` and `pref[i] = pref[i - 1] + (is_prime[i] ? 1 : 0)`. Each inclusive query `[l, r]` is then answered in `O(1)` time by `pref[r] - pref[l - 1]`.
+=== editorial
+Trial division checks each candidate $x \in [l, r]$ in $O(\sqrt{x})$ time, giving $O(Q \cdot (r - l + 1) \sqrt{r})$ worst-case time—far too slow when $Q = 10^5$ and $r - l$ reaches $10^7$.
+
+Instead, precompute all primes up to $N = 10\,000\,000$ once using the Sieve of Eratosthenes in $O(N \log \log N)$ time:
+- Mark `0` and `1` as composite (`comp[0] = comp[1] = 1`).
+- For each `i` from `2` while `i * i <= N`, if `i` is still unmarked, mark multiples `j = i * i, i * i + i, ... <= N` as composite. Since $3163^2 = 10\,004\,569$ fits in a 32-bit signed `int`, `i * i` and `j += i` never overflow.
+
+Then build a prefix count array `pref` of length $N + 1$ in $O(N)$ time, with `pref[0] = 0` and `pref[i] = pref[i - 1] + (comp[i] == 0)`. Each query $[l, r]$ is answered in $O(1)$ time as `pref[r] - pref[l - 1]`, giving $O(N \log \log N + Q)$ total time. Using `uint8_t` for `comp` (~10 MB) and `int` for `pref` (~40 MB) uses ~50 MB total, well inside the 256 MB limit.
+=== gen
+const N = 10000000;
+const qLine = (l, r) => `${l} ${r}`;
+const randPair = (lo, hi) => {
+    const a = r.int(lo, hi);
+    const b = r.int(lo, hi);
+    return a <= b ? qLine(a, b) : qLine(b, a);
+};
+const makeCase = (lines) => `${lines.length}\n${lines.join('\n')}\n`;
+
+const t0 = makeCase([
+    '1 10',
+    '1 1',
+    '2 2',
+    '10 20',
+    '14 16',
+]);
+
+const t1 = makeCase(['1 1']);
+
+const t2 = makeCase([
+    '2 2',
+    '1 2',
+    '1 3',
+    '2 3',
+    '3 3',
+    '4 4',
+]);
+
+const t3 = makeCase([
+    '2 3',
+    '4 4',
+    '9 9',
+    '25 25',
+    '1 2',
+    '2 11',
+    '1 100',
+    '997 997',
+    '1000 1000',
+    '1018081 1018081',
+    '9006001 9006001',
+]);
+
+const t4 = makeCase([
+    `1 ${N}`,
+    `${N} ${N}`,
+    '9999991 9999991',
+    `9999992 ${N}`,
+    `9999900 ${N}`,
+    `9999999 ${N}`,
+    `2 ${N}`,
+    '1 9999999',
+    '9998244 9998244',
+]);
+
+const t5 = makeCase(Array.from({ length: 100 }, () => randPair(1, 1000)));
+
+const t6 = makeCase(Array.from({ length: 2000 }, () => randPair(1, N)));
+
+const t7 = makeCase(Array.from({ length: 10000 }, (_, i) => {
+    if (i % 3 === 0) {
+        const x = r.int(1, N);
+        return qLine(x, x);
+    }
+    const l = r.int(1, N - 100);
+    return qLine(l, l + r.int(0, 100));
+}));
+
+const t8 = makeCase(Array.from({ length: 50000 }, () => randPair(1, N)));
+
+const t9 = makeCase(Array.from({ length: 100000 }, (_, i) => {
+    if (i % 4 === 0) return `1 ${N}`;
+    if (i % 4 === 1) return randPair(9000000, N);
+    return randPair(1, N);
+}));
+
+return [t0, t1, t2, t3, t4, t5, t6, t7, t8, t9];

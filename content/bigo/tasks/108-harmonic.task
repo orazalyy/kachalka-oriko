@@ -1,0 +1,193 @@
+=== meta
+{"id":"harmonic","title":"Sum over multiples","kg":10,"ch":"04","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+You are given an integer `n` and a 1-indexed sequence `a[1], a[2], ..., a[n]`. For every integer `k` from `1` to `n`, compute the sum of all elements whose index is a multiple of `k`:
+
+`S[k] = a[k] + a[2*k] + a[3*k] + ...` over all multiples `m` of `k` with `1 <= m <= n`.
+
+### Input
+
+The first integer in standard input is `n` (`1 <= n <= 1 000 000`).
+
+It is followed by `n` integers `a[1], a[2], ..., a[n]` (`-1 000 000 000 <= a[i] <= 1 000 000 000`), separated by spaces or newlines.
+
+### Output
+
+Print `n` lines. The `k`-th line (`1 <= k <= n`) must contain the single integer `S[k]`.
+
+### Notes
+
+- Sums can reach `10^15` in magnitude, which overflows a 32-bit `int`. Use a 64-bit signed integer (`long long`) for accumulation and output.
+- Checking all `1 <= m <= n` for every `k` takes `O(n^2)` time and will time out on large inputs. Stepping directly through multiples `m = k, 2*k, ... <= n` performs `floor(n/1) + floor(n/2) + ... + floor(n/n) = O(n log n)` additions by the harmonic series bound.
+- Up to `1 000 000` elements may be given, so do not rely on a large fixed-size stack array that can overflow the stack, and free any heap allocation before `main` returns.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n < 1) {
+        return 1;
+    }
+    long long *a = malloc((size_t)(n + 1) * sizeof *a);
+    if (!a) {
+        return 1;
+    }
+    for (int i = 1; i <= n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+    for (int k = 1; k <= n; k++) {
+        long long sum = 0;
+        for (int m = k; m <= n; m += k) {
+            sum += a[m];
+        }
+        printf("%lld\n", sum);
+    }
+    free(a);
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n < 1) {
+        return 1;
+    }
+    long long *a = malloc((size_t)(n + 1) * sizeof *a);
+    if (!a) {
+        return 1;
+    }
+    for (int i = 1; i <= n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+    for (int k = 1; k <= n; k++) {
+        long long sum = 0;
+        for (int m = 1; m <= n; m++) {
+            if (m % k == 0) {
+                sum += a[m];
+            }
+        }
+        printf("%lld\n", sum);
+    }
+    free(a);
+    return 0;
+}
+=== wrong WA c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n < 1) {
+        return 1;
+    }
+    long long *a = malloc((size_t)(n + 1) * sizeof *a);
+    if (!a) {
+        return 1;
+    }
+    for (int i = 1; i <= n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            free(a);
+            return 1;
+        }
+    }
+    for (int k = 1; k <= n; k++) {
+        long long sum = 0;
+        for (int m = 2 * k; m <= n; m += k) {
+            sum += a[m];
+        }
+        printf("%lld\n", sum);
+    }
+    free(a);
+    return 0;
+}
+=== wrong LEAK c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1 || n < 1) {
+        return 1;
+    }
+    long long *a = malloc((size_t)(n + 1) * sizeof *a);
+    if (!a) {
+        return 1;
+    }
+    for (int i = 1; i <= n; i++) {
+        if (scanf("%lld", &a[i]) != 1) {
+            return 1;
+        }
+    }
+    for (int k = 1; k <= n; k++) {
+        long long sum = 0;
+        for (int m = k; m <= n; m += k) {
+            sum += a[m];
+        }
+        printf("%lld\n", sum);
+    }
+    return 0;
+}
+=== mutants
+[["(size_t)(n + 1) * sizeof *a","(size_t)n * sizeof *a"],["for (int i = 1; i <= n; i++)","for (int i = 0; i < n; i++)"],["for (int k = 1; k <= n; k++)","for (int k = 1; k < n; k++)"],["m <= n; m += k","m < n; m += k"],["int m = k; m <= n","int m = 2 * k; m <= n"],["for (int m = k; m <= n; m += k)","for (int m = k; m <= n; m++)"],["    free(a);\n    return 0;","    return 0;"],["for (int k = 1; k <= n; k++) {\n        long long sum = 0;","long long sum = 0;\n    for (int k = 1; k <= n; k++) {"]]
+=== hints
+Instead of testing `m % k == 0` for every pair `(k, m)`, iterate directly over the indices `m` that are multiples of `k`.
+---
+For a fixed `k`, start at `m = k` and step by `m += k` while `m <= n`. The inner loop executes `floor(n / k)` times.
+---
+By the harmonic series bound `1 + 1/2 + ... + 1/n = O(log n)`, the total number of inner-loop steps across all `k` from `1` to `n` is `O(n log n)`. Allocate `n + 1` elements on the heap, accumulate into `long long`, and free the memory before exiting.
+=== editorial
+For each `k` from `1` to `n`, we only need to visit indices `m` that are multiples of `k`: `m = k, 2*k, 3*k, ... <= n`. There are `floor(n / k)` such indices for a given `k`.
+
+Summing the work over all `k` from `1` to `n` gives:
+
+`sum_{k=1..n} floor(n / k) <= n * (1 + 1/2 + 1/3 + ... + 1/n) = n * H_n = O(n log n)`.
+
+Even for `n = 1 000 000`, `n * H_n` is only about `1.44 * 10^7` inner iterations, whereas scanning all `1 <= m <= n` for every `k` performs `n^2 = 10^12` iterations and times out.
+
+Two implementation details matter:
+1. Allocate `n + 1` elements on the heap (with `malloc` or `std::vector`) and `free` the buffer before returning; a large fixed stack array risks stack overflow, and forgetting `free` fails LeakSanitizer.
+2. Accumulate into a 64-bit signed `long long`, since `n = 10^6` values of `+-10^9` can sum to `+-10^{15}`.
+=== gen
+const big = r.ints(1000000, -9, 9);
+big[0] = 1000000000;
+big[1] = -1000000000;
+big[999999] = 1000000000;
+return [
+  '6\n3 -1 4 0 5 9\n',
+  '1\n0\n',
+  '1\n-1000000000\n',
+  '2\n1000000000 -1000000000\n',
+  '12\n0 0 0 0 0 0 0 0 0 0 0 0\n',
+  '1000\n' + Array(1000).fill('1000000000').join(' ') + '\n',
+  '50000\n' + r.ints(50000, -1000000, 1000000).join(' ') + '\n',
+  '99991\n' + r.ints(99991, -1000, 1000).join(' ') + '\n',
+  '200000\n' + r.ints(200000, -1000000000, 1000000000).join(' ') + '\n',
+  '1000000\n' + big.join(' ') + '\n'
+];
