@@ -18,7 +18,7 @@ Print `n` lines. The `k`-th line (`1 <= k <= n`) must contain the single integer
 ### Notes
 
 - Sums can reach `10^15` in magnitude, which overflows a 32-bit `int`. Use a 64-bit signed integer (`long long`) for accumulation and output.
-- Checking all `1 <= m <= n` for every `k` takes `O(n^2)` time and will time out on large inputs. Stepping directly through multiples `m = k, 2*k, ... <= n` performs `floor(n/1) + floor(n/2) + ... + floor(n/n) = O(n log n)` additions by the harmonic series bound.
+- Checking all `1 <= m <= n` for every `k` takes `O(n^2)` time and will time out on large inputs. Aim for `O(n log n)`.
 - Up to `1 000 000` elements may be given, so do not rely on a large fixed-size stack array that can overflow the stack, and free any heap allocation before `main` returns.
 === starter c
 #include <stdio.h>

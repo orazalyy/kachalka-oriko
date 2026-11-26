@@ -14,7 +14,7 @@ Otherwise, consider every window `a[p], a[p + 1], ..., a[p + k - 1]` for `1 <= p
 
 Input values fit in 32-bit signed integers, but window sums can reach `10^15` or `-10^15`, so store sums in `long long`. All elements may be negative, so the maximum sum can be negative too.
 
-Recomputing each window sum in a nested loop takes `O(n * k)` time and will exceed the time limit for large `n` and `k`. Update the sum in `O(1)` per step to run in `O(n)` time.
+Recomputing each window sum in a nested loop takes `O(n * k)` time and will exceed the time limit for large `n` and `k`. Aim for `O(n)` time.
 === starter c
 #include <stdio.h>
 #include <stdlib.h>

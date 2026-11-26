@@ -19,7 +19,7 @@ Print one integer: the count of valid pairs `(i, j)`. When `n < 2`, print `0`.
 
 - Values may be negative, zero, or repeated, and the input is not necessarily sorted.
 - Each sum `a[i] + a[j]` fits in a 64-bit signed integer (`long long`), and the pair count itself can reach `n * (n - 1) / 2` (nearly `20 000 000 000`), which does not fit in a 32-bit integer.
-- An `O(n^2)` nested loop is too slow for `n = 200 000`. Use an `O(n log n)` algorithm (such as sorting followed by two pointers) or `O(n)` expected time with a hash table.
+- An `O(n^2)` nested loop is too slow for `n = 200 000`. Aim for `O(n log n)`.
 === starter c
 #include <stdio.h>
 #include <stdlib.h>

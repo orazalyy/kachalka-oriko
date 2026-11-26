@@ -5,7 +5,7 @@ You start with an array `a` of `n` integers, all initially `0`, indexed from `0`
 
 You are given `q` range-addition queries. Each query consists of three integers `l`, `r`, and `v`, and adds `v` to every element `a[i]` with `l <= i <= r`. After all `q` queries have been processed, print the final array.
 
-Updating every element from `l` to `r` directly takes up to `n` steps per query, or `O(n * q)` time in the worst case, which exceeds the time limit. To solve the problem in `O(n + q)` time, record each update in `O(1)` time using a **difference array**, then take prefix sums once at the end.
+Updating every element from `l` to `r` directly takes up to `n` steps per query, or `O(n * q)` time in the worst case, which exceeds the time limit. Aim for `O(n + q)` time.
 
 ### Input
 

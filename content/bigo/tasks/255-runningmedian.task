@@ -1,0 +1,141 @@
+=== meta
+{"id": "runningmedian", "title": "Median of a stream", "kg": 25, "ch": "07", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Numbers arrive one by one. After each arrival, print the **lower median** of all numbers received so far: with `m` numbers sorted as `b[1] <= b[2] <= ... <= b[m]`, it is `b[(m + 1) / 2]` (integer division), so for an even count it is the smaller of the two middle values.
+
+### Input
+
+The first line has `n` (`1 <= n <= 300 000`). The second line has `n` integers in `[-10^9, 10^9]`, in order of arrival.
+
+### Output
+
+`n` lines: the lower median after the first, second, ..., `n`-th number.
+
+### Example
+
+For `5 15 1 3 8` the answers are `5`, `5` (of 5 and 15), `5`, `3` (of 1 3 5 15), `5`.
+
+### Note on limits
+
+Keeping a sorted array and inserting each number in place moves up to `n` elements per arrival: `O(n^2)` in total, about `4.5 * 10^10` moves here.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+#include <functional>
+#include <queue>
+#include <string>
+#include <vector>
+
+int main() {
+    int n;
+    if (scanf("%d", &n) != 1) return 0;
+    std::priority_queue<long long> low;                                        // the smaller half, max on top
+    std::priority_queue<long long, std::vector<long long>, std::greater<long long>> high;  // the larger half
+    std::string out;
+    char buf[32];
+    for (int i = 0; i < n; i++) {
+        long long x;
+        scanf("%lld", &x);
+        if (low.empty() || x <= low.top()) low.push(x);
+        else high.push(x);
+        if (low.size() > high.size() + 1) { high.push(low.top()); low.pop(); }
+        else if (high.size() > low.size()) { low.push(high.top()); high.pop(); }
+        int len = snprintf(buf, sizeof buf, "%lld\n", low.top());
+        out.append(buf, len);
+    }
+    fputs(out.c_str(), stdout);
+}
+=== wrong TL cpp
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <queue>
+#include <string>
+#include <vector>
+
+int main() {
+    int n;
+    if (scanf("%d", &n) != 1) return 0;
+    std::priority_queue<long long> low;                                        // the smaller half, max on top
+    std::priority_queue<long long, std::vector<long long>, std::greater<long long>> high;  // the larger half
+    std::string out;
+    char buf[32];
+    for (int i = 0; i < n; i++) {
+        long long x;
+        scanf("%lld", &x);
+        static std::vector<long long> v;
+        v.insert(std::upper_bound(v.begin(), v.end(), x), x);
+        int len = snprintf(buf, sizeof buf, "%lld\n", v[(v.size() - 1) / 2]);
+        out.append(buf, len);
+    }
+    fputs(out.c_str(), stdout);
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <functional>
+#include <queue>
+#include <string>
+#include <vector>
+
+int main() {
+    int n;
+    if (scanf("%d", &n) != 1) return 0;
+    std::priority_queue<long long> low;                                        // the smaller half, max on top
+    std::priority_queue<long long, std::vector<long long>, std::greater<long long>> high;  // the larger half
+    std::string out;
+    char buf[32];
+    for (int i = 0; i < n; i++) {
+        long long x;
+        scanf("%lld", &x);
+        if (low.empty() || x <= low.top()) low.push(x);
+        else high.push(x);
+        if (low.size() > high.size() + 1) { high.push(low.top()); low.pop(); }
+        else if (high.size() > low.size()) { low.push(high.top()); high.pop(); }
+        int len = snprintf(buf, sizeof buf, "%lld\n", low.size() == high.size() ? high.top() : low.top());
+        out.append(buf, len);
+    }
+    fputs(out.c_str(), stdout);
+}
+=== mutants
+[["if (low.empty() || x <= low.top()) low.push(x);", "if (low.empty() || x >= low.top()) low.push(x);"], ["if (low.size() > high.size() + 1)", "if (low.size() > high.size() + 2)"], ["else if (high.size() > low.size())", "else if (high.size() > low.size() + 1)"], ["std::priority_queue<long long> low;", "std::priority_queue<long long, std::vector<long long>, std::greater<long long>> low;"], ["{ high.push(low.top()); low.pop(); }", "{ high.push(low.top()); }"]]
+=== hints
+Split the numbers seen so far into a lower half and an upper half. The median is the largest number of the lower half.
+---
+Keep the lower half in a max-heap and the upper half in a min-heap, with sizes equal or the lower half one larger. Insert into the right heap, then move one element across if the sizes drift apart.
+---
+`std::priority_queue` is a max-heap; `std::priority_queue<T, std::vector<T>, std::greater<T>>` is a min-heap. Each arrival costs `O(log n)`.
+=== editorial
+Maintain two heaps: `low`, a max-heap with the smaller half, and `high`, a min-heap with the larger half, so that every element of `low` is at most every element of `high` and `|low| = |high|` or `|high| + 1`. Then the lower median is `low.top()`.
+
+To insert `x`: if `x <= low.top()` (or `low` is empty) push it into `low`, otherwise into `high`. If `low` became two larger than `high`, move its top to `high`; if `high` became larger than `low`, move its top to `low`. Both invariants hold again after at most one move, so each arrival is `O(log n)` and the whole stream `O(n log n)`.
+
+Sorting after each arrival costs `O(n^2 log n)`, and inserting into a sorted array `O(n^2)` element moves; both are far too slow for `n = 300 000`. Print through a buffer: `300 000` lines with `std::endl` or unbuffered writes are themselves slow.
+=== gen
+const t = (n, lo, hi) => `${n}\n${r.ints(n, lo, hi).join(' ')}\n`;
+const N = 300000;
+return [
+  '5\n5 15 1 3 8\n',
+  '1\n-1000000000\n',
+  '4\n2 2 2 2\n',
+  '6\n1 2 3 4 5 6\n',
+  t(10, -5, 5), t(100, 0, 1000), t(1000, -1e9, 1e9),
+  t(N, -1e9, 1e9),
+  `${N}\n${Array.from({ length: N }, (_, i) => N - i).join(' ')}\n`,
+  `${N}\n${Array.from({ length: N }, (_, i) => i % 2 ? 1e9 - i : -1e9 + i).join(' ')}\n`,
+  t(N, 0, 10),
+];

@@ -1,0 +1,190 @@
+=== meta
+{"id": "kthpair", "title": "The k-th closest pair", "kg": 25, "ch": "12", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Take all `n(n-1)/2` pairs of positions `i < j` in an array and write down `|a[i] - a[j]|` for each. Print the `k`-th smallest number in that list (counting from 1, with repetitions).
+
+### Input
+
+The first line has `n` and `k` (`2 <= n <= 200 000`, `1 <= k <= n(n-1)/2`). The second line has `n` integers in `[-10^9, 10^9]`.
+
+### Output
+
+One integer: the `k`-th smallest pair difference.
+
+### Example
+
+For `1 6 3 10` the differences are `5, 2, 9, 3, 4, 7`; sorted they are `2 3 4 5 7 9`, and the third is `4`.
+
+### Note on limits
+
+There are up to `2 * 10^10` pairs: listing them does not fit in time or memory.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n;
+    long long k;
+    if (scanf("%d %lld", &n, &k) != 2) return 0;
+    std::vector<long long> a(n);
+    for (auto &x : a) scanf("%lld", &x);
+    std::sort(a.begin(), a.end());
+    // count(d): pairs i < j with a[j] - a[i] <= d, by two pointers
+    auto count = [&](long long d) {
+        long long c = 0;
+        int i = 0;
+        for (int j = 0; j < n; j++) {
+            while (a[j] - a[i] > d) i++;
+            c += j - i;
+        }
+        return c;
+    };
+    long long lo = 0, hi = a[n - 1] - a[0];
+    while (lo < hi) {
+        long long mid = lo + (hi - lo) / 2;
+        if (count(mid) >= k) hi = mid;
+        else lo = mid + 1;
+    }
+    printf("%lld\n", lo);
+}
+=== wrong TL cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n;
+    long long k;
+    if (scanf("%d %lld", &n, &k) != 2) return 0;
+    std::vector<long long> a(n);
+    for (auto &x : a) scanf("%lld", &x);
+    std::sort(a.begin(), a.end());
+    // count(d): pairs i < j with a[j] - a[i] <= d, by two pointers
+    auto count = [&](long long d) {
+        long long c = 0;
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < j; i++) c += a[j] - a[i] <= d;
+        return c;
+    };
+    long long lo = 0, hi = a[n - 1] - a[0];
+    while (lo < hi) {
+        long long mid = lo + (hi - lo) / 2;
+        if (count(mid) >= k) hi = mid;
+        else lo = mid + 1;
+    }
+    printf("%lld\n", lo);
+}
+=== wrong ML cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n;
+    long long k;
+    if (scanf("%d %lld", &n, &k) != 2) return 0;
+    std::vector<long long> a(n);
+    for (auto &x : a) scanf("%lld", &x);
+    std::sort(a.begin(), a.end());
+    {
+        std::vector<long long> d;
+        for (int i = 0; i < n; i++) for (int j = i + 1; j < n; j++) d.push_back(a[j] - a[i]);
+        std::nth_element(d.begin(), d.begin() + (k - 1), d.end());
+        printf("%lld\n", d[k - 1]);
+        return 0;
+    }
+    // count(d): pairs i < j with a[j] - a[i] <= d, by two pointers
+    auto count = [&](long long d) {
+        long long c = 0;
+        int i = 0;
+        for (int j = 0; j < n; j++) {
+            while (a[j] - a[i] > d) i++;
+            c += j - i;
+        }
+        return c;
+    };
+    long long lo = 0, hi = a[n - 1] - a[0];
+    while (lo < hi) {
+        long long mid = lo + (hi - lo) / 2;
+        if (count(mid) >= k) hi = mid;
+        else lo = mid + 1;
+    }
+    printf("%lld\n", lo);
+}
+=== wrong WA cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n;
+    long long k;
+    if (scanf("%d %lld", &n, &k) != 2) return 0;
+    std::vector<long long> a(n);
+    for (auto &x : a) scanf("%lld", &x);
+    std::sort(a.begin(), a.end());
+    // count(d): pairs i < j with a[j] - a[i] <= d, by two pointers
+    auto count = [&](long long d) {
+        long long c = 0;
+        int i = 0;
+        for (int j = 0; j < n; j++) {
+            while (a[j] - a[i] >= d && i < j) i++;
+            c += j - i;
+        }
+        return c;
+    };
+    long long lo = 0, hi = a[n - 1] - a[0];
+    while (lo < hi) {
+        long long mid = lo + (hi - lo) / 2;
+        if (count(mid) >= k) hi = mid;
+        else lo = mid + 1;
+    }
+    printf("%lld\n", lo);
+}
+=== mutants
+[["if (count(mid) >= k) hi = mid;", "if (count(mid) > k) hi = mid;"], ["c += j - i;", "c += j - i + 1;"], ["long long lo = 0, hi = a[n - 1] - a[0];", "long long lo = 1, hi = a[n - 1] - a[0];"], ["    std::sort(a.begin(), a.end());\n", ""], ["        long long c = 0;", "        int c = 0;"]]
+=== hints
+Instead of finding the `k`-th value directly, answer a yes/no question: how many pairs have difference at most `d`? That count only grows with `d`.
+---
+After sorting, the pairs with `a[j] - a[i] <= d` for a fixed `j` form a range of `i` ending at `j - 1`, and its left end only moves right as `j` grows: two pointers count them in `O(n)`.
+---
+Binary search the smallest `d` whose count is at least `k`. The answer lies in `[0, max - min]`, about 31 steps.
+=== editorial
+**Binary search on the answer.** Let `cnt(d)` be the number of pairs with difference at most `d`. It is non-decreasing, and the answer is the smallest `d` with `cnt(d) >= k`.
+
+**Counting in linear time.** Sort the array. For each `j`, the indices `i < j` with `a[j] - a[i] <= d` are `i0, i0 + 1, ..., j - 1`, where `i0` is the first index close enough. When `j` increases, `a[j]` does not decrease, so `i0` never moves left: one pass of two pointers counts all pairs in `O(n)`.
+
+Total: `O(n log n)` to sort plus `O(n log V)` for about 31 binary-search steps with `V = 2 * 10^9`, roughly `6 * 10^6` steps. The counts reach `2 * 10^10`, and differences reach `2 * 10^9`: both need 64-bit integers.
+
+Listing all pairs costs `O(n^2)` time and memory, impossible at `n = 200 000`.
+=== gen
+const t = (n, lo, hi, kmode) => {
+  const a = r.ints(n, lo, hi), total = n * (n - 1) / 2;
+  const k = kmode === 'first' ? 1 : kmode === 'last' ? total : r.int(1, total);
+  return `${n} ${k}\n${a.join(' ')}\n`;
+};
+return [
+  '4 3\n1 6 3 10\n',
+  '2 1\n-1000000000 1000000000\n',
+  '5 10\n7 7 7 7 7\n',
+  '3 2\n5 1 5\n',
+  t(10, 0, 20, 'rand'), t(100, -50, 50, 'first'), t(1000, -1e9, 1e9, 'last'),
+  t(200000, -1e9, 1e9, 'rand'), t(200000, 0, 1000, 'rand'), t(200000, -1e9, 1e9, 'last'), t(200000, -1e9, 1e9, 'first'),
+];

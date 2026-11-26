@@ -18,7 +18,7 @@ Print `Q` lines. The `i`-th line must contain a single integer: the sum `a_l + a
 ### Notes
 
 - Each element fits in a 32-bit signed integer, but a sum of up to `200 000` elements can reach `2 * 10^14` in magnitude and requires a 64-bit signed integer (`long long`).
-- A naive solution that loops from `l` to `r` for each query takes `O(nQ)` time (up to `4 * 10^10` operations) and will exceed the time limit. Precomputing prefix sums answers every query in `O(1)` time for `O(n + Q)` total time and `O(n)` memory.
+- A naive solution that loops from `l` to `r` for each query takes `O(nQ)` time (up to `4 * 10^10` operations) and will exceed the time limit. Aim for `O(n + Q)` total time.
 === starter c
 #include <stdio.h>
 #include <stdlib.h>

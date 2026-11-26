@@ -15,7 +15,7 @@ Edge cases to handle:
 - All elements equal, all elements distinct, and ties for the highest frequency.
 
 Performance requirement:
-For `n` up to `1 000 000`, counting occurrences of each element by scanning the array takes `O(n^2)` time and will time out. Sort the values first so equal numbers become adjacent, then count runs in a single linear pass in `O(n log n)` time and `O(n)` memory.
+For `n` up to `1 000 000`, counting occurrences of each element by scanning the array takes `O(n^2)` time and will time out. Aim for `O(n log n)` time and `O(n)` memory.
 
 Example input:
 

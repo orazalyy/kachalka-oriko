@@ -19,7 +19,7 @@ Print a single integer: the minimum possible value of the maximum part sum.
 
 - Since `n` can be `200 000` and each element up to `1 000 000 000`, the total sum can reach `200 000 000 000 000`, which does not fit in a 32-bit `int`. Use a 64-bit integer type (`long long`).
 - If `k >= n` and `n > 0`, each element can form its own part, so the answer is the largest element.
-- An `O(n^2 k)` dynamic programming solution or exhaustive search is too slow for `n = 200 000`. Aim for `O(n log S)` time, where `S` is the sum of all elements, and `O(n)` memory.
+- An `O(n^2 k)` solution or exhaustive search is too slow for `n = 200 000`. Aim for `O(n log S)` time, where `S` is the sum of all elements, and `O(n)` memory.
 === starter c
 #include <stdio.h>
 #include <stdlib.h>

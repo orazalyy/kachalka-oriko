@@ -1,0 +1,134 @@
+=== meta
+{"id": "minwindow", "title": "Smallest covering window", "kg": 25, "ch": "12", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Find the shortest substring of `s` that contains every character of `t`, counting multiplicity: if `t` has a character three times, the substring must have it at least three times.
+
+### Input
+
+Two lines: the string `s` (`1 <= |s| <= 10^6`) and the string `t` (`1 <= |t| <= 10^5`). Both consist of printable ASCII characters from `!` to `~` (codes 33 to 126), without spaces.
+
+### Output
+
+If such a substring exists, print its 1-based start position and its length; if several shortest substrings exist, print the leftmost. Otherwise print `-1`.
+
+### Example
+
+In `ADOBECODEBANC` the shortest substring containing `A`, `B` and `C` is `BANC`, at position 10 with length 4.
+
+### Note on limits
+
+Checking every start position and extending to the right until the window is complete is `O(|s|^2)` in the worst case.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <string>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::string s, t;
+    std::cin >> s >> t;
+    int need[128] = {0}, missing = 0;
+    for (unsigned char c : t) if (need[c]++ == 0) missing++;   // missing: kinds not yet covered
+    int have[128] = {0}, n = (int)s.size(), bestLen = -1, bestStart = 0;
+    for (int l = 0, r = 0; r < n; r++) {
+        unsigned char c = s[r];
+        if (++have[c] == need[c]) missing--;
+        while (missing == 0) {
+            if (bestLen < 0 || r - l + 1 < bestLen) bestLen = r - l + 1, bestStart = l;
+            unsigned char d = s[l++];
+            if (have[d]-- == need[d]) missing++;
+        }
+    }
+    if (bestLen < 0) std::cout << -1 << '\n';
+    else std::cout << bestStart + 1 << ' ' << bestLen << '\n';
+}
+=== wrong TL cpp
+#include <iostream>
+#include <string>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::string s, t;
+    std::cin >> s >> t;
+    int need[128] = {0}, missing = 0;
+    for (unsigned char c : t) if (need[c]++ == 0) missing++;   // missing: kinds not yet covered
+    int have[128] = {0}, n = (int)s.size(), bestLen = -1, bestStart = 0;
+    int kinds = missing;
+    for (int l = 0; l < n; l++) {
+        for (int k = 0; k < 128; k++) have[k] = 0;
+        missing = kinds;
+        for (int r = l; r < n; r++) {
+            unsigned char c = s[r];
+            if (++have[c] == need[c]) missing--;
+            if (missing == 0) { if (bestLen < 0 || r - l + 1 < bestLen) bestLen = r - l + 1, bestStart = l; break; }
+        }
+    }
+    if (bestLen < 0) std::cout << -1 << '\n';
+    else std::cout << bestStart + 1 << ' ' << bestLen << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::string s, t;
+    std::cin >> s >> t;
+    int need[128] = {0}, missing = 0;
+    for (unsigned char c : t) if (need[c]++ == 0) missing++;   // missing: kinds not yet covered
+    int have[128] = {0}, n = (int)s.size(), bestLen = -1, bestStart = 0;
+    for (int l = 0, r = 0; r < n; r++) {
+        unsigned char c = s[r];
+        if (++have[c] == need[c]) missing--;
+        while (missing == 0) {
+            if (bestLen < 0 || r - l + 1 <= bestLen) bestLen = r - l + 1, bestStart = l;
+            unsigned char d = s[l++];
+            if (have[d]-- == need[d]) missing++;
+        }
+    }
+    if (bestLen < 0) std::cout << -1 << '\n';
+    else std::cout << bestStart + 1 << ' ' << bestLen << '\n';
+}
+=== mutants
+[["for (unsigned char c : t) if (need[c]++ == 0) missing++;", "for (unsigned char c : t) need[c] = 1, missing++;"], ["if (++have[c] == need[c]) missing--;", "if (++have[c] >= need[c]) missing--;"], ["unsigned char d = s[l++];", "unsigned char d = s[l]; l += 2;"], ["else std::cout << bestStart + 1 << ' ' << bestLen << '\\n';", "else std::cout << bestStart << ' ' << bestLen << '\\n';"], ["while (missing == 0) {", "if (missing == 0) {"]]
+=== hints
+Grow a window to the right until it contains everything; then shrink it from the left as long as it still does. Every window that is complete and cannot be shrunk is a candidate.
+---
+Keep counts per character for the window and a single number: how many distinct characters of `t` are still short. Adding or removing one character changes that number by at most one, in `O(1)`.
+---
+Both ends only move right, so the scan is `O(|s| + |t|)`. Take a new best only when it is strictly shorter, so that the leftmost one survives.
+=== editorial
+Count `need[c]` for every character of `t`, and let `missing` be the number of distinct characters whose need is not yet met. Move `r` over `s`: add `s[r]`, and when its count reaches `need`, decrement `missing`. While `missing == 0`, the window `[l, r]` is complete: record it if it is strictly shorter than the best so far, then remove `s[l]` and advance `l`, incrementing `missing` if that drops a character below its need.
+
+Each index enters and leaves the window once: `O(|s| + |t|)` with an array of 128 counters. The strict comparison keeps the earliest of equally short windows, because candidates appear in order of their start.
+
+Restarting the window for every left end is `O(|s|^2)`; with `|s| = 10^6` and a long `t` that is far too slow.
+=== gen
+const A = '!"#$%&()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~';
+const t = (n, m, abc) => `${r.str(n, abc)}\n${r.str(m, abc)}\n`;
+return [
+  'ADOBECODEBANC\nABC\n',
+  'a\na\n',
+  'a\nb\n',
+  'aa\naaa\n',
+  'abab\nba\n',
+  t(20, 3, 'abc'), t(200, 10, 'abcdef'), t(1000, 50, A.slice(0, 20)),
+  t(1000000, 5, 'ab'), t(1000000, 100000, A), t(1000000, 1000, A.slice(0, 10)),
+  `${'x'.repeat(999999)}y\nxy\n`,
+  `${'ab'.repeat(500000)}\n${'a'.repeat(50000)}${'b'.repeat(50000)}\n`,
+];

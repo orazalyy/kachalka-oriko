@@ -1,21 +1,21 @@
 === meta
 {"id":"mergek","title":"Merge k sorted lists","kg":15,"ch":"09","langs":["c","cpp"],"samples":1,"tl":2000}
 === text
-Given $k$ sorted lists of integers with total length $N$, merge them into a single sequence in non-decreasing order.
+Given `k` sorted lists of integers with total length `N`, merge them into a single sequence in non-decreasing order.
 
-Repeatedly scanning all $k$ list heads takes $O(Nk)$ time and exceeds the time limit on large inputs. Use a min-heap of active list heads or pairwise merging to achieve $O(N \log k)$ time.
+Repeatedly scanning all `k` list heads takes `O(Nk)` time and exceeds the time limit on large inputs. Aim for `O(N log k)`.
 
 ### Input
 
-- The first integer is $k$ ($1 \le k \le 10^5$), the number of lists.
-- Each of the next $k$ lists begins with an integer $m_i$ ($m_i \ge 0$), the number of elements in that list, followed by $m_i$ integers already sorted in non-decreasing order.
+- The first integer is `k` (`1 <= k <= 10^5`), the number of lists.
+- Each of the next `k` lists begins with an integer `m_i` (`m_i >= 0`), the number of elements in that list, followed by `m_i` integers already sorted in non-decreasing order.
 - Input tokens are separated by arbitrary whitespace (spaces or newlines).
-- The total number of elements satisfies $1 \le N = \sum_{i=0}^{k-1} m_i \le 10^6$ (at least one list is non-empty).
-- All element values fit in a signed 64-bit integer (`long long`, range $[-2^{63}, 2^{63} - 1]$). Individual lists may be empty ($m_i = 0$) and may contain negative numbers and duplicates.
+- The total number of elements satisfies `1 <= N = m_0 + ... + m_(k-1) <= 10^6` (at least one list is non-empty).
+- All element values fit in a signed 64-bit integer (`long long`, range `[-2^63, 2^63 - 1]`). Individual lists may be empty (`m_i = 0`) and may contain negative numbers and duplicates.
 
 ### Output
 
-Print a single line containing all $N$ merged integers in non-decreasing order, separated by single spaces and ending with a newline (no leading or trailing spaces).
+Print a single line containing all `N` merged integers in non-decreasing order, separated by single spaces and ending with a newline (no leading or trailing spaces).
 
 ### Constraints & notes
 
@@ -366,11 +366,11 @@ Store list indices in a min-heap of size at most k, ordered by the current front
 ---
 Skip empty lists (m_i = 0) when building the initial heap, and handle 64-bit extremes (LLONG_MIN / LLONG_MAX) by comparing directly with < and <= instead of subtracting.
 === editorial
-Repeatedly scanning all $k$ list heads for the next minimum takes $O(k)$ work per output element, or $O(Nk)$ overall. When $k = 10^5$ and $N = 10^6$, that approaches $10^{11}$ comparisons and times out.
+Repeatedly scanning all `k` list heads for the next minimum takes `O(k)` work per output element, or `O(Nk)` overall. When `k = 10^5` and `N = 10^6`, that approaches `10^11` comparisons and times out.
 
-Instead, maintain a min-heap of size at most $k$ containing the index of each non-empty list, ordered by its current front element `vals[head[i]]`. Building the initial heap bottom-up takes $O(k)$ time. Each extraction reads the root list `li = heap[0]`, advances `head[li]`, and either sifts the root down if `head[li] < end[li]` or replaces the root with `heap[--hsize]` and sifts down. Because the heap never holds more than $k$ entries, each of the $N$ extractions takes $O(\log k)$ time, giving $O(N \log k)$ total time and $O(N + k)$ memory.
+Instead, maintain a min-heap of size at most `k` containing the index of each non-empty list, ordered by its current front element `vals[head[i]]`. Building the initial heap bottom-up takes `O(k)` time. Each extraction reads the root list `li = heap[0]`, advances `head[li]`, and either sifts the root down if `head[li] < end[li]` or replaces the root with `heap[--hsize]` and sifts down. Because the heap never holds more than `k` entries, each of the `N` extractions takes `O(log k)` time, giving `O(N log k)` total time and `O(N + k)` memory.
 
-Storing all input values in a single dynamically grown flat array with `(head[i], end[i])` offsets avoids $k$ separate heap allocations and makes cleanup trivial. An alternative $O(N \log k)$ approach is pairwise divide-and-conquer merging in $\lceil \log_2 k \rceil$ rounds. Note also that comparing values directly with `<` / `<=` avoids signed overflow on 64-bit extremes like `LLONG_MIN` and `LLONG_MAX`.
+Storing all input values in a single dynamically grown flat array with `(head[i], end[i])` offsets avoids `k` separate heap allocations and makes cleanup trivial. An alternative `O(N log k)` approach is pairwise divide-and-conquer merging in `ceil(log2 k)` rounds. Note also that comparing values directly with `<` / `<=` avoids signed overflow on 64-bit extremes like `LLONG_MIN` and `LLONG_MAX`.
 === gen
 const mkList = (m, lo, hi) => {
   if (m === 0) return '0';

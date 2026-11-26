@@ -398,7 +398,7 @@ In `da_push`, handle `cap == 0` with a small initial capacity (such as `1`), all
 ---
 Add `a->size` to `a->copies` on every resize, guard `*out` with `if (out)` in `da_pop`, and reset all four fields (including `data = NULL` and `copies = 0`) in `da_free`.
 === editorial
-Doubling capacity whenever `size == cap` ensures that before reaching `N` elements, the resize sizes form a geometric series `1 + 2 + 4 + ... < 2N`, so `da_push` runs in amortized $O(1)$ time with fewer than `2N` element copies. Growing by a fixed constant `+16` causes $\Theta(N^2)$ total copies, which both blows past the `3N` copy budget and times out on large inputs. Allocate the new buffer before freeing the old one so allocation failure leaves the array intact, guard `*out` in `da_pop` for `NULL`, and reset all fields in `da_free` so repeated freeing and reuse are safe.
+Doubling capacity whenever `size == cap` ensures that before reaching `N` elements, the resize sizes form a geometric series `1 + 2 + 4 + ... < 2N`, so `da_push` runs in amortized `O(1)` time with fewer than `2N` element copies. Growing by a fixed constant `+16` causes `Theta(N^2)` total copies, which both blows past the `3N` copy budget and times out on large inputs. Allocate the new buffer before freeing the old one so allocation failure leaves the array intact, guard `*out` in `da_pop` for `NULL`, and reset all fields in `da_free` so repeated freeing and reuse are safe.
 === gen
 const ops = (n, kinds, lo = -1000000000, hi = 1000000000) => {
   const out = [];

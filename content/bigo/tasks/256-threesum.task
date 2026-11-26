@@ -1,0 +1,123 @@
+=== meta
+{"id": "threesum", "title": "Zero triples", "kg": 25, "ch": "05", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Count the triples of positions `i < j < k` with `a[i] + a[j] + a[k] = 0`.
+
+### Input
+
+The first line has `n` (`1 <= n <= 5000`). The second line has `n` integers in `[-10^6, 10^6]`; values may repeat.
+
+### Output
+
+One integer: the number of such triples.
+
+### Example
+
+In `-1 0 1 2 -1 -4` the triples are positions `(1, 2, 3)`, `(1, 4, 5)` and `(2, 3, 5)` (1-based), so the answer is `3`.
+
+### Note on limits
+
+There are about `2 * 10^10` triples for `n = 5000`, and the answer itself can be that large: use 64 bits. Checking all triples is far too slow; `O(n^2)` is the goal.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n;
+    if (scanf("%d", &n) != 1) return 0;
+    std::vector<int> a(n);
+    for (auto &x : a) scanf("%d", &x);
+    const int OFF = 1000000;
+    std::vector<int> seen(2 * OFF + 1, 0);   // seen[v + OFF]: how many indices before j hold v
+    long long total = 0;
+    for (int j = 0; j < n; j++) {
+        for (int k = j + 1; k < n; k++) {
+            long long need = -(long long)a[j] - a[k];
+            if (need >= -OFF && need <= OFF) total += seen[need + OFF];
+        }
+        seen[a[j] + OFF]++;
+    }
+    printf("%lld\n", total);
+}
+=== wrong TL cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n;
+    if (scanf("%d", &n) != 1) return 0;
+    std::vector<int> a(n);
+    for (auto &x : a) scanf("%d", &x);
+    const int OFF = 1000000;
+    std::vector<int> seen(2 * OFF + 1, 0);   // seen[v + OFF]: how many indices before j hold v
+    long long total = 0;
+    (void)seen;
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            for (int k = j + 1; k < n; k++)
+                total += (long long)a[i] + a[j] + a[k] == 0;
+    printf("%lld\n", total);
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n;
+    if (scanf("%d", &n) != 1) return 0;
+    std::vector<int> a(n);
+    for (auto &x : a) scanf("%d", &x);
+    const int OFF = 1000000;
+    std::vector<int> seen(2 * OFF + 1, 0);   // seen[v + OFF]: how many indices before j hold v
+    long long total = 0;
+    for (int j = 0; j < n; j++) {
+        seen[a[j] + OFF]++;
+        for (int k = j + 1; k < n; k++) {
+            long long need = -(long long)a[j] - a[k];
+            if (need >= -OFF && need <= OFF) total += seen[need + OFF];
+        }
+    }
+    printf("%lld\n", total);
+}
+=== mutants
+[["if (need >= -OFF && need <= OFF) total += seen[need + OFF];", "if (need > -OFF && need < OFF) total += seen[need + OFF];"], ["for (int k = j + 1; k < n; k++) {", "for (int k = j; k < n; k++) {"], ["long long need = -(long long)a[j] - a[k];", "long long need = (long long)a[j] - a[k];"], ["    long long total = 0;", "    int total = 0;"], ["        seen[a[j] + OFF]++;", "        seen[a[j] + OFF] = 1;"]]
+=== hints
+Fix the middle index `j` and the last index `k`. The first value is then determined: `-(a[j] + a[k])`. How many earlier positions hold it?
+---
+Walk `j` from left to right and keep a count of every value at positions before `j`. Values lie in `[-10^6, 10^6]`, so a plain array of `2 * 10^6 + 1` counters works, indexed by value plus `10^6`.
+---
+The needed value can fall outside `[-10^6, 10^6]`; then it occurs zero times. Check the range before indexing.
+=== editorial
+For every pair `j < k`, the triples ending there are the earlier positions `i < j` with `a[i] = -(a[j] + a[k])`. Process `j` in increasing order with `cnt[v]` = number of positions before `j` holding `v`: for each `k > j` add `cnt[-(a[j] + a[k])]`, then add `a[j]` to `cnt`. That is `n(n-1)/2 = 1.25 * 10^7` lookups in an array.
+
+The target `-(a[j] + a[k])` ranges over `[-2 * 10^6, 2 * 10^6]`, outside the array for some pairs: those contribute zero. Duplicates need no special care because positions, not values, are counted.
+
+The classic alternative sorts the array and, for every `i`, runs two pointers on the rest; it is also `O(n^2)` but counting runs of equal values correctly is fiddly. Three nested loops are `n^3 / 6 = 2 * 10^10` steps, much too slow, and the count overflows 32 bits when many values are zero.
+=== gen
+const t = (n, lo, hi) => `${n}\n${r.ints(n, lo, hi).join(' ')}\n`;
+return [
+  '6\n-1 0 1 2 -1 -4\n',
+  '1\n0\n',
+  '3\n0 0 0\n',
+  '3\n1000000 -1000000 0\n',
+  '4\n1000000 1000000 -1000000 -1000000\n',
+  t(10, -5, 5), t(100, -20, 20), t(1000, -1e6, 1e6),
+  t(5000, -1e6, 1e6), t(5000, -50, 50), t(5000, -3, 3),
+  `5000\n${Array(5000).fill(0).join(' ')}\n`,
+];

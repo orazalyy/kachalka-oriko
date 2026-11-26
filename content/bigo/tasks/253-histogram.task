@@ -1,0 +1,166 @@
+=== meta
+{"id": "histogram", "title": "Largest rectangle in a histogram", "kg": 25, "ch": "12", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+A histogram has `n` bars of width 1 standing side by side; bar `i` has height `h[i]`. Find the largest area of an axis-aligned rectangle that lies inside the histogram, that is, choose `l <= r` and use height `min(h[l..r])`: the area is `min(h[l..r]) * (r - l + 1)`.
+
+### Input
+
+The first line has `n` (`1 <= n <= 10^6`). The second line has `n` integers `h[1..n]` (`1 <= h[i] <= 10^9`).
+
+### Output
+
+Two integers: the maximum area and the smallest `l` (1-based) of a rectangle with that area.
+
+### Example
+
+For `2 1 5 6 2 3` the best rectangle covers bars 3 and 4 with height 5: area `10`, starting at `l = 3`.
+
+### Note on limits
+
+Areas reach `10^15`. Trying every pair `(l, r)`, or growing a rectangle outwards from every bar, is `O(n^2)` on sorted heights.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <vector>
+
+int main() {
+    
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n;
+    if (scanf("%d", &n) != 1) return 0;
+    std::vector<long long> h(n);
+    for (auto &x : h) scanf("%lld", &x);
+    // left[i]: first index of the maximal range where h[i] is the minimum; right[i]: last index
+    std::vector<int> left(n), right(n), st;
+    st.reserve(n);
+    for (int i = 0; i < n; i++) {
+        while (!st.empty() && h[st.back()] >= h[i]) st.pop_back();
+        left[i] = st.empty() ? 0 : st.back() + 1;
+        st.push_back(i);
+    }
+    st.clear();
+    for (int i = n - 1; i >= 0; i--) {
+        while (!st.empty() && h[st.back()] >= h[i]) st.pop_back();
+        right[i] = st.empty() ? n - 1 : st.back() - 1;
+        st.push_back(i);
+    }
+    long long best = -1;
+    int pos = 0;
+    for (int i = 0; i < n; i++) {
+        long long area = h[i] * (right[i] - left[i] + 1);
+        if (area > best || (area == best && left[i] < pos)) best = area, pos = left[i];
+    }
+    printf("%lld %d\n", best, pos + 1);
+}
+=== wrong TL cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n;
+    if (scanf("%d", &n) != 1) return 0;
+    std::vector<long long> h(n);
+    for (auto &x : h) scanf("%lld", &x);
+    // left[i]: first index of the maximal range where h[i] is the minimum; right[i]: last index
+    std::vector<int> left(n), right(n), st;
+    st.reserve(n);
+    for (int i = 0; i < n; i++) {
+        while (!st.empty() && h[st.back()] >= h[i]) st.pop_back();
+        left[i] = st.empty() ? 0 : st.back() + 1;
+        st.push_back(i);
+    }
+    st.clear();
+    for (int i = n - 1; i >= 0; i--) {
+        while (!st.empty() && h[st.back()] >= h[i]) st.pop_back();
+        right[i] = st.empty() ? n - 1 : st.back() - 1;
+        st.push_back(i);
+    }
+    for (int i = 0; i < n; i++) {
+        int l = i, r = i;
+        while (l > 0 && h[l - 1] >= h[i]) l--;
+        while (r < n - 1 && h[r + 1] >= h[i]) r++;
+        left[i] = l, right[i] = r;
+    }
+    long long best = -1;
+    int pos = 0;
+    for (int i = 0; i < n; i++) {
+        long long area = h[i] * (right[i] - left[i] + 1);
+        if (area > best || (area == best && left[i] < pos)) best = area, pos = left[i];
+    }
+    printf("%lld %d\n", best, pos + 1);
+}
+=== wrong RE cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n;
+    if (scanf("%d", &n) != 1) return 0;
+    std::vector<long long> h(n);
+    for (auto &x : h) scanf("%lld", &x);
+    // left[i]: first index of the maximal range where h[i] is the minimum; right[i]: last index
+    std::vector<int> left(n), right(n), st;
+    st.reserve(n);
+    for (int i = 0; i < n; i++) {
+        while (!st.empty() && h[st.back()] >= h[i]) st.pop_back();
+        left[i] = st.empty() ? 0 : st.back() + 1;
+        st.push_back(i);
+    }
+    st.clear();
+    for (int i = n - 1; i >= 0; i--) {
+        while (!st.empty() && h[st.back()] >= h[i]) st.pop_back();
+        right[i] = st.empty() ? n - 1 : st.back() - 1;
+        st.push_back(i);
+    }
+    long long best = -1;
+    int pos = 0;
+    for (int i = 0; i < n; i++) {
+        long long area = (int)h[i] * (right[i] - left[i] + 1);
+        if (area > best || (area == best && left[i] < pos)) best = area, pos = left[i];
+    }
+    printf("%lld %d\n", best, pos + 1);
+}
+=== mutants
+[["if (area > best || (area == best && left[i] < pos))", "if (area >= best)"], ["right[i] = st.empty() ? n - 1 : st.back() - 1;", "right[i] = st.empty() ? n - 1 : st.back();"], ["left[i] = st.empty() ? 0 : st.back() + 1;", "left[i] = st.empty() ? 0 : st.back();"], ["long long area = h[i] * (right[i] - left[i] + 1);", "long long area = h[i] * (right[i] - left[i]);"], ["printf(\"%lld %d\\n\", best, pos + 1);", "printf(\"%lld %d\\n\", best, pos);"]]
+=== hints
+In a best rectangle, some bar is the lowest one. For each bar `i`, the widest rectangle of height `h[i]` stretches left and right until the first strictly lower bar on each side.
+---
+"The nearest lower bar to the left" for every `i` at once: keep a stack of indices with increasing heights; before pushing `i`, pop everything at least as tall as `h[i]`. What remains on top is the answer for `i`.
+---
+Do the same from the right. Each index is pushed and popped once, so both passes are `O(n)`.
+=== editorial
+Every optimal rectangle has a lowest bar `i`, and then it may as well extend to the full range where `h[i]` is the minimum: from the bar after the nearest strictly lower bar on the left to the bar before the nearest strictly lower bar on the right. So the answer is the maximum over `i` of `h[i] * (R[i] - L[i] + 1)`.
+
+**Monotonic stack.** Scan left to right with a stack of indices whose heights increase. Before pushing `i`, pop all indices with height `>= h[i]`; the top is now the nearest lower bar on the left (or none). Every index is pushed and popped once: `O(n)`. A right-to-left pass gives `R[i]`.
+
+For the smallest `l`: any rectangle with the maximum area extends to the full range of its lowest bar without losing area, so the smallest `L[i]` among bars that reach the maximum is the answer.
+
+Use 64-bit areas. The `O(n^2)` approaches, and divide-and-conquer around the minimum found by a linear scan, degrade to quadratic time on sorted heights.
+=== gen
+const t = (n, lo, hi) => `${n}\n${r.ints(n, lo, hi).join(' ')}\n`;
+const N = 1000000;
+return [
+  '6\n2 1 5 6 2 3\n',
+  '1\n1000000000\n',
+  '4\n3 3 3 3\n',
+  '5\n2 4 2 4 2\n',
+  '6\n1 9 1 1 9 1\n',
+  t(10, 1, 5), t(100, 1, 10), t(1000, 1, 1e9),
+  `${N}\n${Array.from({ length: N }, (_, i) => i + 1).join(' ')}\n`,
+  `${N}\n${Array.from({ length: N }, (_, i) => N - i).join(' ')}\n`,
+  `200000\n${Array.from({ length: 200000 }, () => 1000000000).join(' ')}\n`,
+  t(N, 1, 1e9), t(200000, 1, 3),
+];

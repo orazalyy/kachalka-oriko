@@ -8,7 +8,7 @@ A personal site for learning C and C++. It runs locally: solutions are compiled 
 2. **Quiz.** 80% to pass. After a failure, a new attempt with questions that have not appeared before.
 3. **Practice.** Problems from medium to hard, checked against tests.
 
-Ready topics: pointers; structures, unions and bit-fields; preprocessor, compilation and linking.
+Ready topics: pointers; structures, unions and bit-fields; preprocessor, compilation and linking; Big O (Algorithms & data structures).
 
 ## What the machine needs
 

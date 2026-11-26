@@ -5,7 +5,7 @@ Given an unsorted array `a` of `n` integers and `Q` target values, find for each
 
 If two different pair sums are equally close to `t`, choose the **smaller** sum. If no valid pair exists (`n < 2`), print `NONE` for that query.
 
-An `O(n^2)` loop per query will exceed the time limit on large inputs. Sort the array once and answer each query in `O(n)` time using two pointers (`O(n log n + Q * n)` total).
+An `O(n^2)` loop per query will exceed the time limit on large inputs. Aim for `O(n log n + Q * n)` in total.
 
 ### Input
 

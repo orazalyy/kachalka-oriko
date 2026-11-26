@@ -18,7 +18,7 @@ For each query, print one line with the sum of `a[r][c]` over all cells satisfyi
 
 Sums can reach `10^15` in magnitude and do not fit in a 32-bit `int`; use a 64-bit integer type (`long long`).
 
-Scanning the submatrix (or every row or column of it) per query is too slow for `n * m = 1 000 000` and `Q = 200 000`. Precompute 2D prefix sums in `O(n * m)` time and space so each query takes `O(1)` time.
+Scanning the submatrix (or every row or column of it) per query is too slow for `n * m = 1 000 000` and `Q = 200 000`. Aim for `O(n * m)` preparation and `O(1)` per query.
 === starter c
 #include <stdio.h>
 #include <stdlib.h>

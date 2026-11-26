@@ -11,7 +11,7 @@ First, print a single line containing one integer `w`: the number of windows (`0
 - When `k = 1`, each window contains a single element, so its minimum and maximum both equal that element.
 - Duplicate values may appear in the array; each occurrence occupies its own position in the window.
 
-Your solution must run in **O(n)** time (an **O(n log n)** heap solution also fits within the limits, while an **O(nk)** scan over each window exceeds the time limit). The memory limit is 256 MB.
+Your solution must run in **O(n)** time (**O(n log n)** also fits, while an **O(nk)** scan over each window exceeds the time limit). The memory limit is 256 MB.
 === starter c
 #include <stdio.h>
 #include <stdlib.h>

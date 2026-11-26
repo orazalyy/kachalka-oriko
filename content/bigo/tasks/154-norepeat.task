@@ -23,7 +23,7 @@ If `s` is empty, print `0 0`.
 
 - For `pwwkew`, both `wke` (index `2`) and `kew` (index `3`) have maximum length `3`, so the answer is `3 2`.
 - For `bbbbb`, every character is identical, so the answer is `1 0`.
-- An `O(n^2)` approach—such as testing every pair of endpoints or trying candidate lengths from `|s|` downward—will exceed the time limit when `|s| = 1 000 000`. Aim for an `O(n)` sliding-window algorithm.
+- An `O(n^2)` approach—such as testing every pair of endpoints or trying candidate lengths from `|s|` downward—will exceed the time limit when `|s| = 1 000 000`. Aim for `O(n)`.
 === starter c
 #include <stdio.h>
 #include <stdlib.h>

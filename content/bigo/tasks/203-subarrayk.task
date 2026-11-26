@@ -5,7 +5,7 @@ Count the number of **non-empty** contiguous subarrays of an integer array `a[1.
 
 Formally, count all pairs of indices `(l, r)` with `1 <= l <= r <= n` such that `a[l] + a[l+1] + ... + a[r] = K`.
 
-Because elements can be negative, prefix sums are not monotonic and a sliding window does not work. Checking every `(l, r)` pair takes `O(n^2)` time and will exceed the time limit on large inputs; use prefix sums with a hash map (`O(n)` expected time) or sorting (`O(n log n)` worst-case time).
+Because elements can be negative, prefix sums are not monotonic and a sliding window does not work. Checking every `(l, r)` pair takes `O(n^2)` time and will exceed the time limit on large inputs. Aim for `O(n log n)` or `O(n)` expected.
 
 ## Input
 

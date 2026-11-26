@@ -1,25 +1,25 @@
 === meta
 {"id":"meetmiddle","title":"Subset sums in a range","kg":20,"ch":"11","langs":["c","cpp"],"samples":1,"tl":2000}
 === text
-Given $n$ integers $a_1, a_2, \dots, a_n$ and bounds $L, R$, count how many subsets of indices $I \subseteq \{1, 2, \dots, n\}$ have a sum $S = \sum_{i \in I} a_i$ satisfying $L \le S \le R$.
+Given `n` integers `a_1, a_2, ..., a_n` and bounds `L, R`, count how many subsets of indices `I subset of {1, 2, ..., n}` have a sum `S = sum of a_i over I` satisfying `L <= S <= R`.
 
-Two subsets are considered different if their index sets differ, even when the selected numbers have equal values. The empty subset ($I = \emptyset$) is included and has sum $0$.
+Two subsets are considered different if their index sets differ, even when the selected numbers have equal values. The empty subset (`I = empty`) is included and has sum `0`.
 
 ### Input
 
-The first line contains three integers $n$, $L$, and $R$ ($0 \le n \le 40$, $-10^{15} \le L \le R \le 10^{15}$).
+The first line contains three integers `n`, `L`, and `R` (`0 <= n <= 40`, `-10^15 <= L <= R <= 10^15`).
 
-If $n > 0$, the second line contains $n$ space-separated integers $a_1, a_2, \dots, a_n$ ($|a_i| \le 10^{12}$). If $n = 0$, the second line is empty.
+If `n > 0`, the second line contains `n` space-separated integers `a_1, a_2, ..., a_n` (`|a_i| <= 10^12`). If `n = 0`, the second line is empty.
 
 ### Output
 
-Print a single integer — the number of subsets whose sum lies in $[L, R]$.
+Print a single integer — the number of subsets whose sum lies in `[L, R]`.
 
 ### Notes
 
-- When $n = 0$, only the empty subset exists (with sum $0$), so the output is `1` if $L \le 0 \le R$ and `0` otherwise.
-- Both intermediate sums (up to $\pm 4 \cdot 10^{13}$) and the answer (up to $2^{40} = 1\,099\,511\\,627\,776$) exceed 32-bit `int`; use 64-bit integers (`long long`).
-- Checking all $2^n$ subsets directly exceeds the time limit for $n = 40$; split the input into two halves of size at most $20$.
+- When `n = 0`, only the empty subset exists (with sum `0`), so the output is `1` if `L <= 0 <= R` and `0` otherwise.
+- Both intermediate sums (up to `+-4 * 10^13`) and the answer (up to `2^40 = 1 099 511 627 776`) exceed 32-bit `int`; use 64-bit integers (`long long`).
+- Checking all `2^n` subsets directly exceeds the time limit for `n = 40`.
 === starter c
 #include <stdio.h>
 #include <stdlib.h>
@@ -210,15 +210,15 @@ int main(void) {
 === mutants
 [["left[i] + right[lo - 1] >= L","left[i] + right[lo - 1] > L"],["left[i] + right[hi - 1] > R","left[i] + right[hi - 1] >= R"],["gen_sorted(a + mid, n - mid, &nR)","gen_sorted(a + mid + 1, n - mid - 1, &nR)"],["if (cur[p] <= cur[q] + x)","if (cur[p] <= cur[q])"],["size_t lo = nR, hi = nR;","size_t lo = 0, hi = nR;"],["while (hi > 0 && left[i] + right[hi - 1] > R) hi--;","if (hi > 0 && left[i] + right[hi - 1] > R) hi--;"],["while (lo > 0 && left[i] + right[lo - 1] >= L) lo--;","if (lo > 0 && left[i] + right[lo - 1] >= L) lo--;"]]
 === hints
-With $n \le 40$, enumerating all $2^n$ subsets takes over $10^{12}$ steps, which is far too slow. However, $2^{n/2} = 2^{20} \approx 10^6$ easily fits in memory and time.
+With `n <= 40`, enumerating all `2^n` subsets takes over `10^12` steps, which is far too slow. However, `2^(n/2) = 2^20 ~ 10^6` easily fits in memory and time.
 ---
-Split the array into two halves of sizes $\lfloor n/2 \rfloor$ and $\lceil n/2 \rceil$, and generate all subset sums for each half separately (each half has at most $2^{20}$ sums, including `0` for the empty subset).
+Split the array into two halves of sizes `floor(n/2)` and `ceil(n/2)`, and generate all subset sums for each half separately (each half has at most `2^20` sums, including `0` for the empty subset).
 ---
-Sort both lists of half-sums. For each sum $x$ in the left half, a right-half sum $y$ forms a valid total iff $L - x \le y \le R - x$. Count those $y$ using binary search (`upper_bound` minus `lower_bound`) or a single two-pointer sweep over the sorted right list.
+Sort both lists of half-sums. For each sum `x` in the left half, a right-half sum `y` forms a valid total iff `L - x <= y <= R - x`. Count those `y` using binary search (`upper_bound` minus `lower_bound`) or a single two-pointer sweep over the sorted right list.
 === editorial
-Brute force enumerates all $2^n$ subsets, which exceeds $10^{12}$ operations at $n = 40$. Meet-in-the-middle splits the $n$ elements into two halves of size at most $20$, generating two lists of at most $2^{20} = 1\,048\,576$ subset sums.
+Brute force enumerates all `2^n` subsets, which exceeds `10^12` operations at `n = 40`. Meet-in-the-middle splits the `n` elements into two halves of size at most `20`, generating two lists of at most `2^20 = 1 048 576` subset sums.
 
-Each half can be built in sorted order directly in $O(2^{n/2})$ time by repeatedly merging the current sorted list with a copy shifted by the next element $a_i$ (or sorted afterwards in $O(2^{n/2} \cdot n)$). Once both lists are sorted, we scan the left list in non-decreasing order with two indices `lo` and `hi` moving monotonically downward on the right list: `hi` is the count of right sums with `left[i] + right[j] <= R`, and `lo` is the count with `left[i] + right[j] < L`. Each `left[i]` contributes `hi - lo` valid pairs in $O(2^{n/2})$ total time and $O(2^{n/2})$ memory. Using `long long` prevents overflow for both sums (up to $\pm 4 \cdot 10^{13}$) and the final count (up to $2^{40}$).
+Each half can be built in sorted order directly in `O(2^(n/2))` time by repeatedly merging the current sorted list with a copy shifted by the next element `a_i` (or sorted afterwards in `O(2^(n/2) * n)`). Once both lists are sorted, we scan the left list in non-decreasing order with two indices `lo` and `hi` moving monotonically downward on the right list: `hi` is the count of right sums with `left[i] + right[j] <= R`, and `lo` is the count with `left[i] + right[j] < L`. Each `left[i]` contributes `hi - lo` valid pairs in `O(2^(n/2))` total time and `O(2^(n/2))` memory. Using `long long` prevents overflow for both sums (up to `+-4 * 10^13`) and the final count (up to `2^40`).
 === gen
 const big = () => r.int(-999999, 999999) * 1000000 + r.int(-999999, 999999);
 const even25 = r.ints(25, -50, 50).map(x => x * 2);
