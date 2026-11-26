@@ -1,0 +1,763 @@
+=== meta
+{"id": "linkage", "title": "Will it link?", "kg": 15, "ch": "05", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Several translation units of one program declare and use the same names. Predict what GCC says when they are compiled with `-O0` and linked together.
+
+**Input.** The first line is `LANG COMMON N`: `c` or `cpp`, `1` if C is compiled with `-fcommon` (always `0` for C++), and the number of units. Each unit is a line `UNIT k`, a line with the number of following lines, and then those lines. A line is either a declaration, exactly in one of these forms (`N` is a name, `V` a number):
+
+| Objects | Functions |
+|---|---|
+| `int N;` `int N = V;` | `void N(void);` |
+| `extern int N;` `extern int N = V;` | `void N(void) {}` |
+| `static int N;` `static int N = V;` | `extern void N(void);` |
+| `const int N = V;` `extern const int N;` `extern const int N = V;` | `inline void N(void) {}` |
+| `static const int N = V;` | `extern inline void N(void) {}` (C only) |
+| `inline int N = V;` `inline const int N = V;` (C++ only) | `static void N(void);` `static void N(void) {}` |
+
+or `use N`: the unit's code reads the object or calls the function. A unit uses only names it declares.
+
+The input is otherwise valid: a name is an object or a function everywhere; an object is `const` in every declaration or in none; within a unit, either all declarations of a name are `static` (and come first) or none is, except that `extern int N;` may follow `static int N...`; every `static` function is defined in its unit.
+
+**Rules.**
+
+*Compile errors.* A unit fails to compile if it defines a name twice. A **definition** is a function with a body, an object with `= V`, and in C++ also any object declaration without `extern` (C++ has no tentative definitions).
+
+*Linkage.* A name is **internal** in a unit if it is `static` there, or (C++ only) it is a `const` object whose **first** declaration in the unit has neither `extern` nor `inline`. Internal names never reach the linker.
+
+*Symbols.* For an external name, a unit produces:
+
+- **object**: if some declaration has no `extern` or has `= V`, the unit defines it. In C, if no declaration has `= V`, it is a *tentative* definition: a **common** symbol with `-fcommon`, a **strong** one without. In C++, an `inline` object gives a **unique** symbol, and only if the unit uses it. Every other definition is **strong**.
+- **function with a body**: in C++, if any declaration is `inline`, a **weak** symbol, and only if the unit uses it; otherwise **strong**. In C, if *every* declaration in the unit is `inline` and none is `extern`, it is an *inline definition* and produces no symbol at all; otherwise **strong**.
+- a **reference**, if the unit uses the name and does not produce a symbol for it.
+
+*Link.* `multiple definition of N` if there are two or more strong symbols, or a strong and a unique one. Weak symbols never conflict; common symbols merge with each other and with one strong symbol. `undefined reference to N` if some unit references `N` and no unit produced any symbol for it.
+
+**Output.** If some units fail to compile, print `compile error in unit k` for each of them in increasing order and nothing else. Otherwise print the link messages sorted alphabetically, each once, or `ok` if there are none. Every expected answer was produced by real `gcc -std=gnu17` / `g++ -std=gnu++20` compilations and `ld`.
+
+Limits: up to 10 units, up to 100 lines each.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Classify every declaration, then apply the compile and link rules.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    // Classify every declaration, then apply the compile and link rules.
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// One declaration, already classified.
+struct Decl {
+    bool func, is_static, is_extern, is_inline, is_const, body;   // body: a function body or an object initializer
+};
+
+struct Unit {
+    std::map<string, vector<Decl>> decls;   // in source order
+    std::set<string> used;
+};
+
+static Decl parse(const string &line, string &name) {
+    std::istringstream in(line);
+    vector<string> w;
+    for (string x; in >> x;) w.push_back(x);
+    Decl d{};
+    for (const string &x : w) {
+        if (x == "static") d.is_static = true;
+        if (x == "extern") d.is_extern = true;
+        if (x == "inline") d.is_inline = true;
+        if (x == "const") d.is_const = true;
+    }
+    d.func = line.find('(') != string::npos;
+    d.body = d.func ? line.find('{') != string::npos : line.find('=') != string::npos;
+    for (const string &x : w) {
+        string t = x.substr(0, x.find_first_of("(;="));
+        if (!t.empty() && t != "static" && t != "extern" && t != "inline" && t != "const" && t != "int" && t != "void") { name = t; break; }
+    }
+    return d;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string lang;
+    int common, n;
+    std::cin >> lang >> common >> n;
+    const bool cpp = lang == "cpp";
+    vector<Unit> units(n);
+    string line;
+    std::getline(std::cin, line);
+    for (int u = 0; u < n; u++) {
+        int k;
+        std::getline(std::cin, line);
+        std::istringstream(line) >> k >> k;            // "UNIT k"
+        std::getline(std::cin, line);
+        int lines = std::stoi(line);
+        for (int i = 0; i < lines; i++) {
+            std::getline(std::cin, line);
+            if (line.rfind("use ", 0) == 0) { units[u].used.insert(line.substr(4)); continue; }
+            string name;
+            Decl d = parse(line, name);
+            units[u].decls[name].push_back(d);
+        }
+    }
+
+    // Compile errors: more than one definition of a name in one unit.
+    vector<int> bad;
+    for (int u = 0; u < n; u++) {
+        bool err = false;
+        for (auto &[name, ds] : units[u].decls) {
+            int defs = 0;
+            for (const Decl &d : ds) {
+                if (d.body) defs++;
+                else if (cpp && !d.func && !d.is_extern) defs++;    // C++: "int x;" is a definition
+            }
+            if (defs > 1) err = true;
+        }
+        if (err) bad.push_back(u + 1);
+    }
+    if (!bad.empty()) {
+        for (int u : bad) std::cout << "compile error in unit " << u << '\n';
+        return 0;
+    }
+
+    // What each unit contributes to the link.
+    std::map<string, int> strong, weak, unique, commons;
+    std::map<string, bool> referenced;
+    for (int u = 0; u < n; u++) {
+        for (auto &[name, ds] : units[u].decls) {
+            const Decl &first = ds[0];
+            bool internal = first.is_static;
+            if (cpp && !first.func && first.is_const && !first.is_extern && !first.is_inline) internal = true;
+            bool has_body = false, all_inline = true, any_extern = false, cpp_inline = false;
+            for (const Decl &d : ds) {
+                has_body |= d.body;
+                all_inline &= d.is_inline;
+                any_extern |= d.is_extern;
+                cpp_inline |= d.is_inline;
+            }
+            bool used = units[u].used.count(name);
+            if (internal) continue;                               // resolved inside the unit
+            if (first.func) {
+                if (!has_body) { if (used) referenced[name] = true; continue; }
+                if (cpp) {
+                    if (cpp_inline) { if (used) weak[name]++; }   // emitted only where it is used
+                    else strong[name]++;
+                } else {
+                    bool external_def = !all_inline || any_extern;  // C99: an inline definition emits nothing
+                    if (external_def) strong[name]++;
+                    else if (used) referenced[name] = true;
+                }
+            } else {
+                bool def = false, tentative_only = true;
+                for (const Decl &d : ds) {
+                    if (d.body) def = true, tentative_only = false;
+                    else if (!d.is_extern) def = true;
+                }
+                if (!def) { if (used) referenced[name] = true; continue; }
+                if (cpp && cpp_inline) { if (used) unique[name]++; }   // emitted only where used, as a GNU unique symbol
+                else if (!cpp && tentative_only && common) commons[name]++;
+                else strong[name]++;
+            }
+        }
+        for (const string &name : units[u].used)
+            if (!units[u].decls.count(name)) referenced[name] = true;
+    }
+    std::set<string> errors;
+    for (auto &[name, c] : strong) if (c > 1 || unique.count(name)) errors.insert("multiple definition of " + name);
+    for (auto &[name, r] : referenced)
+        if (r && !strong.count(name) && !weak.count(name) && !unique.count(name) && !commons.count(name)) errors.insert("undefined reference to " + name);
+    if (errors.empty()) std::cout << "ok\n";
+    for (const string &e : errors) std::cout << e << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// One declaration, already classified.
+struct Decl {
+    bool func, is_static, is_extern, is_inline, is_const, body;   // body: a function body or an object initializer
+};
+
+struct Unit {
+    std::map<string, vector<Decl>> decls;   // in source order
+    std::set<string> used;
+};
+
+static Decl parse(const string &line, string &name) {
+    std::istringstream in(line);
+    vector<string> w;
+    for (string x; in >> x;) w.push_back(x);
+    Decl d{};
+    for (const string &x : w) {
+        if (x == "static") d.is_static = true;
+        if (x == "extern") d.is_extern = true;
+        if (x == "inline") d.is_inline = true;
+        if (x == "const") d.is_const = true;
+    }
+    d.func = line.find('(') != string::npos;
+    d.body = d.func ? line.find('{') != string::npos : line.find('=') != string::npos;
+    for (const string &x : w) {
+        string t = x.substr(0, x.find_first_of("(;="));
+        if (!t.empty() && t != "static" && t != "extern" && t != "inline" && t != "const" && t != "int" && t != "void") { name = t; break; }
+    }
+    return d;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string lang;
+    int common, n;
+    std::cin >> lang >> common >> n;
+    const bool cpp = lang == "cpp";
+    vector<Unit> units(n);
+    string line;
+    std::getline(std::cin, line);
+    for (int u = 0; u < n; u++) {
+        int k;
+        std::getline(std::cin, line);
+        std::istringstream(line) >> k >> k;            // "UNIT k"
+        std::getline(std::cin, line);
+        int lines = std::stoi(line);
+        for (int i = 0; i < lines; i++) {
+            std::getline(std::cin, line);
+            if (line.rfind("use ", 0) == 0) { units[u].used.insert(line.substr(4)); continue; }
+            string name;
+            Decl d = parse(line, name);
+            units[u].decls[name].push_back(d);
+        }
+    }
+
+    // Compile errors: more than one definition of a name in one unit.
+    vector<int> bad;
+    for (int u = 0; u < n; u++) {
+        bool err = false;
+        for (auto &[name, ds] : units[u].decls) {
+            int defs = 0;
+            for (const Decl &d : ds) {
+                if (d.body) defs++;
+            }
+            if (defs > 1) err = true;
+        }
+        if (err) bad.push_back(u + 1);
+    }
+    if (!bad.empty()) {
+        for (int u : bad) std::cout << "compile error in unit " << u << '\n';
+        return 0;
+    }
+
+    // What each unit contributes to the link.
+    std::map<string, int> strong, weak, unique, commons;
+    std::map<string, bool> referenced;
+    for (int u = 0; u < n; u++) {
+        for (auto &[name, ds] : units[u].decls) {
+            const Decl &first = ds[0];
+            bool internal = first.is_static;
+            if (cpp && !first.func && first.is_const && !first.is_extern && !first.is_inline) internal = true;
+            bool has_body = false, all_inline = true, any_extern = false, cpp_inline = false;
+            for (const Decl &d : ds) {
+                has_body |= d.body;
+                all_inline &= d.is_inline;
+                any_extern |= d.is_extern;
+                cpp_inline |= d.is_inline;
+            }
+            bool used = units[u].used.count(name);
+            if (internal) continue;                               // resolved inside the unit
+            if (first.func) {
+                if (!has_body) { if (used) referenced[name] = true; continue; }
+                if (cpp) {
+                    if (cpp_inline) { if (used) weak[name]++; }   // emitted only where it is used
+                    else strong[name]++;
+                } else {
+                    bool external_def = !all_inline || any_extern;  // C99: an inline definition emits nothing
+                    if (external_def) strong[name]++;
+                    else if (used) referenced[name] = true;
+                }
+            } else {
+                bool def = false, tentative_only = true;
+                for (const Decl &d : ds) {
+                    if (d.body) def = true, tentative_only = false;
+                    else if (!d.is_extern) def = true;
+                }
+                if (!def) { if (used) referenced[name] = true; continue; }
+                if (cpp && cpp_inline) { if (used) unique[name]++; }   // emitted only where used, as a GNU unique symbol
+                else if (!cpp && tentative_only && common) commons[name]++;
+                else strong[name]++;
+            }
+        }
+        for (const string &name : units[u].used)
+            if (!units[u].decls.count(name)) referenced[name] = true;
+    }
+    std::set<string> errors;
+    for (auto &[name, c] : strong) if (c > 1 || unique.count(name)) errors.insert("multiple definition of " + name);
+    for (auto &[name, r] : referenced)
+        if (r && !strong.count(name) && !weak.count(name) && !unique.count(name) && !commons.count(name)) errors.insert("undefined reference to " + name);
+    if (errors.empty()) std::cout << "ok\n";
+    for (const string &e : errors) std::cout << e << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// One declaration, already classified.
+struct Decl {
+    bool func, is_static, is_extern, is_inline, is_const, body;   // body: a function body or an object initializer
+};
+
+struct Unit {
+    std::map<string, vector<Decl>> decls;   // in source order
+    std::set<string> used;
+};
+
+static Decl parse(const string &line, string &name) {
+    std::istringstream in(line);
+    vector<string> w;
+    for (string x; in >> x;) w.push_back(x);
+    Decl d{};
+    for (const string &x : w) {
+        if (x == "static") d.is_static = true;
+        if (x == "extern") d.is_extern = true;
+        if (x == "inline") d.is_inline = true;
+        if (x == "const") d.is_const = true;
+    }
+    d.func = line.find('(') != string::npos;
+    d.body = d.func ? line.find('{') != string::npos : line.find('=') != string::npos;
+    for (const string &x : w) {
+        string t = x.substr(0, x.find_first_of("(;="));
+        if (!t.empty() && t != "static" && t != "extern" && t != "inline" && t != "const" && t != "int" && t != "void") { name = t; break; }
+    }
+    return d;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string lang;
+    int common, n;
+    std::cin >> lang >> common >> n;
+    const bool cpp = lang == "cpp";
+    vector<Unit> units(n);
+    string line;
+    std::getline(std::cin, line);
+    for (int u = 0; u < n; u++) {
+        int k;
+        std::getline(std::cin, line);
+        std::istringstream(line) >> k >> k;            // "UNIT k"
+        std::getline(std::cin, line);
+        int lines = std::stoi(line);
+        for (int i = 0; i < lines; i++) {
+            std::getline(std::cin, line);
+            if (line.rfind("use ", 0) == 0) { units[u].used.insert(line.substr(4)); continue; }
+            string name;
+            Decl d = parse(line, name);
+            units[u].decls[name].push_back(d);
+        }
+    }
+
+    // Compile errors: more than one definition of a name in one unit.
+    vector<int> bad;
+    for (int u = 0; u < n; u++) {
+        bool err = false;
+        for (auto &[name, ds] : units[u].decls) {
+            int defs = 0;
+            for (const Decl &d : ds) {
+                if (d.body) defs++;
+                else if (cpp && !d.func && !d.is_extern) defs++;    // C++: "int x;" is a definition
+            }
+            if (defs > 1) err = true;
+        }
+        if (err) bad.push_back(u + 1);
+    }
+    if (!bad.empty()) {
+        for (int u : bad) std::cout << "compile error in unit " << u << '\n';
+        return 0;
+    }
+
+    // What each unit contributes to the link.
+    std::map<string, int> strong, weak, unique, commons;
+    std::map<string, bool> referenced;
+    for (int u = 0; u < n; u++) {
+        for (auto &[name, ds] : units[u].decls) {
+            const Decl &first = ds[0];
+            bool internal = first.is_static;
+            bool has_body = false, all_inline = true, any_extern = false, cpp_inline = false;
+            for (const Decl &d : ds) {
+                has_body |= d.body;
+                all_inline &= d.is_inline;
+                any_extern |= d.is_extern;
+                cpp_inline |= d.is_inline;
+            }
+            bool used = units[u].used.count(name);
+            if (internal) continue;                               // resolved inside the unit
+            if (first.func) {
+                if (!has_body) { if (used) referenced[name] = true; continue; }
+                if (cpp) {
+                    if (cpp_inline) { if (used) weak[name]++; }   // emitted only where it is used
+                    else strong[name]++;
+                } else {
+                    bool external_def = !all_inline || any_extern;  // C99: an inline definition emits nothing
+                    if (external_def) strong[name]++;
+                    else if (used) referenced[name] = true;
+                }
+            } else {
+                bool def = false, tentative_only = true;
+                for (const Decl &d : ds) {
+                    if (d.body) def = true, tentative_only = false;
+                    else if (!d.is_extern) def = true;
+                }
+                if (!def) { if (used) referenced[name] = true; continue; }
+                if (cpp && cpp_inline) { if (used) unique[name]++; }   // emitted only where used, as a GNU unique symbol
+                else if (!cpp && tentative_only && common) commons[name]++;
+                else strong[name]++;
+            }
+        }
+        for (const string &name : units[u].used)
+            if (!units[u].decls.count(name)) referenced[name] = true;
+    }
+    std::set<string> errors;
+    for (auto &[name, c] : strong) if (c > 1 || unique.count(name)) errors.insert("multiple definition of " + name);
+    for (auto &[name, r] : referenced)
+        if (r && !strong.count(name) && !weak.count(name) && !unique.count(name) && !commons.count(name)) errors.insert("undefined reference to " + name);
+    if (errors.empty()) std::cout << "ok\n";
+    for (const string &e : errors) std::cout << e << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// One declaration, already classified.
+struct Decl {
+    bool func, is_static, is_extern, is_inline, is_const, body;   // body: a function body or an object initializer
+};
+
+struct Unit {
+    std::map<string, vector<Decl>> decls;   // in source order
+    std::set<string> used;
+};
+
+static Decl parse(const string &line, string &name) {
+    std::istringstream in(line);
+    vector<string> w;
+    for (string x; in >> x;) w.push_back(x);
+    Decl d{};
+    for (const string &x : w) {
+        if (x == "static") d.is_static = true;
+        if (x == "extern") d.is_extern = true;
+        if (x == "inline") d.is_inline = true;
+        if (x == "const") d.is_const = true;
+    }
+    d.func = line.find('(') != string::npos;
+    d.body = d.func ? line.find('{') != string::npos : line.find('=') != string::npos;
+    for (const string &x : w) {
+        string t = x.substr(0, x.find_first_of("(;="));
+        if (!t.empty() && t != "static" && t != "extern" && t != "inline" && t != "const" && t != "int" && t != "void") { name = t; break; }
+    }
+    return d;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string lang;
+    int common, n;
+    std::cin >> lang >> common >> n;
+    const bool cpp = lang == "cpp";
+    vector<Unit> units(n);
+    string line;
+    std::getline(std::cin, line);
+    for (int u = 0; u < n; u++) {
+        int k;
+        std::getline(std::cin, line);
+        std::istringstream(line) >> k >> k;            // "UNIT k"
+        std::getline(std::cin, line);
+        int lines = std::stoi(line);
+        for (int i = 0; i < lines; i++) {
+            std::getline(std::cin, line);
+            if (line.rfind("use ", 0) == 0) { units[u].used.insert(line.substr(4)); continue; }
+            string name;
+            Decl d = parse(line, name);
+            units[u].decls[name].push_back(d);
+        }
+    }
+
+    // Compile errors: more than one definition of a name in one unit.
+    vector<int> bad;
+    for (int u = 0; u < n; u++) {
+        bool err = false;
+        for (auto &[name, ds] : units[u].decls) {
+            int defs = 0;
+            for (const Decl &d : ds) {
+                if (d.body) defs++;
+                else if (cpp && !d.func && !d.is_extern) defs++;    // C++: "int x;" is a definition
+            }
+            if (defs > 1) err = true;
+        }
+        if (err) bad.push_back(u + 1);
+    }
+    if (!bad.empty()) {
+        for (int u : bad) std::cout << "compile error in unit " << u << '\n';
+        return 0;
+    }
+
+    // What each unit contributes to the link.
+    std::map<string, int> strong, weak, unique, commons;
+    std::map<string, bool> referenced;
+    for (int u = 0; u < n; u++) {
+        for (auto &[name, ds] : units[u].decls) {
+            const Decl &first = ds[0];
+            bool internal = first.is_static;
+            if (cpp && !first.func && first.is_const && !first.is_extern && !first.is_inline) internal = true;
+            bool has_body = false, all_inline = true, any_extern = false, cpp_inline = false;
+            for (const Decl &d : ds) {
+                has_body |= d.body;
+                all_inline &= d.is_inline;
+                any_extern |= d.is_extern;
+                cpp_inline |= d.is_inline;
+            }
+            bool used = units[u].used.count(name);
+            if (internal) continue;                               // resolved inside the unit
+            if (first.func) {
+                if (!has_body) { if (used) referenced[name] = true; continue; }
+                if (cpp) {
+                    if (cpp_inline) { if (used) weak[name]++; }   // emitted only where it is used
+                    else strong[name]++;
+                } else {
+                    bool external_def = true;  // C99: an inline definition emits nothing
+                    if (external_def) strong[name]++;
+                    else if (used) referenced[name] = true;
+                }
+            } else {
+                bool def = false, tentative_only = true;
+                for (const Decl &d : ds) {
+                    if (d.body) def = true, tentative_only = false;
+                    else if (!d.is_extern) def = true;
+                }
+                if (!def) { if (used) referenced[name] = true; continue; }
+                if (cpp && cpp_inline) { if (used) unique[name]++; }   // emitted only where used, as a GNU unique symbol
+                else if (!cpp && tentative_only && common) commons[name]++;
+                else strong[name]++;
+            }
+        }
+        for (const string &name : units[u].used)
+            if (!units[u].decls.count(name)) referenced[name] = true;
+    }
+    std::set<string> errors;
+    for (auto &[name, c] : strong) if (c > 1 || unique.count(name)) errors.insert("multiple definition of " + name);
+    for (auto &[name, r] : referenced)
+        if (r && !strong.count(name) && !weak.count(name) && !unique.count(name) && !commons.count(name)) errors.insert("undefined reference to " + name);
+    if (errors.empty()) std::cout << "ok\n";
+    for (const string &e : errors) std::cout << e << '\n';
+}
+=== mutants
+[["else if (!cpp && tentative_only && common) commons[name]++;", "else if (!cpp && tentative_only) commons[name]++;"], ["if (cpp && cpp_inline) { if (used) unique[name]++; }", "if (cpp && cpp_inline) { if (used) weak[name]++; }"], ["if (cpp_inline) { if (used) weak[name]++; }", "if (cpp_inline) weak[name]++;"], ["const Decl &first = ds[0];", "const Decl &first = ds.back();"], ["if (c > 1 || unique.count(name))", "if (c > 1)"], ["else if (used) referenced[name] = true;", "else {}"]]
+=== hints
+Group declarations by (unit, name), keeping their order. Everything in the rules is a property of such a group: does it define, is it internal, which kind of symbol does it produce.
+---
+For C++ `const`, look only at the *first* declaration in the unit: `const int a = 1;` followed by `extern const int a;` is still internal, while `extern const int a;` followed by `const int a = 1;` is an external definition.
+---
+The two inline rules are opposite in spirit: a C++ inline function is emitted (weak) in every unit that uses it, a C99 inline definition is emitted nowhere unless some declaration in that unit drops `inline` or adds `extern`.
+=== editorial
+Parse each line into flags: function or object, `static`, `extern`, `inline`, `const`, has body (a `{}` or `= V`). Then for every unit and name:
+
+1. **Compile check.** Count definitions; in C++ an object declaration without `extern` counts too. Two or more is a compile error in that unit.
+2. **Internal?** `static`, or in C++ a `const` object whose first declaration has neither `extern` nor `inline`. Skip internal names.
+3. **Produce.** Objects: strong, common (C, tentative only, `-fcommon`), or unique (C++ `inline`, if used). Functions with a body: weak (C++ `inline`, if used), nothing (C99 inline definition), or strong. Otherwise a reference if used.
+
+Then count per name across units and print the sorted messages.
+
+The rules are what GCC and binutils really do, and each case is a lesson from the chapters: `int x;` in two C files links only with `-fcommon` (GCC 10 changed the default); `const int` at namespace scope is internal in C++ but not in C; `extern const int limit;` in one C++ file cannot see `const int limit = 1;` in another; a C99 `inline` function used at `-O0` needs an `extern inline` declaration somewhere; a C++ inline function or variable is emitted only where it is used, so declaring it non-inline in another file and calling it there is an undefined reference; and an inline variable (a GNU unique symbol) does clash with an ordinary definition, while an inline function (a weak symbol) silently loses to one.
+=== gen
+const OBJ = ['a', 'b', 'c', 'count', 'limit'], FUN = ['f', 'g', 'run', 'init'];
+function decls(lang, name, isFun, isStatic, isConst) {
+  const cpp = lang === 'cpp', N = name, v = () => r.int(1, 9);
+  if (isFun) {
+    if (isStatic) return r.int(0, 1) ? [`static void ${N}(void);`, `static void ${N}(void) {}`] : [`static void ${N}(void) {}`];
+    const kinds = [`void ${N}(void);`, `void ${N}(void) {}`, `inline void ${N}(void) {}`, `extern void ${N}(void);`];
+    if (!cpp) kinds.push(`extern inline void ${N}(void) {}`);
+    const out = [r.pick(kinds)];
+    if (r.int(0, 2) === 0) out.push(r.pick(kinds));
+    return out;
+  }
+  if (isStatic) return isConst ? [`static const int ${N} = ${v()};`] : [r.pick([`static int ${N};`, `static int ${N} = ${v()};`]), ...(r.int(0, 2) ? [] : [`extern int ${N};`])];
+  const kinds = isConst ? [`const int ${N} = ${v()};`, `extern const int ${N};`, `extern const int ${N} = ${v()};`] : [`int ${N};`, `int ${N} = ${v()};`, `extern int ${N};`, `extern int ${N} = ${v()};`];
+  if (cpp) kinds.push(isConst ? `inline const int ${N} = ${v()};` : `inline int ${N} = ${v()};`);
+  const out = [r.pick(kinds)];
+  if (r.int(0, 2) === 0) out.push(r.pick(kinds));
+  return out;
+}
+function program(o) {
+  const lang = o.lang || r.pick(['c', 'cpp']), common = lang === 'c' ? r.int(0, 1) : 0;
+  const names = [...OBJ.slice(0, o.objs).map(n => [n, false]), ...FUN.slice(0, o.funs).map(n => [n, true])];
+  const consts = new Map(names.map(([n, f]) => [n, !f && r.int(0, 3) === 0]));
+  const units = [];
+  for (let u = 0; u < o.units; u++) {
+    const L = [], used = [];
+    for (const [n, isFun] of names) {
+      if (r.int(0, 99) >= o.p) continue;
+      L.push(...decls(lang, n, isFun, r.int(0, 4) === 0, consts.get(n)));
+      if (r.int(0, 2)) used.push(`use ${n}`);
+    }
+    units.push(`UNIT ${u + 1}\n${L.length + used.length}\n${[...L, ...used].join('\n')}${L.length + used.length ? '\n' : ''}`);
+  }
+  return `${lang} ${common} ${units.length}\n${units.join('')}`;
+}
+const tests = [
+`c 0 2
+UNIT 1
+4
+int count;
+extern int limit;
+use count
+use limit
+UNIT 2
+2
+int count;
+int limit = 10;
+`,
+`cpp 0 1
+UNIT 1
+1
+int main_only;
+`,
+`c 1 3
+UNIT 1
+3
+int count;
+inline void f(void) {}
+use f
+UNIT 2
+2
+int count;
+const int limit = 1;
+UNIT 3
+2
+const int limit = 2;
+static void f(void) {}
+`,
+`cpp 0 3
+UNIT 1
+4
+const int limit = 1;
+inline int count = 2;
+inline void f(void) {}
+use f
+UNIT 2
+4
+extern const int limit;
+inline int count = 2;
+use limit
+use count
+UNIT 3
+2
+int g = 1;
+int g = 2;
+`,
+];
+tests.push(`cpp 0 2
+UNIT 1
+1
+const int limit = 1;
+UNIT 2
+2
+extern const int limit;
+use limit
+`, `cpp 0 2
+UNIT 1
+2
+extern const int limit;
+const int limit = 1;
+UNIT 2
+2
+extern const int limit;
+use limit
+`, `cpp 0 2
+UNIT 1
+2
+inline int count = 1;
+use count
+UNIT 2
+1
+int count = 2;
+`, `cpp 0 2
+UNIT 1
+1
+inline int count = 1;
+UNIT 2
+1
+int count = 2;
+`, `cpp 0 2
+UNIT 1
+1
+inline void f(void) {}
+UNIT 2
+2
+void f(void);
+use f
+`, `cpp 0 2
+UNIT 1
+2
+inline void f(void) {}
+use f
+UNIT 2
+2
+void f(void);
+use f
+`, `cpp 0 2
+UNIT 1
+2
+inline void f(void) {}
+use f
+UNIT 2
+1
+void f(void) {}
+`, `c 0 2
+UNIT 1
+3
+inline void f(void) {}
+void f(void);
+use f
+UNIT 2
+2
+extern inline void f(void) {}
+use f
+`);
+for (let i = 0; i < 40; i++) tests.push(program({ units: r.int(2, 4), objs: r.int(1, 5), funs: r.int(1, 4), p: 50, lang: i % 2 ? 'c' : 'cpp' }));
+for (let i = 0; i < 12; i++) tests.push(program({ units: 8, objs: 5, funs: 4, p: 70, lang: i % 3 ? 'cpp' : 'c' }));
+return tests;

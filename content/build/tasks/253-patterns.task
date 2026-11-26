@@ -1,0 +1,1105 @@
+=== meta
+{"id": "patterns", "title": "make -n", "kg": 25, "ch": "12", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Print what `make -n -r -R GOAL` prints for a Makefile in a directory where only some source files exist: the commands of a clean build, fully expanded, in order.
+
+**Input.** A line with `F`, a line with the `F` existing files, a line with the goal, then the Makefile until the end of input. The Makefile uses only:
+
+- **assignments** `NAME = value` (recursive: expanded every time it is used), `NAME := value` (simple: expanded now, at this line), `NAME += value` (appends with a space; to a simple variable the expanded value, to a recursive one the raw text; to an undefined variable it acts like `=`), `NAME ?= value` (like `=`, only if `NAME` is undefined);
+- **references** `$(NAME)`, `${NAME}`, computed names `$($(X))`, substitution references `$(NAME:.c=.o)` and `$(NAME:%.c=%.o)`, the functions `$(patsubst pattern,replacement,text)` and `$(subst from,to,text)`, and `$$` for a literal `$`; an undefined variable is empty;
+- **rules** `targets: prerequisites` followed by recipe lines starting with a tab; the target and prerequisite lists are expanded when the rule is read, recipes when they run;
+- **pattern rules** `%.o: %.c` with one `%` in the target and in each prerequisite;
+- `.PHONY: names`.
+
+**Make's rules** (no built-in rules or variables):
+
+1. A target may have several rules; their prerequisites are merged, those of the one rule with a recipe first, then the others in Makefile order.
+2. A target with no recipe of its own uses the **first** pattern rule (in Makefile order) whose target pattern matches it and whose prerequisites, with the stem substituted, all exist as files or are targets of explicit rules. Its prerequisites go first, then the explicit ones.
+3. Building is depth-first: prerequisites left to right, each target once. A name with no rule that is not an existing file stops make with `make: *** No rule to make target 'X', needed by 'Y'.  Stop.` (without the `needed by` part for the goal).
+4. Only the existing files are up to date; every target with a rule is built. A recipe line is printed after expanding variables with `$@` (the target), `$<` (first prerequisite), `$^` (all prerequisites without duplicates) and `$*` (the stem of a pattern rule), and after dropping leading `@`, `-` and `+`.
+
+**Output.** The printed lines.
+
+Every expected answer is the output of GNU make 4.4 (`make -n -r -R`) on these files.
+
+Limits: Makefile up to 1 MB, up to `2 * 10^4` targets.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Read the existing files, the goal and the Makefile; print what make -n would print.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    // Read the existing files, the goal and the Makefile; print what make -n would print.
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Var { string value; bool recursive; };
+static std::map<string, Var> vars;
+static std::map<string, string> autov;            // $@ $< $^ $* while expanding a recipe
+
+static vector<string> words(const string &s) {
+    std::istringstream in(s);
+    vector<string> w;
+    for (string x; in >> x;) w.push_back(x);
+    return w;
+}
+static string join(const vector<string> &w) {
+    string r;
+    for (size_t i = 0; i < w.size(); i++) r += (i ? " " : "") + w[i];
+    return r;
+}
+// Match a word against a pattern with at most one %; returns the stem.
+static bool match(const string &pat, const string &w, string &stem) {
+    size_t p = pat.find('%');
+    if (p == string::npos) { stem.clear(); return pat == w; }
+    string pre = pat.substr(0, p), suf = pat.substr(p + 1);
+    if (w.size() < pre.size() + suf.size() || w.compare(0, pre.size(), pre) || w.compare(w.size() - suf.size(), suf.size(), suf)) return false;
+    stem = w.substr(pre.size(), w.size() - pre.size() - suf.size());
+    return true;
+}
+static string patsubst(const string &pat, const string &rep, const string &text) {
+    vector<string> out;
+    for (const string &w : words(text)) {
+        string stem;
+        if (!match(pat, w, stem)) { out.push_back(w); continue; }
+        size_t p = rep.find('%');
+        out.push_back(p == string::npos || pat.find('%') == string::npos ? rep : rep.substr(0, p) + stem + rep.substr(p + 1));
+    }
+    return join(out);
+}
+
+static string expand(const string &s);
+static string lookup(const string &name) {
+    if (autov.count(name)) return autov[name];
+    auto it = vars.find(name);
+    if (it == vars.end()) return "";
+    return it->second.recursive ? expand(it->second.value) : it->second.value;
+}
+// Split at top-level commas (not inside nested $(...)).
+static vector<string> split_args(const string &s) {
+    vector<string> r(1);
+    int depth = 0;
+    for (char c : s) {
+        if (c == '(' || c == '{') depth++;
+        if (c == ')' || c == '}') depth--;
+        if (c == ',' && depth == 0) { r.emplace_back(); continue; }
+        r.back() += c;
+    }
+    return r;
+}
+static string expand(const string &s) {
+    string out;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] != '$') { out += s[i]; continue; }
+        char c = s[++i];
+        if (c == '$') { out += '$'; continue; }
+        if (c != '(' && c != '{') { out += lookup(string(1, c)); continue; }
+        char close = c == '(' ? ')' : '}';
+        int depth = 1;
+        size_t j = i + 1;
+        for (; j < s.size(); j++) {
+            if (s[j] == '(' || s[j] == '{') depth++;
+            if (s[j] == ')' || s[j] == '}') if (--depth == 0) break;
+        }
+        string inner = s.substr(i + 1, j - i - 1);
+        i = j;
+        (void)close;
+        size_t sp = inner.find(' ');
+        string head = inner.substr(0, sp);
+        if (sp != string::npos && (head == "patsubst" || head == "subst")) {
+            vector<string> a = split_args(inner.substr(sp + 1));
+            string x = expand(a[0]), y = expand(a[1]), text = expand(a[2]);
+            if (head == "patsubst") out += patsubst(x, y, text);
+            else {
+                string r;
+                for (size_t k = 0; k < text.size();) {
+                    if (!x.empty() && text.compare(k, x.size(), x) == 0) r += y, k += x.size();
+                    else r += text[k++];
+                }
+                out += r;
+            }
+            continue;
+        }
+        size_t colon = inner.find(':');
+        if (colon != string::npos && inner.find('=', colon) != string::npos) {      // $(VAR:a=b)
+            string name = inner.substr(0, colon), rest = inner.substr(colon + 1);
+            size_t eq = rest.find('=');
+            string a = rest.substr(0, eq), b = rest.substr(eq + 1);
+            if (a.find('%') == string::npos) a = "%" + a, b = "%" + b;
+            out += patsubst(a, b, lookup(name));
+            continue;
+        }
+        out += lookup(expand(inner));
+    }
+    return out;
+}
+
+struct Rule { vector<string> targets, prereqs; vector<string> recipe; bool pattern = false; };
+static vector<Rule> rules;
+static std::set<string> files, phony;
+
+struct Plan { bool ok = false; vector<string> prereqs; const vector<string> *recipe = nullptr; string stem; };
+
+static Plan plan_for(const string &t) {
+    Plan p;
+    vector<string> extra;
+    vector<string> first;                       // the prerequisites of the rule with the recipe come first
+    for (const Rule &r : rules) {
+        if (r.pattern) continue;
+        for (const string &x : r.targets)
+            if (x == t) {
+                bool mine = !r.recipe.empty() && !p.recipe;
+                if (mine) p.recipe = &r.recipe;
+                (mine ? first : extra).insert((mine ? first : extra).end(), r.prereqs.begin(), r.prereqs.end());
+                p.ok = true;
+            }
+    }
+    if (p.recipe) { first.insert(first.end(), extra.begin(), extra.end()); p.prereqs = first; return p; }
+    // No explicit recipe: look for the first pattern rule whose prerequisites exist or are explicit targets.
+    for (const Rule &r : rules) {
+        if (!r.pattern) continue;
+        string stem;
+        if (!match(r.targets[0], t, stem)) continue;
+        vector<string> pre;
+        bool fine = true;
+        for (const string &d : r.prereqs) {
+            string x = d;
+            size_t q = x.find('%');
+            if (q != string::npos) x = x.substr(0, q) + stem + x.substr(q + 1);
+            bool explicit_target = false;
+            for (const Rule &e : rules) if (!e.pattern) for (const string &y : e.targets) explicit_target |= y == x;
+            if (!files.count(x) && !explicit_target) { fine = false; break; }
+            pre.push_back(x);
+        }
+        if (!fine) continue;
+        pre.insert(pre.end(), extra.begin(), extra.end());
+        p.ok = true;
+        p.prereqs = pre;
+        p.recipe = &r.recipe;
+        p.stem = stem;
+        return p;
+    }
+    p.prereqs = extra;
+    return p;
+}
+
+static std::set<string> done;
+static std::ostringstream out;
+
+static bool build(const string &t, const string &parent) {
+    if (done.count(t)) return true;
+    Plan p = plan_for(t);
+    if (!p.ok) {
+        if (files.count(t)) { done.insert(t); return true; }
+        out << "make: *** No rule to make target '" << t << "'";
+        if (!parent.empty()) out << ", needed by '" << parent << "'";
+        out << ".  Stop.\n";
+        return false;
+    }
+    for (const string &d : p.prereqs) if (!build(d, t)) return false;
+    done.insert(t);
+    bool need = !files.count(t) || phony.count(t);
+    for (const string &d : p.prereqs) need |= !files.count(d) || phony.count(d);   // a clean build: everything made is new
+    if (need && p.recipe) {
+        vector<string> uniq;
+        for (const string &d : p.prereqs) { bool dup = false; for (auto &u : uniq) dup |= u == d; if (!dup) uniq.push_back(d); }
+        autov = {{"@", t}, {"<", p.prereqs.empty() ? "" : p.prereqs[0]}, {"^", join(uniq)}, {"*", p.stem}};
+        for (const string &line : *p.recipe) {
+            string l = expand(line);
+            size_t a = l.find_first_not_of("@-+ ");
+            out << (a == string::npos ? "" : l.substr(a)) << '\n';
+        }
+        autov.clear();
+    }
+    if (need) files.insert(t);          // dry run: from now on it counts as up to date
+    return true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int f;
+    std::cin >> f;
+    for (int i = 0; i < f; i++) { string x; std::cin >> x; files.insert(x); }
+    string goal;
+    std::cin >> goal;
+    string line;
+    std::getline(std::cin, line);
+    long cur = -1;
+    while (std::getline(std::cin, line)) {
+        if (!line.empty() && line[0] == '\t') { if (cur >= 0) rules[cur].recipe.push_back(line.substr(1)); continue; }
+        if (line.find_first_not_of(' ') == string::npos) continue;
+        size_t k = 0;
+        while (k < line.size() && (isalnum((unsigned char)line[k]) || line[k] == '_')) k++;
+        size_t s = line.find_first_not_of(' ', k);
+        string op;
+        if (k > 0 && s != string::npos) {
+            for (const char *o : {":=", "+=", "?=", "="}) if (line.compare(s, string(o).size(), o) == 0) { op = o; break; }
+        }
+        if (!op.empty()) {
+            string name = line.substr(0, k);
+            string value = line.substr(s + op.size());
+            size_t a = value.find_first_not_of(' ');
+            value = a == string::npos ? "" : value.substr(a);
+            if (op == "=") vars[name] = {value, true};
+            else if (op == ":=") vars[name] = {expand(value), false};
+            else if (op == "?=") { if (!vars.count(name)) vars[name] = {value, true}; }
+            else {
+                if (!vars.count(name)) vars[name] = {value, true};
+                else if (vars[name].recursive) vars[name].value += (vars[name].value.empty() ? "" : " ") + value;
+                else vars[name].value += (vars[name].value.empty() ? "" : " ") + expand(value);
+            }
+            cur = -1;
+            continue;
+        }
+        size_t colon = line.find(':');
+        Rule r;
+        r.targets = words(expand(line.substr(0, colon)));
+        r.prereqs = words(expand(line.substr(colon + 1)));
+        if (r.targets.size() == 1 && r.targets[0] == ".PHONY") { for (auto &x : r.prereqs) phony.insert(x); cur = -1; continue; }
+        r.pattern = r.targets[0].find('%') != string::npos;
+        rules.push_back(r);
+        cur = (long)rules.size() - 1;
+    }
+    build(goal, "");
+    std::cout << out.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Var { string value; bool recursive; };
+static std::map<string, Var> vars;
+static std::map<string, string> autov;            // $@ $< $^ $* while expanding a recipe
+
+static vector<string> words(const string &s) {
+    std::istringstream in(s);
+    vector<string> w;
+    for (string x; in >> x;) w.push_back(x);
+    return w;
+}
+static string join(const vector<string> &w) {
+    string r;
+    for (size_t i = 0; i < w.size(); i++) r += (i ? " " : "") + w[i];
+    return r;
+}
+// Match a word against a pattern with at most one %; returns the stem.
+static bool match(const string &pat, const string &w, string &stem) {
+    size_t p = pat.find('%');
+    if (p == string::npos) { stem.clear(); return pat == w; }
+    string pre = pat.substr(0, p), suf = pat.substr(p + 1);
+    if (w.size() < pre.size() + suf.size() || w.compare(0, pre.size(), pre) || w.compare(w.size() - suf.size(), suf.size(), suf)) return false;
+    stem = w.substr(pre.size(), w.size() - pre.size() - suf.size());
+    return true;
+}
+static string patsubst(const string &pat, const string &rep, const string &text) {
+    vector<string> out;
+    for (const string &w : words(text)) {
+        string stem;
+        if (!match(pat, w, stem)) { out.push_back(w); continue; }
+        size_t p = rep.find('%');
+        out.push_back(p == string::npos || pat.find('%') == string::npos ? rep : rep.substr(0, p) + stem + rep.substr(p + 1));
+    }
+    return join(out);
+}
+
+static string expand(const string &s);
+static string lookup(const string &name) {
+    if (autov.count(name)) return autov[name];
+    auto it = vars.find(name);
+    if (it == vars.end()) return "";
+    return it->second.recursive ? expand(it->second.value) : it->second.value;
+}
+// Split at top-level commas (not inside nested $(...)).
+static vector<string> split_args(const string &s) {
+    vector<string> r(1);
+    int depth = 0;
+    for (char c : s) {
+        if (c == '(' || c == '{') depth++;
+        if (c == ')' || c == '}') depth--;
+        if (c == ',' && depth == 0) { r.emplace_back(); continue; }
+        r.back() += c;
+    }
+    return r;
+}
+static string expand(const string &s) {
+    string out;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] != '$') { out += s[i]; continue; }
+        char c = s[++i];
+        if (c == '$') { out += '$'; continue; }
+        if (c != '(' && c != '{') { out += lookup(string(1, c)); continue; }
+        char close = c == '(' ? ')' : '}';
+        int depth = 1;
+        size_t j = i + 1;
+        for (; j < s.size(); j++) {
+            if (s[j] == '(' || s[j] == '{') depth++;
+            if (s[j] == ')' || s[j] == '}') if (--depth == 0) break;
+        }
+        string inner = s.substr(i + 1, j - i - 1);
+        i = j;
+        (void)close;
+        size_t sp = inner.find(' ');
+        string head = inner.substr(0, sp);
+        if (sp != string::npos && (head == "patsubst" || head == "subst")) {
+            vector<string> a = split_args(inner.substr(sp + 1));
+            string x = expand(a[0]), y = expand(a[1]), text = expand(a[2]);
+            if (head == "patsubst") out += patsubst(x, y, text);
+            else {
+                string r;
+                for (size_t k = 0; k < text.size();) {
+                    if (!x.empty() && text.compare(k, x.size(), x) == 0) r += y, k += x.size();
+                    else r += text[k++];
+                }
+                out += r;
+            }
+            continue;
+        }
+        size_t colon = inner.find(':');
+        if (colon != string::npos && inner.find('=', colon) != string::npos) {      // $(VAR:a=b)
+            string name = inner.substr(0, colon), rest = inner.substr(colon + 1);
+            size_t eq = rest.find('=');
+            string a = rest.substr(0, eq), b = rest.substr(eq + 1);
+            if (a.find('%') == string::npos) a = "%" + a, b = "%" + b;
+            out += patsubst(a, b, lookup(name));
+            continue;
+        }
+        out += lookup(expand(inner));
+    }
+    return out;
+}
+
+struct Rule { vector<string> targets, prereqs; vector<string> recipe; bool pattern = false; };
+static vector<Rule> rules;
+static std::set<string> files, phony;
+
+struct Plan { bool ok = false; vector<string> prereqs; const vector<string> *recipe = nullptr; string stem; };
+
+static Plan plan_for(const string &t) {
+    Plan p;
+    vector<string> extra;
+    vector<string> first;                       // the prerequisites of the rule with the recipe come first
+    for (const Rule &r : rules) {
+        if (r.pattern) continue;
+        for (const string &x : r.targets)
+            if (x == t) {
+                bool mine = !r.recipe.empty() && !p.recipe;
+                if (mine) p.recipe = &r.recipe;
+                (mine ? first : extra).insert((mine ? first : extra).end(), r.prereqs.begin(), r.prereqs.end());
+                p.ok = true;
+            }
+    }
+    if (p.recipe) { first.insert(first.end(), extra.begin(), extra.end()); p.prereqs = first; return p; }
+    // No explicit recipe: look for the first pattern rule whose prerequisites exist or are explicit targets.
+    for (const Rule &r : rules) {
+        if (!r.pattern) continue;
+        string stem;
+        if (!match(r.targets[0], t, stem)) continue;
+        vector<string> pre;
+        bool fine = true;
+        for (const string &d : r.prereqs) {
+            string x = d;
+            size_t q = x.find('%');
+            if (q != string::npos) x = x.substr(0, q) + stem + x.substr(q + 1);
+            bool explicit_target = false;
+            for (const Rule &e : rules) if (!e.pattern) for (const string &y : e.targets) explicit_target |= y == x;
+            if (!files.count(x) && !explicit_target) { fine = false; break; }
+            pre.push_back(x);
+        }
+        if (!fine) continue;
+        pre.insert(pre.end(), extra.begin(), extra.end());
+        p.ok = true;
+        p.prereqs = pre;
+        p.recipe = &r.recipe;
+        p.stem = stem;
+        return p;
+    }
+    p.prereqs = extra;
+    return p;
+}
+
+static std::set<string> done;
+static std::ostringstream out;
+
+static bool build(const string &t, const string &parent) {
+    if (done.count(t)) return true;
+    Plan p = plan_for(t);
+    if (!p.ok) {
+        if (files.count(t)) { done.insert(t); return true; }
+        out << "make: *** No rule to make target '" << t << "'";
+        if (!parent.empty()) out << ", needed by '" << parent << "'";
+        out << ".  Stop.\n";
+        return false;
+    }
+    for (const string &d : p.prereqs) if (!build(d, t)) return false;
+    done.insert(t);
+    bool need = !files.count(t) || phony.count(t);
+    for (const string &d : p.prereqs) need |= !files.count(d) || phony.count(d);   // a clean build: everything made is new
+    if (need && p.recipe) {
+        vector<string> uniq;
+        for (const string &d : p.prereqs) { bool dup = false; for (auto &u : uniq) dup |= u == d; if (!dup) uniq.push_back(d); }
+        autov = {{"@", t}, {"<", p.prereqs.empty() ? "" : p.prereqs[0]}, {"^", join(uniq)}, {"*", p.stem}};
+        for (const string &line : *p.recipe) {
+            string l = expand(line);
+            size_t a = l.find_first_not_of("@-+ ");
+            out << (a == string::npos ? "" : l.substr(a)) << '\n';
+        }
+        autov.clear();
+    }
+    if (need) files.insert(t);          // dry run: from now on it counts as up to date
+    return true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int f;
+    std::cin >> f;
+    for (int i = 0; i < f; i++) { string x; std::cin >> x; files.insert(x); }
+    string goal;
+    std::cin >> goal;
+    string line;
+    std::getline(std::cin, line);
+    long cur = -1;
+    while (std::getline(std::cin, line)) {
+        if (!line.empty() && line[0] == '\t') { if (cur >= 0) rules[cur].recipe.push_back(line.substr(1)); continue; }
+        if (line.find_first_not_of(' ') == string::npos) continue;
+        size_t k = 0;
+        while (k < line.size() && (isalnum((unsigned char)line[k]) || line[k] == '_')) k++;
+        size_t s = line.find_first_not_of(' ', k);
+        string op;
+        if (k > 0 && s != string::npos) {
+            for (const char *o : {":=", "+=", "?=", "="}) if (line.compare(s, string(o).size(), o) == 0) { op = o; break; }
+        }
+        if (!op.empty()) {
+            string name = line.substr(0, k);
+            string value = line.substr(s + op.size());
+            size_t a = value.find_first_not_of(' ');
+            value = a == string::npos ? "" : value.substr(a);
+            if (op == "=") vars[name] = {value, true};
+            else if (op == ":=") vars[name] = {value, true};
+            else if (op == "?=") { if (!vars.count(name)) vars[name] = {value, true}; }
+            else {
+                if (!vars.count(name)) vars[name] = {value, true};
+                else if (vars[name].recursive) vars[name].value += (vars[name].value.empty() ? "" : " ") + value;
+                else vars[name].value += (vars[name].value.empty() ? "" : " ") + expand(value);
+            }
+            cur = -1;
+            continue;
+        }
+        size_t colon = line.find(':');
+        Rule r;
+        r.targets = words(expand(line.substr(0, colon)));
+        r.prereqs = words(expand(line.substr(colon + 1)));
+        if (r.targets.size() == 1 && r.targets[0] == ".PHONY") { for (auto &x : r.prereqs) phony.insert(x); cur = -1; continue; }
+        r.pattern = r.targets[0].find('%') != string::npos;
+        rules.push_back(r);
+        cur = (long)rules.size() - 1;
+    }
+    build(goal, "");
+    std::cout << out.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Var { string value; bool recursive; };
+static std::map<string, Var> vars;
+static std::map<string, string> autov;            // $@ $< $^ $* while expanding a recipe
+
+static vector<string> words(const string &s) {
+    std::istringstream in(s);
+    vector<string> w;
+    for (string x; in >> x;) w.push_back(x);
+    return w;
+}
+static string join(const vector<string> &w) {
+    string r;
+    for (size_t i = 0; i < w.size(); i++) r += (i ? " " : "") + w[i];
+    return r;
+}
+// Match a word against a pattern with at most one %; returns the stem.
+static bool match(const string &pat, const string &w, string &stem) {
+    size_t p = pat.find('%');
+    if (p == string::npos) { stem.clear(); return pat == w; }
+    string pre = pat.substr(0, p), suf = pat.substr(p + 1);
+    if (w.size() < pre.size() + suf.size() || w.compare(0, pre.size(), pre) || w.compare(w.size() - suf.size(), suf.size(), suf)) return false;
+    stem = w.substr(pre.size(), w.size() - pre.size() - suf.size());
+    return true;
+}
+static string patsubst(const string &pat, const string &rep, const string &text) {
+    vector<string> out;
+    for (const string &w : words(text)) {
+        string stem;
+        if (!match(pat, w, stem)) { out.push_back(w); continue; }
+        size_t p = rep.find('%');
+        out.push_back(p == string::npos || pat.find('%') == string::npos ? rep : rep.substr(0, p) + stem + rep.substr(p + 1));
+    }
+    return join(out);
+}
+
+static string expand(const string &s);
+static string lookup(const string &name) {
+    if (autov.count(name)) return autov[name];
+    auto it = vars.find(name);
+    if (it == vars.end()) return "";
+    return it->second.recursive ? expand(it->second.value) : it->second.value;
+}
+// Split at top-level commas (not inside nested $(...)).
+static vector<string> split_args(const string &s) {
+    vector<string> r(1);
+    int depth = 0;
+    for (char c : s) {
+        if (c == '(' || c == '{') depth++;
+        if (c == ')' || c == '}') depth--;
+        if (c == ',' && depth == 0) { r.emplace_back(); continue; }
+        r.back() += c;
+    }
+    return r;
+}
+static string expand(const string &s) {
+    string out;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] != '$') { out += s[i]; continue; }
+        char c = s[++i];
+        if (c == '$') { out += '$'; continue; }
+        if (c != '(' && c != '{') { out += lookup(string(1, c)); continue; }
+        char close = c == '(' ? ')' : '}';
+        int depth = 1;
+        size_t j = i + 1;
+        for (; j < s.size(); j++) {
+            if (s[j] == '(' || s[j] == '{') depth++;
+            if (s[j] == ')' || s[j] == '}') if (--depth == 0) break;
+        }
+        string inner = s.substr(i + 1, j - i - 1);
+        i = j;
+        (void)close;
+        size_t sp = inner.find(' ');
+        string head = inner.substr(0, sp);
+        if (sp != string::npos && (head == "patsubst" || head == "subst")) {
+            vector<string> a = split_args(inner.substr(sp + 1));
+            string x = expand(a[0]), y = expand(a[1]), text = expand(a[2]);
+            if (head == "patsubst") out += patsubst(x, y, text);
+            else {
+                string r;
+                for (size_t k = 0; k < text.size();) {
+                    if (!x.empty() && text.compare(k, x.size(), x) == 0) r += y, k += x.size();
+                    else r += text[k++];
+                }
+                out += r;
+            }
+            continue;
+        }
+        size_t colon = inner.find(':');
+        if (colon != string::npos && inner.find('=', colon) != string::npos) {      // $(VAR:a=b)
+            string name = inner.substr(0, colon), rest = inner.substr(colon + 1);
+            size_t eq = rest.find('=');
+            string a = rest.substr(0, eq), b = rest.substr(eq + 1);
+            if (a.find('%') == string::npos) a = "%" + a, b = "%" + b;
+            out += patsubst(a, b, lookup(name));
+            continue;
+        }
+        out += lookup(expand(inner));
+    }
+    return out;
+}
+
+struct Rule { vector<string> targets, prereqs; vector<string> recipe; bool pattern = false; };
+static vector<Rule> rules;
+static std::set<string> files, phony;
+
+struct Plan { bool ok = false; vector<string> prereqs; const vector<string> *recipe = nullptr; string stem; };
+
+static Plan plan_for(const string &t) {
+    Plan p;
+    vector<string> extra;
+    vector<string> first;                       // the prerequisites of the rule with the recipe come first
+    for (const Rule &r : rules) {
+        if (r.pattern) continue;
+        for (const string &x : r.targets)
+            if (x == t) {
+                bool mine = !r.recipe.empty() && !p.recipe;
+                if (mine) p.recipe = &r.recipe;
+                (mine ? first : extra).insert((mine ? first : extra).end(), r.prereqs.begin(), r.prereqs.end());
+                p.ok = true;
+            }
+    }
+    if (p.recipe) { first.insert(first.end(), extra.begin(), extra.end()); p.prereqs = first; return p; }
+    // No explicit recipe: look for the first pattern rule whose prerequisites exist or are explicit targets.
+    for (const Rule &r : rules) {
+        if (!r.pattern) continue;
+        string stem;
+        if (!match(r.targets[0], t, stem)) continue;
+        vector<string> pre;
+        bool fine = true;
+        for (const string &d : r.prereqs) {
+            string x = d;
+            size_t q = x.find('%');
+            if (q != string::npos) x = x.substr(0, q) + stem + x.substr(q + 1);
+            bool explicit_target = false;
+            for (const Rule &e : rules) if (!e.pattern) for (const string &y : e.targets) explicit_target |= y == x;
+            pre.push_back(x);
+        }
+        if (!fine) continue;
+        pre.insert(pre.end(), extra.begin(), extra.end());
+        p.ok = true;
+        p.prereqs = pre;
+        p.recipe = &r.recipe;
+        p.stem = stem;
+        return p;
+    }
+    p.prereqs = extra;
+    return p;
+}
+
+static std::set<string> done;
+static std::ostringstream out;
+
+static bool build(const string &t, const string &parent) {
+    if (done.count(t)) return true;
+    Plan p = plan_for(t);
+    if (!p.ok) {
+        if (files.count(t)) { done.insert(t); return true; }
+        out << "make: *** No rule to make target '" << t << "'";
+        if (!parent.empty()) out << ", needed by '" << parent << "'";
+        out << ".  Stop.\n";
+        return false;
+    }
+    for (const string &d : p.prereqs) if (!build(d, t)) return false;
+    done.insert(t);
+    bool need = !files.count(t) || phony.count(t);
+    for (const string &d : p.prereqs) need |= !files.count(d) || phony.count(d);   // a clean build: everything made is new
+    if (need && p.recipe) {
+        vector<string> uniq;
+        for (const string &d : p.prereqs) { bool dup = false; for (auto &u : uniq) dup |= u == d; if (!dup) uniq.push_back(d); }
+        autov = {{"@", t}, {"<", p.prereqs.empty() ? "" : p.prereqs[0]}, {"^", join(uniq)}, {"*", p.stem}};
+        for (const string &line : *p.recipe) {
+            string l = expand(line);
+            size_t a = l.find_first_not_of("@-+ ");
+            out << (a == string::npos ? "" : l.substr(a)) << '\n';
+        }
+        autov.clear();
+    }
+    if (need) files.insert(t);          // dry run: from now on it counts as up to date
+    return true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int f;
+    std::cin >> f;
+    for (int i = 0; i < f; i++) { string x; std::cin >> x; files.insert(x); }
+    string goal;
+    std::cin >> goal;
+    string line;
+    std::getline(std::cin, line);
+    long cur = -1;
+    while (std::getline(std::cin, line)) {
+        if (!line.empty() && line[0] == '\t') { if (cur >= 0) rules[cur].recipe.push_back(line.substr(1)); continue; }
+        if (line.find_first_not_of(' ') == string::npos) continue;
+        size_t k = 0;
+        while (k < line.size() && (isalnum((unsigned char)line[k]) || line[k] == '_')) k++;
+        size_t s = line.find_first_not_of(' ', k);
+        string op;
+        if (k > 0 && s != string::npos) {
+            for (const char *o : {":=", "+=", "?=", "="}) if (line.compare(s, string(o).size(), o) == 0) { op = o; break; }
+        }
+        if (!op.empty()) {
+            string name = line.substr(0, k);
+            string value = line.substr(s + op.size());
+            size_t a = value.find_first_not_of(' ');
+            value = a == string::npos ? "" : value.substr(a);
+            if (op == "=") vars[name] = {value, true};
+            else if (op == ":=") vars[name] = {expand(value), false};
+            else if (op == "?=") { if (!vars.count(name)) vars[name] = {value, true}; }
+            else {
+                if (!vars.count(name)) vars[name] = {value, true};
+                else if (vars[name].recursive) vars[name].value += (vars[name].value.empty() ? "" : " ") + value;
+                else vars[name].value += (vars[name].value.empty() ? "" : " ") + expand(value);
+            }
+            cur = -1;
+            continue;
+        }
+        size_t colon = line.find(':');
+        Rule r;
+        r.targets = words(expand(line.substr(0, colon)));
+        r.prereqs = words(expand(line.substr(colon + 1)));
+        if (r.targets.size() == 1 && r.targets[0] == ".PHONY") { for (auto &x : r.prereqs) phony.insert(x); cur = -1; continue; }
+        r.pattern = r.targets[0].find('%') != string::npos;
+        rules.push_back(r);
+        cur = (long)rules.size() - 1;
+    }
+    build(goal, "");
+    std::cout << out.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Var { string value; bool recursive; };
+static std::map<string, Var> vars;
+static std::map<string, string> autov;            // $@ $< $^ $* while expanding a recipe
+
+static vector<string> words(const string &s) {
+    std::istringstream in(s);
+    vector<string> w;
+    for (string x; in >> x;) w.push_back(x);
+    return w;
+}
+static string join(const vector<string> &w) {
+    string r;
+    for (size_t i = 0; i < w.size(); i++) r += (i ? " " : "") + w[i];
+    return r;
+}
+// Match a word against a pattern with at most one %; returns the stem.
+static bool match(const string &pat, const string &w, string &stem) {
+    size_t p = pat.find('%');
+    if (p == string::npos) { stem.clear(); return pat == w; }
+    string pre = pat.substr(0, p), suf = pat.substr(p + 1);
+    if (w.size() < pre.size() + suf.size() || w.compare(0, pre.size(), pre) || w.compare(w.size() - suf.size(), suf.size(), suf)) return false;
+    stem = w.substr(pre.size(), w.size() - pre.size() - suf.size());
+    return true;
+}
+static string patsubst(const string &pat, const string &rep, const string &text) {
+    vector<string> out;
+    for (const string &w : words(text)) {
+        string stem;
+        if (!match(pat, w, stem)) { out.push_back(w); continue; }
+        size_t p = rep.find('%');
+        out.push_back(p == string::npos || pat.find('%') == string::npos ? rep : rep.substr(0, p) + stem + rep.substr(p + 1));
+    }
+    return join(out);
+}
+
+static string expand(const string &s);
+static string lookup(const string &name) {
+    if (autov.count(name)) return autov[name];
+    auto it = vars.find(name);
+    if (it == vars.end()) return "";
+    return it->second.recursive ? expand(it->second.value) : it->second.value;
+}
+// Split at top-level commas (not inside nested $(...)).
+static vector<string> split_args(const string &s) {
+    vector<string> r(1);
+    int depth = 0;
+    for (char c : s) {
+        if (c == '(' || c == '{') depth++;
+        if (c == ')' || c == '}') depth--;
+        if (c == ',' && depth == 0) { r.emplace_back(); continue; }
+        r.back() += c;
+    }
+    return r;
+}
+static string expand(const string &s) {
+    string out;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] != '$') { out += s[i]; continue; }
+        char c = s[++i];
+        if (c == '$') { out += '$'; continue; }
+        if (c != '(' && c != '{') { out += lookup(string(1, c)); continue; }
+        char close = c == '(' ? ')' : '}';
+        int depth = 1;
+        size_t j = i + 1;
+        for (; j < s.size(); j++) {
+            if (s[j] == '(' || s[j] == '{') depth++;
+            if (s[j] == ')' || s[j] == '}') if (--depth == 0) break;
+        }
+        string inner = s.substr(i + 1, j - i - 1);
+        i = j;
+        (void)close;
+        size_t sp = inner.find(' ');
+        string head = inner.substr(0, sp);
+        if (sp != string::npos && (head == "patsubst" || head == "subst")) {
+            vector<string> a = split_args(inner.substr(sp + 1));
+            string x = expand(a[0]), y = expand(a[1]), text = expand(a[2]);
+            if (head == "patsubst") out += patsubst(x, y, text);
+            else {
+                string r;
+                for (size_t k = 0; k < text.size();) {
+                    if (!x.empty() && text.compare(k, x.size(), x) == 0) r += y, k += x.size();
+                    else r += text[k++];
+                }
+                out += r;
+            }
+            continue;
+        }
+        size_t colon = inner.find(':');
+        if (colon != string::npos && inner.find('=', colon) != string::npos) {      // $(VAR:a=b)
+            string name = inner.substr(0, colon), rest = inner.substr(colon + 1);
+            size_t eq = rest.find('=');
+            string a = rest.substr(0, eq), b = rest.substr(eq + 1);
+            if (a.find('%') == string::npos) a = "%" + a, b = "%" + b;
+            out += patsubst(a, b, lookup(name));
+            continue;
+        }
+        out += lookup(expand(inner));
+    }
+    return out;
+}
+
+struct Rule { vector<string> targets, prereqs; vector<string> recipe; bool pattern = false; };
+static vector<Rule> rules;
+static std::set<string> files, phony;
+
+struct Plan { bool ok = false; vector<string> prereqs; const vector<string> *recipe = nullptr; string stem; };
+
+static Plan plan_for(const string &t) {
+    Plan p;
+    vector<string> extra;
+    vector<string> first;                       // the prerequisites of the rule with the recipe come first
+    for (const Rule &r : rules) {
+        if (r.pattern) continue;
+        for (const string &x : r.targets)
+            if (x == t) {
+                bool mine = false;
+                if (!r.recipe.empty() && !p.recipe) p.recipe = &r.recipe;
+                if (mine) p.recipe = &r.recipe;
+                (mine ? first : extra).insert((mine ? first : extra).end(), r.prereqs.begin(), r.prereqs.end());
+                p.ok = true;
+            }
+    }
+    if (p.recipe) { first.insert(first.end(), extra.begin(), extra.end()); p.prereqs = first; return p; }
+    // No explicit recipe: look for the first pattern rule whose prerequisites exist or are explicit targets.
+    for (const Rule &r : rules) {
+        if (!r.pattern) continue;
+        string stem;
+        if (!match(r.targets[0], t, stem)) continue;
+        vector<string> pre;
+        bool fine = true;
+        for (const string &d : r.prereqs) {
+            string x = d;
+            size_t q = x.find('%');
+            if (q != string::npos) x = x.substr(0, q) + stem + x.substr(q + 1);
+            bool explicit_target = false;
+            for (const Rule &e : rules) if (!e.pattern) for (const string &y : e.targets) explicit_target |= y == x;
+            if (!files.count(x) && !explicit_target) { fine = false; break; }
+            pre.push_back(x);
+        }
+        if (!fine) continue;
+        pre.insert(pre.end(), extra.begin(), extra.end());
+        p.ok = true;
+        p.prereqs = pre;
+        p.recipe = &r.recipe;
+        p.stem = stem;
+        return p;
+    }
+    p.prereqs = extra;
+    return p;
+}
+
+static std::set<string> done;
+static std::ostringstream out;
+
+static bool build(const string &t, const string &parent) {
+    if (done.count(t)) return true;
+    Plan p = plan_for(t);
+    if (!p.ok) {
+        if (files.count(t)) { done.insert(t); return true; }
+        out << "make: *** No rule to make target '" << t << "'";
+        if (!parent.empty()) out << ", needed by '" << parent << "'";
+        out << ".  Stop.\n";
+        return false;
+    }
+    for (const string &d : p.prereqs) if (!build(d, t)) return false;
+    done.insert(t);
+    bool need = !files.count(t) || phony.count(t);
+    for (const string &d : p.prereqs) need |= !files.count(d) || phony.count(d);   // a clean build: everything made is new
+    if (need && p.recipe) {
+        vector<string> uniq;
+        for (const string &d : p.prereqs) { bool dup = false; for (auto &u : uniq) dup |= u == d; if (!dup) uniq.push_back(d); }
+        autov = {{"@", t}, {"<", p.prereqs.empty() ? "" : p.prereqs[0]}, {"^", join(uniq)}, {"*", p.stem}};
+        for (const string &line : *p.recipe) {
+            string l = expand(line);
+            size_t a = l.find_first_not_of("@-+ ");
+            out << (a == string::npos ? "" : l.substr(a)) << '\n';
+        }
+        autov.clear();
+    }
+    if (need) files.insert(t);          // dry run: from now on it counts as up to date
+    return true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int f;
+    std::cin >> f;
+    for (int i = 0; i < f; i++) { string x; std::cin >> x; files.insert(x); }
+    string goal;
+    std::cin >> goal;
+    string line;
+    std::getline(std::cin, line);
+    long cur = -1;
+    while (std::getline(std::cin, line)) {
+        if (!line.empty() && line[0] == '\t') { if (cur >= 0) rules[cur].recipe.push_back(line.substr(1)); continue; }
+        if (line.find_first_not_of(' ') == string::npos) continue;
+        size_t k = 0;
+        while (k < line.size() && (isalnum((unsigned char)line[k]) || line[k] == '_')) k++;
+        size_t s = line.find_first_not_of(' ', k);
+        string op;
+        if (k > 0 && s != string::npos) {
+            for (const char *o : {":=", "+=", "?=", "="}) if (line.compare(s, string(o).size(), o) == 0) { op = o; break; }
+        }
+        if (!op.empty()) {
+            string name = line.substr(0, k);
+            string value = line.substr(s + op.size());
+            size_t a = value.find_first_not_of(' ');
+            value = a == string::npos ? "" : value.substr(a);
+            if (op == "=") vars[name] = {value, true};
+            else if (op == ":=") vars[name] = {expand(value), false};
+            else if (op == "?=") { if (!vars.count(name)) vars[name] = {value, true}; }
+            else {
+                if (!vars.count(name)) vars[name] = {value, true};
+                else if (vars[name].recursive) vars[name].value += (vars[name].value.empty() ? "" : " ") + value;
+                else vars[name].value += (vars[name].value.empty() ? "" : " ") + expand(value);
+            }
+            cur = -1;
+            continue;
+        }
+        size_t colon = line.find(':');
+        Rule r;
+        r.targets = words(expand(line.substr(0, colon)));
+        r.prereqs = words(expand(line.substr(colon + 1)));
+        if (r.targets.size() == 1 && r.targets[0] == ".PHONY") { for (auto &x : r.prereqs) phony.insert(x); cur = -1; continue; }
+        r.pattern = r.targets[0].find('%') != string::npos;
+        rules.push_back(r);
+        cur = (long)rules.size() - 1;
+    }
+    build(goal, "");
+    std::cout << out.str();
+}
+=== mutants
+[["{\"^\", join(uniq)}", "{\"^\", join(p.prereqs)}"], ["{\"<\", p.prereqs.empty() ? \"\" : p.prereqs[0]}", "{\"<\", p.prereqs.empty() ? \"\" : p.prereqs.back()}"], ["            if (a.find('%') == string::npos) a = \"%\" + a, b = \"%\" + b;\n", ""], ["            else if (op == \"?=\") { if (!vars.count(name)) vars[name] = {value, true}; }", "            else if (op == \"?=\") vars[name] = {value, true};"], ["        if (c == '$') { out += '$'; continue; }", "        if (c == '$') { out += \"$$\"; continue; }"], ["                else vars[name].value += (vars[name].value.empty() ? \"\" : \" \") + expand(value);", "                else vars[name].value += (vars[name].value.empty() ? \"\" : \" \") + value;"]]
+=== hints
+Store each variable as raw text plus a flag "recursive". Expanding `$(X)` of a recursive variable expands its text again at that moment; a simple variable's text is already final. That single flag explains `=`, `:=`, `+=` and `?=`.
+---
+Write `expand(text)` as a scanner for `$`: `$$`, `$c` (one-character names such as `$@`), and `$( ... )` / `${ ... }` with nested parentheses. Inside the parentheses decide between a function call (`patsubst`, `subst`), a substitution reference (`NAME:a=b`), or a (possibly computed) variable name.
+---
+Resolve a target's recipe in two steps: explicit rules first (merging prerequisites, the recipe's rule first); only if no explicit rule has a recipe, try the pattern rules in order, accepting the first whose prerequisites exist or are explicit targets.
+=== editorial
+The problem has three parts, each a few dozen lines:
+
+- **Variables.** `{text, recursive}`. Assignment: `=` stores raw text, `:=` stores `expand(text)` now, `?=` only if undefined, `+=` appends raw or expanded according to the variable's flavor. Rule lines are expanded immediately; recipes at build time, with automatic variables in scope.
+- **Expansion.** A recursive scanner. Substitution references `$(V:a=b)` without `%` mean `%a` → `%b`; `patsubst` replaces word by word; `subst` replaces text. Computed names expand the inner text first.
+- **Building.** Depth-first post-order exactly as in "Build order", with the target's plan: merged explicit prerequisites, or the first applicable pattern rule plus the explicit extras. Recipes print with `$@ $< $^ $*` set; `$^` drops duplicates.
+
+The tests check the classic make surprises: a recursive variable sees definitions that come later in the file while `:=` does not; `CFLAGS ?= ...` after a definition does nothing; `$$HOME` is printed as `$HOME`; the order of pattern rules matters (`%.o: %.cpp` before `%.o: %.c`) but only rules whose source exists apply; and the prerequisites of the rule with the recipe come first in `$^` and in the build order. Every answer is the output of real `make -n -r -R`.
+=== gen
+function makefile(o) {
+  const names = Array.from({ length: o.mods }, (_, i) => `m${i}`);
+  const files = new Set(), L = [];
+  for (const n of names) { const k = r.int(0, 9); if (k < 6) files.add(`${n}.c`); else if (k < 9) files.add(`${n}.cpp`); else if (o.missing) {} else files.add(`${n}.c`); }
+  for (const h of ['a.h', 'b.h', 'gen.def']) if (r.int(0, 2)) files.add(h);
+  const ref = v => r.int(0, 1) ? `$(${v})` : `\${${v}}`;
+  const flags = ['-O2', '-g', '-Wall', '-DX=1', '-fPIC'];
+  // variables, in an order that exercises when each flavor is expanded
+  L.push(`CC = ${r.pick(['gcc', 'cc', 'clang'])}`);
+  L.push(`OPT ${r.pick(['=', ':='])} ${r.pick(flags)}`);
+  L.push(`CFLAGS ${r.pick(['=', ':=', '?='])} ${ref('OPT')} ${r.pick(flags)}`);
+  L.push(`OPT ${r.pick(['=', ':=', '+='])} ${r.pick(flags)}`);
+  L.push(`CFLAGS += ${r.pick(flags)}${r.int(0, 2) ? '' : ' $$HOME'}`);
+  L.push(`CFLAGS ?= ignored`);
+  L.push(`KIND = CC`);
+  L.push(`TOOL = $(${'$(KIND)'})`);
+  L.push(`SRCS = ${names.map(n => files.has(`${n}.cpp`) ? `${n}.cpp` : `${n}.c`).join(' ')}`);
+  L.push(r.pick([`OBJS = $(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(SRCS)))`, `OBJS := $(subst .cpp,.o,$(SRCS:.c=.o))`]));
+  L.push(`DEPS = $(OBJS:%.o=%.d)`);
+  const goal = r.pick(['app', 'all']);
+  L.push('.PHONY: all clean');
+  L.push(`all: app${r.int(0, 1) ? ' report' : ''}`);
+  L.push(`app: $(OBJS)${r.int(0, 2) ? '' : ' $(OBJS)'}`);
+  L.push(`\t$(TOOL) $^ -o $@`);
+  L.push(`\t@echo linked $@ from $< and $(words)`.replace(' and $(words)', ''));
+  L.push('report: app');
+  L.push(`\techo $$PWD $(DEPS)`);
+  const pat = [
+    ['%.o: %.c', '\t$(CC) $(CFLAGS) -c $< -o $@'],
+    ['%.o: %.cpp', '\tg++ $(CFLAGS) -c $< -o $@ # $*'],
+    ['%.o: %.s', '\tas $< -o $@'],
+  ];
+  for (let i = pat.length - 1; i > 0; i--) { const j = r.int(0, i); [pat[i], pat[j]] = [pat[j], pat[i]]; }
+  for (const [h, rcp] of pat) L.push(h, rcp);
+  // extra dependencies, and one explicit recipe that wins over the patterns
+  for (const n of names) if (r.int(0, 2) === 0) L.push(`${n}.o: ${['a.h', 'b.h', 'gen.def'].filter(() => r.int(0, 1)).join(' ')}`.trimEnd());
+  if (r.int(0, 1) && names.length) { const n = r.pick(names); L.push(`${n}.o: special.h`, `\t@cp special.h $@`); if (r.int(0, 2)) files.add('special.h'); }
+  if (o.missing && r.int(0, 1)) L.push(`app: missing_${r.int(0, 2)}.h`);
+  const fl = [...files];
+  return `${fl.length}\n${fl.join(' ')}\n${goal}\n${L.join('\n')}\n`;
+}
+const tests = [
+`3
+main.c util.c util.h
+app
+CC = gcc
+CFLAGS := -O2
+CFLAGS += -Wall
+SRCS = main.c util.c
+OBJS = $(SRCS:.c=.o)
+app: $(OBJS)
+	$(CC) $^ -o $@
+%.o: %.c
+	@$(CC) $(CFLAGS) -c $< -o $@ # stem $*
+main.o: util.h
+.PHONY: clean
+`,
+`1
+x.c
+x.o
+%.o: %.c
+	cc -c $<
+`,
+`1
+a.c
+app
+LATE = $(EARLY)
+NOW := [$(EARLY)]
+EARLY = early
+app: a.o b.o
+	link $^ $(LATE) $(NOW)
+%.o: %.c
+	cc $<
+`,
+];
+for (let i = 0; i < 12; i++) tests.push(makefile({ mods: r.int(1, 5), missing: i % 3 === 0 }));
+for (let i = 0; i < 4; i++) tests.push(makefile({ mods: 200, missing: false }));
+tests.push(makefile({ mods: 5000, missing: false }));
+return tests;

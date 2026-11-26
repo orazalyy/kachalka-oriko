@@ -1,0 +1,263 @@
+{
+ "title": "Preprocessor, compilation, linking",
+ "note": "The student has finished Pointers and Structures. Cover C17/C23 and C++20 with GCC on x86-64 Linux.",
+ "chapters": [
+  {
+   "id": "01",
+   "file": "pipeline",
+   "title": "From source to executable",
+   "points": "the four stages (preprocess, compile, assemble, link), the gcc/g++ driver, -E -S -c -o -save-temps -v, translation units, what each stage sees and produces, object files vs executables, crt1.o and main, why g++ links libstdc++"
+  },
+  {
+   "id": "02",
+   "file": "macros",
+   "title": "The preprocessor: includes and macros",
+   "points": "#include with quotes and angle brackets, search paths -I -iquote -isystem, object-like and function-like macros, parenthesize everything, multiple evaluation, do { } while (0), # and ##, predefined macros, __func__ is not a macro, #undef, macros vs inline functions and constants"
+  },
+  {
+   "id": "03",
+   "file": "advanced-macros",
+   "title": "Advanced macros",
+   "points": "expansion and rescanning, self-reference (painted blue), argument pre-expansion and its exceptions for # and ##, indirect stringize, variadic macros, __VA_OPT__, counting arguments, X-macros, _Generic, why recursion is impossible"
+  },
+  {
+   "id": "04",
+   "file": "conditional",
+   "title": "Conditional compilation",
+   "points": "#if #ifdef #ifndef #elif #else #endif, C23/C++23 #elifdef #elifndef, the #if expression rules (identifiers become 0, intmax_t arithmetic), defined, include guards and #pragma once, __has_include, feature test macros, platform detection, #error and #warning, static_assert"
+  },
+  {
+   "id": "05",
+   "file": "linkage",
+   "title": "Declarations, definitions and linkage",
+   "points": "declaration vs definition, external, internal and no linkage, static and extern at file scope, tentative definitions and -fno-common, what belongs in a header, the one definition rule in C and C++, inline variables (C++17), anonymous namespaces, extern const in C++"
+  },
+  {
+   "id": "06",
+   "file": "objects",
+   "title": "Object files and symbols",
+   "points": "ELF layout, sections .text .data .bss .rodata, the symbol table, nm readelf objdump, local and global symbols, strong and weak symbols, COMMON, relocations and why the assembler leaves holes, -ffunction-sections"
+  },
+  {
+   "id": "07",
+   "file": "static-linking",
+   "title": "Static linking and archives",
+   "points": "how the linker resolves symbols, archives built with ar, link order and why it matters, multiple definition errors, undefined reference errors and how to read them, --start-group, --whole-archive, --gc-sections, the map file"
+  },
+  {
+   "id": "08",
+   "file": "mangling",
+   "title": "Name mangling and C/C++ interop",
+   "points": "why C++ mangles, the Itanium scheme basics, c++filt, extern \"C\", headers usable from both languages, calling C from C++ and C++ from C, overloading and linkage, exceptions and callbacks across the boundary"
+  },
+  {
+   "id": "09",
+   "file": "shared",
+   "title": "Shared libraries",
+   "points": "-fPIC and position-independent code, -shared, soname, rpath and runpath, LD_LIBRARY_PATH, ldd, the dynamic loader, PLT and GOT, lazy binding, symbol interposition, -fvisibility=hidden, dlopen and dlsym, LD_PRELOAD"
+  },
+  {
+   "id": "10",
+   "file": "inline",
+   "title": "Inline functions and templates across translation units",
+   "points": "C99 inline vs extern inline vs static inline, C++ inline and the ODR, header-only code, where template code is instantiated, explicit instantiation and extern template, duplicate code and COMDAT folding"
+  },
+  {
+   "id": "11",
+   "file": "init",
+   "title": "Static initialization and program start",
+   "points": "what runs before main, constant vs dynamic initialization, the static initialization order problem across TUs, function-local statics and their thread safety, constinit and constexpr, atexit and destruction order, __attribute__((constructor))"
+  },
+  {
+   "id": "12",
+   "file": "make",
+   "title": "Build systems: make and CMake",
+   "points": "rules, prerequisites, timestamps, automatic variables, pattern rules, phony targets, dependency files with -MMD -MP, parallel builds, CMake targets and PUBLIC/PRIVATE, compile_commands.json"
+  },
+  {
+   "id": "13",
+   "file": "flags",
+   "title": "Compiler flags and diagnostics",
+   "points": "-O levels and what they enable, -g, warnings worth turning on, -Werror, -std and -pedantic, NDEBUG and assert, sanitizers, LTO, -march, reading compiler errors, reproducible builds"
+  },
+  {
+   "id": "14",
+   "file": "abi",
+   "title": "ABI, API and versioning",
+   "points": "API vs ABI, what breaks binary compatibility, opaque types and the pimpl idiom, symbol versioning, soname bumps, the libstdc++ dual ABI, designing a stable C interface"
+  },
+  {
+   "id": "15",
+   "file": "summary",
+   "title": "Modules, common bugs and summary",
+   "points": "C++20 modules in brief, common build and link bugs and how to diagnose them, a checklist, summary tables"
+  }
+ ],
+ "tasks": [
+  {
+   "file": "101-ifexpr",
+   "id": "ifexpr",
+   "kg": 10,
+   "ch": "04",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "What #if sees"
+  },
+  {
+   "file": "102-includes",
+   "id": "includes",
+   "kg": 10,
+   "ch": "02",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "Who gets included"
+  },
+  {
+   "file": "103-mangle",
+   "id": "mangle",
+   "kg": 10,
+   "ch": "08",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "Itanium mangler"
+  },
+  {
+   "file": "104-makeorder",
+   "id": "makeorder",
+   "kg": 10,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "Build order"
+  },
+  {
+   "file": "151-linkage",
+   "id": "linkage",
+   "kg": 15,
+   "ch": "05",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "Will it link?"
+  },
+  {
+   "file": "152-resolve",
+   "id": "resolve",
+   "kg": 15,
+   "ch": "07",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "Archives in order"
+  },
+  {
+   "file": "153-demangle",
+   "id": "demangle",
+   "kg": 15,
+   "ch": "08",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "Itanium demangler"
+  },
+  {
+   "file": "154-rebuild",
+   "id": "rebuild",
+   "kg": 15,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "What make rebuilds"
+  },
+  {
+   "file": "155-funcmacro",
+   "id": "funcmacro",
+   "kg": 15,
+   "ch": "03",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "Macro expansion engine"
+  },
+  {
+   "file": "201-reloc",
+   "id": "reloc",
+   "kg": 20,
+   "ch": "06",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "Patch the holes"
+  },
+  {
+   "file": "202-initorder",
+   "id": "initorder",
+   "kg": 20,
+   "ch": "11",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "Before and after main"
+  },
+  {
+   "file": "203-dynlink",
+   "id": "dynlink",
+   "kg": 20,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "Who answers the call"
+  },
+  {
+   "file": "251-cpp",
+   "id": "cpp",
+   "kg": 25,
+   "ch": "03",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "A preprocessor of your own"
+  },
+  {
+   "file": "252-abidiff",
+   "id": "abidiff",
+   "kg": 25,
+   "ch": "14",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "Did the ABI break?"
+  },
+  {
+   "file": "253-patterns",
+   "id": "patterns",
+   "kg": 25,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "title": "make -n"
+  }
+ ]
+}

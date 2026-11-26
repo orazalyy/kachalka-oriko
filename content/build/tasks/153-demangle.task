@@ -1,0 +1,522 @@
+=== meta
+{"id": "demangle", "title": "Itanium demangler", "kg": 15, "ch": "08", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Turn mangled C++ function names back into readable signatures, exactly as `c++filt` prints them. This is the inverse of the problem "Itanium mangler", over the same subset of the Itanium C++ ABI.
+
+**Input.** A line with `Q`, then `Q` mangled names, one per line. Every name is valid and has the form
+
+    _Z <name> <parameter types>
+
+- `<name>` is `<length><identifier>` or `N <components> E`, where each component is a substitution or `<length><identifier>`.
+- A type is a builtin letter (`v b c a h s t i j l m x y f d e`), a class name (`<length><identifier>` or `N ... E`), a substitution `S_` / `S<base36>_`, or `K`, `P`, `R`, `O` followed by a type.
+- A single `v` as the parameter list means no parameters.
+
+**Substitutions** are numbered in the order their encoding completes while reading left to right: each namespace prefix of a nested name (for the function name, all but the last component), each class name, and each `K`/`P`/`R`/`O` type. Builtin types are never numbered. `S_` is entry 0, `S0_` entry 1, ..., `S9_` entry 10, `SA_` entry 11, and so on in base 36 with digits `0-9A-Z`. A substitution can stand for a namespace prefix inside `N ... E` or for a whole type.
+
+**Output.** For each name, `name(params)` in c++filt's style:
+
+- builtins: `void bool char signed char unsigned char short unsigned short int unsigned int long unsigned long long long unsigned long long float double long double`;
+- qualified names with `::`;
+- `const` is written after what it applies to, pointers and references with no space before them: `gym::plate const&`, `int* const*`, `char const*`, `node&&`;
+- parameters separated by `, `; an empty list is `()`.
+
+Every expected output is what `c++filt` from GNU binutils prints.
+
+Limits: `Q <= 5000`, each name at most 2000 characters.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // For each mangled name, print the demangled signature.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    // For each mangled name, print the demangled signature.
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A demangled type, kept as a tree so that "const" and "*" are printed the way c++filt does.
+struct T {
+    char kind;        // 'b' builtin, 'n' name, 'K' const, 'P' pointer, 'R' reference, 'O' rvalue reference
+    string text;      // 'b' and 'n'
+    int inner = -1;
+};
+static vector<T> nodes;
+static vector<int> subs;     // indices into nodes
+static string s;
+static size_t p;
+
+static string str(int i) {
+    const T &t = nodes[i];
+    switch (t.kind) {
+    case 'b': case 'n': return t.text;
+    case 'K': return str(t.inner) + " const";
+    case 'P': return str(t.inner) + "*";
+    case 'R': return str(t.inner) + "&";
+    default: return str(t.inner) + "&&";
+    }
+}
+static int node(char kind, string text, int inner) { nodes.push_back({kind, std::move(text), inner}); return (int)nodes.size() - 1; }
+
+static int sub_ref() {             // at 'S'
+    p++;
+    if (s[p] == '_') { p++; return subs[0]; }
+    long v = 0;
+    while (s[p] != '_') v = v * 36 + (isdigit((unsigned char)s[p]) ? s[p] - '0' : s[p] - 'A' + 10), p++;
+    p++;
+    return subs[v + 1];
+}
+static string source_name() {
+    size_t n = 0;
+    while (isdigit((unsigned char)s[p])) n = n * 10 + (s[p++] - '0');
+    string r = s.substr(p, n);
+    p += n;
+    return r;
+}
+// N <prefix components> E; 'add_last' says whether the full name is a substitution candidate.
+static int nested(bool add_last) {
+    p++;    // N
+    string acc;
+    int last = -1;
+    while (s[p] != 'E') {
+        if (s[p] == 'S') { last = sub_ref(); acc = str(last); continue; }
+        acc = acc.empty() ? source_name() : acc + "::" + source_name();
+        last = node('n', acc, -1);
+        if (s[p] != 'E' || add_last) subs.push_back(last);
+    }
+    p++;    // E
+    return last;
+}
+
+static int type() {
+    static const string codes = "vbcahstijlmxyfde";
+    static const char *names[] = {"void", "bool", "char", "signed char", "unsigned char", "short", "unsigned short",
+                                  "int", "unsigned int", "long", "unsigned long", "long long", "unsigned long long",
+                                  "float", "double", "long double"};
+    char c = s[p];
+    size_t k = codes.find(c);
+    if (k != string::npos) { p++; return node('b', names[k], -1); }
+    if (c == 'S') return sub_ref();
+    if (c == 'N') return nested(true);
+    if (isdigit((unsigned char)c)) { int t = node('n', source_name(), -1); subs.push_back(t); return t; }
+    p++;    // K P R O
+    int inner = type();
+    int t = node(c, "", inner);
+    subs.push_back(t);
+    return t;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int q;
+    std::cin >> q;
+    for (int i = 0; i < q; i++) {
+        std::cin >> s;
+        nodes.clear();
+        subs.clear();
+        p = 2;     // _Z
+        string name = s[p] == 'N' ? str(nested(false)) : source_name();
+        vector<string> params;
+        while (p < s.size()) params.push_back(str(type()));
+        string out = name + "(";
+        if (!(params.size() == 1 && params[0] == "void"))
+            for (size_t k = 0; k < params.size(); k++) out += (k ? ", " : "") + params[k];
+        std::cout << out << ")\n";
+    }
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A demangled type, kept as a tree so that "const" and "*" are printed the way c++filt does.
+struct T {
+    char kind;        // 'b' builtin, 'n' name, 'K' const, 'P' pointer, 'R' reference, 'O' rvalue reference
+    string text;      // 'b' and 'n'
+    int inner = -1;
+};
+static vector<T> nodes;
+static vector<int> subs;     // indices into nodes
+static string s;
+static size_t p;
+
+static string str(int i) {
+    const T &t = nodes[i];
+    switch (t.kind) {
+    case 'b': case 'n': return t.text;
+    case 'K': return str(t.inner) + " const";
+    case 'P': return str(t.inner) + "*";
+    case 'R': return str(t.inner) + "&";
+    default: return str(t.inner) + "&&";
+    }
+}
+static int node(char kind, string text, int inner) { nodes.push_back({kind, std::move(text), inner}); return (int)nodes.size() - 1; }
+
+static int sub_ref() {             // at 'S'
+    p++;
+    if (s[p] == '_') { p++; return subs[0]; }
+    long v = 0;
+    while (s[p] != '_') v = v * 36 + (isdigit((unsigned char)s[p]) ? s[p] - '0' : s[p] - 'A' + 10), p++;
+    p++;
+    return subs[v];
+}
+static string source_name() {
+    size_t n = 0;
+    while (isdigit((unsigned char)s[p])) n = n * 10 + (s[p++] - '0');
+    string r = s.substr(p, n);
+    p += n;
+    return r;
+}
+// N <prefix components> E; 'add_last' says whether the full name is a substitution candidate.
+static int nested(bool add_last) {
+    p++;    // N
+    string acc;
+    int last = -1;
+    while (s[p] != 'E') {
+        if (s[p] == 'S') { last = sub_ref(); acc = str(last); continue; }
+        acc = acc.empty() ? source_name() : acc + "::" + source_name();
+        last = node('n', acc, -1);
+        if (s[p] != 'E' || add_last) subs.push_back(last);
+    }
+    p++;    // E
+    return last;
+}
+
+static int type() {
+    static const string codes = "vbcahstijlmxyfde";
+    static const char *names[] = {"void", "bool", "char", "signed char", "unsigned char", "short", "unsigned short",
+                                  "int", "unsigned int", "long", "unsigned long", "long long", "unsigned long long",
+                                  "float", "double", "long double"};
+    char c = s[p];
+    size_t k = codes.find(c);
+    if (k != string::npos) { p++; return node('b', names[k], -1); }
+    if (c == 'S') return sub_ref();
+    if (c == 'N') return nested(true);
+    if (isdigit((unsigned char)c)) { int t = node('n', source_name(), -1); subs.push_back(t); return t; }
+    p++;    // K P R O
+    int inner = type();
+    int t = node(c, "", inner);
+    subs.push_back(t);
+    return t;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int q;
+    std::cin >> q;
+    for (int i = 0; i < q; i++) {
+        std::cin >> s;
+        nodes.clear();
+        subs.clear();
+        p = 2;     // _Z
+        string name = s[p] == 'N' ? str(nested(false)) : source_name();
+        vector<string> params;
+        while (p < s.size()) params.push_back(str(type()));
+        string out = name + "(";
+        if (!(params.size() == 1 && params[0] == "void"))
+            for (size_t k = 0; k < params.size(); k++) out += (k ? ", " : "") + params[k];
+        std::cout << out << ")\n";
+    }
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A demangled type, kept as a tree so that "const" and "*" are printed the way c++filt does.
+struct T {
+    char kind;        // 'b' builtin, 'n' name, 'K' const, 'P' pointer, 'R' reference, 'O' rvalue reference
+    string text;      // 'b' and 'n'
+    int inner = -1;
+};
+static vector<T> nodes;
+static vector<int> subs;     // indices into nodes
+static string s;
+static size_t p;
+
+static string str(int i) {
+    const T &t = nodes[i];
+    switch (t.kind) {
+    case 'b': case 'n': return t.text;
+    case 'K': return str(t.inner) + " const";
+    case 'P': return str(t.inner) + "*";
+    case 'R': return str(t.inner) + "&";
+    default: return str(t.inner) + "&&";
+    }
+}
+static int node(char kind, string text, int inner) { nodes.push_back({kind, std::move(text), inner}); return (int)nodes.size() - 1; }
+
+static int sub_ref() {             // at 'S'
+    p++;
+    if (s[p] == '_') { p++; return subs[0]; }
+    long v = 0;
+    while (s[p] != '_') v = v * 36 + (isdigit((unsigned char)s[p]) ? s[p] - '0' : s[p] - 'A' + 10), p++;
+    p++;
+    return subs[v + 1];
+}
+static string source_name() {
+    size_t n = 0;
+    while (isdigit((unsigned char)s[p])) n = n * 10 + (s[p++] - '0');
+    string r = s.substr(p, n);
+    p += n;
+    return r;
+}
+// N <prefix components> E; 'add_last' says whether the full name is a substitution candidate.
+static int nested(bool add_last) {
+    p++;    // N
+    string acc;
+    int last = -1;
+    while (s[p] != 'E') {
+        if (s[p] == 'S') { last = sub_ref(); acc = str(last); continue; }
+        acc = acc.empty() ? source_name() : acc + "::" + source_name();
+        last = node('n', acc, -1);
+        subs.push_back(last);
+    }
+    p++;    // E
+    return last;
+}
+
+static int type() {
+    static const string codes = "vbcahstijlmxyfde";
+    static const char *names[] = {"void", "bool", "char", "signed char", "unsigned char", "short", "unsigned short",
+                                  "int", "unsigned int", "long", "unsigned long", "long long", "unsigned long long",
+                                  "float", "double", "long double"};
+    char c = s[p];
+    size_t k = codes.find(c);
+    if (k != string::npos) { p++; return node('b', names[k], -1); }
+    if (c == 'S') return sub_ref();
+    if (c == 'N') return nested(true);
+    if (isdigit((unsigned char)c)) { int t = node('n', source_name(), -1); subs.push_back(t); return t; }
+    p++;    // K P R O
+    int inner = type();
+    int t = node(c, "", inner);
+    subs.push_back(t);
+    return t;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int q;
+    std::cin >> q;
+    for (int i = 0; i < q; i++) {
+        std::cin >> s;
+        nodes.clear();
+        subs.clear();
+        p = 2;     // _Z
+        string name = s[p] == 'N' ? str(nested(false)) : source_name();
+        vector<string> params;
+        while (p < s.size()) params.push_back(str(type()));
+        string out = name + "(";
+        if (!(params.size() == 1 && params[0] == "void"))
+            for (size_t k = 0; k < params.size(); k++) out += (k ? ", " : "") + params[k];
+        std::cout << out << ")\n";
+    }
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A demangled type, kept as a tree so that "const" and "*" are printed the way c++filt does.
+struct T {
+    char kind;        // 'b' builtin, 'n' name, 'K' const, 'P' pointer, 'R' reference, 'O' rvalue reference
+    string text;      // 'b' and 'n'
+    int inner = -1;
+};
+static vector<T> nodes;
+static vector<int> subs;     // indices into nodes
+static string s;
+static size_t p;
+
+static string str(int i) {
+    const T &t = nodes[i];
+    switch (t.kind) {
+    case 'b': case 'n': return t.text;
+    case 'K': return "const " + str(t.inner);
+    case 'P': return str(t.inner) + "*";
+    case 'R': return str(t.inner) + "&";
+    default: return str(t.inner) + "&&";
+    }
+}
+static int node(char kind, string text, int inner) { nodes.push_back({kind, std::move(text), inner}); return (int)nodes.size() - 1; }
+
+static int sub_ref() {             // at 'S'
+    p++;
+    if (s[p] == '_') { p++; return subs[0]; }
+    long v = 0;
+    while (s[p] != '_') v = v * 36 + (isdigit((unsigned char)s[p]) ? s[p] - '0' : s[p] - 'A' + 10), p++;
+    p++;
+    return subs[v + 1];
+}
+static string source_name() {
+    size_t n = 0;
+    while (isdigit((unsigned char)s[p])) n = n * 10 + (s[p++] - '0');
+    string r = s.substr(p, n);
+    p += n;
+    return r;
+}
+// N <prefix components> E; 'add_last' says whether the full name is a substitution candidate.
+static int nested(bool add_last) {
+    p++;    // N
+    string acc;
+    int last = -1;
+    while (s[p] != 'E') {
+        if (s[p] == 'S') { last = sub_ref(); acc = str(last); continue; }
+        acc = acc.empty() ? source_name() : acc + "::" + source_name();
+        last = node('n', acc, -1);
+        if (s[p] != 'E' || add_last) subs.push_back(last);
+    }
+    p++;    // E
+    return last;
+}
+
+static int type() {
+    static const string codes = "vbcahstijlmxyfde";
+    static const char *names[] = {"void", "bool", "char", "signed char", "unsigned char", "short", "unsigned short",
+                                  "int", "unsigned int", "long", "unsigned long", "long long", "unsigned long long",
+                                  "float", "double", "long double"};
+    char c = s[p];
+    size_t k = codes.find(c);
+    if (k != string::npos) { p++; return node('b', names[k], -1); }
+    if (c == 'S') return sub_ref();
+    if (c == 'N') return nested(true);
+    if (isdigit((unsigned char)c)) { int t = node('n', source_name(), -1); subs.push_back(t); return t; }
+    p++;    // K P R O
+    int inner = type();
+    int t = node(c, "", inner);
+    subs.push_back(t);
+    return t;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int q;
+    std::cin >> q;
+    for (int i = 0; i < q; i++) {
+        std::cin >> s;
+        nodes.clear();
+        subs.clear();
+        p = 2;     // _Z
+        string name = s[p] == 'N' ? str(nested(false)) : source_name();
+        vector<string> params;
+        while (p < s.size()) params.push_back(str(type()));
+        string out = name + "(";
+        if (!(params.size() == 1 && params[0] == "void"))
+            for (size_t k = 0; k < params.size(); k++) out += (k ? ", " : "") + params[k];
+        std::cout << out << ")\n";
+    }
+}
+=== mutants
+[["        if (!(params.size() == 1 && params[0] == \"void\"))", "        if (true)"], ["\"int\", \"unsigned int\", \"long\"", "\"int\", \"unsigned\", \"long\""], ["    int t = node(c, \"\", inner);\n    subs.push_back(t);", "    int t = node(c, \"\", inner);"], ["    if (isdigit((unsigned char)c)) { int t = node('n', source_name(), -1); subs.push_back(t); return t; }", "    if (isdigit((unsigned char)c)) { int t = node('n', source_name(), -1); return t; }"], ["    case 'P': return str(t.inner) + \"*\";", "    case 'P': return str(t.inner) + \" *\";"], ["    while (s[p] != '_') v = v * 36 + (isdigit((unsigned char)s[p]) ? s[p] - '0' : s[p] - 'A' + 10), p++;", "    while (s[p] != '_') v = v * 10 + (isdigit((unsigned char)s[p]) ? s[p] - '0' : s[p] - 'A' + 10), p++;"]]
+=== hints
+Parse recursively and build a small tree for each type (builtin, name, const, pointer, reference). Print the tree only at the end: printing while parsing makes `int* const*` hard to get right.
+---
+The substitution table must grow in exactly the same order as the mangler filled it. A pointer type is added *after* the type it points to, a const type after its unqualified type, a class `gym::plate` after its prefix `gym`.
+---
+Inside `N ... E`, a substitution can start the list (`NS0_3barE` is "entry 1, then `::bar`"). For the function name, the last component is not added to the table.
+=== editorial
+A recursive-descent parser with a table:
+
+```
+type():
+  builtin letter  -> leaf, not added
+  'S'             -> table[index]
+  'N'             -> nested(add_last = true)
+  digit           -> name leaf, added
+  K / P / R / O   -> node(kind, type()), added after the inner type
+nested(add_last):
+  acc = ""
+  until 'E': component = substitution (sets acc) or <len>id (acc += "::" + id, add acc unless it is the last component of a function name)
+```
+
+Index decoding: `S_` is 0, otherwise `S<digits>_` is `base36(digits) + 1`.
+
+Printing in c++filt's style is a post-order walk: `str(K x) = str(x) + " const"`, `str(P x) = str(x) + "*"`, `str(R x) = str(x) + "&"`, `str(O x) = str(x) + "&&"`. That is why a constant pointer to `int` is `int* const` and a pointer to a constant `int` is `int const*`.
+
+All answers were produced by `c++filt`; names longer than 2000 characters were avoided because `c++filt` stops demangling those.
+=== gen
+const NS = ['gym', 'core', 'io', 'sub', 'detail', 'net'], CLS = ['plate', 'bar', 'set', 'node', 'buffer', 'vec'];
+const B = 'bcahstijlmxyfde';
+// Type trees: {b: code} | {n: [parts]} | {k: 'K'|'P'|'R'|'O', t}
+function randType(o, d = 0) {
+  const roll = r.int(0, 9);
+  if (d < 3 && roll < 4) { const k = r.pick(['K', 'P', 'P', 'R', 'O']); const t = randType(o, d + 1); if (k === 'K' && t.k === 'K') return t; if ((k === 'R' || k === 'O') && d > 0) return { k: 'P', t }; if (t.k === 'R' || t.k === 'O') return t; return { k, t }; }
+  if (roll < 7) { const parts = []; for (let i = r.int(0, o.depth); i > 0; i--) parts.push(r.pick(NS)); parts.push(r.pick(CLS)); return { n: parts }; }
+  return { b: r.pick(B.split('')) };
+}
+const key = t => t.b ? t.b : t.n ? '::' + t.n.join('::') : `${t.k}(${key(t.t)})`;
+const src = x => `${x.length}${x}`;
+function mangle(name, params) {
+  const subs = [];
+  const code = i => i === 0 ? 'S_' : 'S' + (i - 1).toString(36).toUpperCase() + '_';
+  const prefix = (parts, entity) => {
+    let out = '', start = 0, k0 = '';
+    for (let k = parts.length - (entity ? 0 : 1); k >= 1; k--) { const kk = '::' + parts.slice(0, k).join('::'); const i = subs.indexOf(kk); if (i >= 0) { out = code(i); start = k; k0 = kk; break; } }
+    for (let i = start; i < parts.length; i++) { out += src(parts[i]); k0 += '::' + parts[i]; if (i + 1 < parts.length || entity) subs.push(k0); }
+    return out;
+  };
+  const enc = t => {
+    if (t.b) return t.b;
+    const kk = key(t), i = subs.indexOf(kk);
+    if (i >= 0) return code(i);
+    let out;
+    if (t.n) { if (t.n.length === 1) { out = src(t.n[0]); subs.push(kk); return out; } return 'N' + prefix(t.n, true) + 'E'; }
+    out = t.k + enc(t.t); subs.push(kk); return out;
+  };
+  let out = '_Z' + (name.length === 1 ? src(name[0]) : 'N' + prefix(name, false) + 'E');
+  out += params.length ? params.map(enc).join('') : 'v';
+  return out;
+}
+function many(q, o) {
+  const L = [];
+  for (let i = 0; i < q; i++) {
+    const name = []; for (let k = r.int(0, o.depth); k > 0; k--) name.push(r.pick(NS)); name.push(r.pick(['f', 'run', 'size', 'push', 'g', 'load']));
+    const params = [], pool = [];
+    for (let k = r.int(0, o.params); k > 0; k--) params.push(pool.length && r.int(0, 2) === 0 ? r.pick(pool) : (t => (pool.push(t), t))(randType(o)));
+    const m = mangle(name, params);
+    if (m.length > 2000) { i--; continue; }   // c++filt gives up on longer names
+    L.push(m);
+  }
+  return `${L.length}\n${L.join('\n')}\n`;
+}
+const tests = [
+`5
+_Z1fPiS_
+_ZN3gym1fENS_5plateE
+_ZN3gym3sub1gERKNS_5plateES3_PNS0_3barE
+_Z1kv
+_Z1zyeaiPKPi
+`,
+`1
+_Z1fv
+`,
+];
+for (let i = 0; i < 6; i++) tests.push(many(r.int(5, 30), { params: 4, depth: 2 }));
+for (let i = 0; i < 3; i++) tests.push(many(600, { params: 8, depth: 3 }));
+tests.push(many(5000, { params: 10, depth: 4 }));
+tests.push(many(3, { params: 100, depth: 4 }));
+return tests;

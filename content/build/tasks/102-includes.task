@@ -1,0 +1,544 @@
+=== meta
+{"id": "includes", "title": "Who gets included", "kg": 10, "ch": "02", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Simulate how GCC's preprocessor walks `#include` directives through a source tree, and print the text that reaches the compiler.
+
+**Input.** The first line has `N` (number of files) and `K` (number of `-I` directories). Then `K` lines with the directories, in search order. Then `N` files, each as a line `FILE path L` followed by its `L` lines. The last line is `MAIN path`, the file being compiled.
+
+Paths consist of names separated by `/`, with no `.` or `..` parts; the directory of `src/main.c` is `src`, the directory of `a.h` is empty. Joining directory `d` with name `n` gives `d/n`, or just `n` if `d` is empty.
+
+Each line of a file is one of:
+
+- `#include "name"`: search the directory of the file containing this line, then the `-I` directories in order;
+- `#include <name>`: search only the `-I` directories in order;
+- `#pragma once`: once the file containing it has been processed, later includes of the same path are skipped;
+- `#define X`, `#undef X`, `#ifdef X`, `#ifndef X`, `#else`, `#endif`, with the usual meaning (no values, no `#if`), nested correctly within each file;
+- anything else is a text line (it contains no `#` and no defined macro names).
+
+Lines inside a false conditional group are skipped entirely, including `#include`, `#define` and `#pragma once`. Macro definitions are global and persist across files.
+
+The main file is at depth 1, a file it includes at depth 2, and so on. Including a file that would be at depth **201** is a fatal error. Including a name that is found nowhere is a fatal error too.
+
+**Output.** Every text line in the order the preprocessor emits it. If a fatal error happens, print the lines emitted before it, then `fatal: NAME not found` (with the name as written in the directive) or `fatal: include depth exceeds 200`, and stop.
+
+Limits: `N <= 200`, total input up to 1 MB, total output up to 1 MB.
+=== starter c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main(void) {
+    // Read the directories and files, then process MAIN recursively.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    // Read the directories and files, then process MAIN recursively.
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+static std::map<string, vector<string>> files;
+static vector<string> dirs;
+static std::set<string> macros, once;
+static vector<string> out;
+static string fatal;
+
+static string dir_of(const string &p) {
+    size_t k = p.rfind('/');
+    return k == string::npos ? "" : p.substr(0, k);
+}
+static string join(const string &d, const string &p) { return d.empty() ? p : d + "/" + p; }
+
+static bool find(const string &name, bool quoted, const string &from, string &path) {
+    vector<string> cand;
+    if (quoted) cand.push_back(join(dir_of(from), name));
+    for (const string &d : dirs) cand.push_back(join(d, name));
+    for (const string &c : cand)
+        if (files.count(c)) { path = c; return true; }
+    return false;
+}
+
+static void process(const string &path, int depth) {
+    if (once.count(path)) return;
+    // Conditional state: a stack of (this group active, some branch already taken).
+    struct Cond { bool active, parent; };
+    vector<Cond> st;
+    auto live = [&] { return st.empty() || st.back().active; };
+    for (const string &line : files[path]) {
+        if (!fatal.empty()) return;
+        std::istringstream in(line);
+        string w, arg;
+        in >> w >> arg;
+        if (w == "#ifdef" || w == "#ifndef") {
+            bool par = live();
+            bool cond = macros.count(arg) == (w == "#ifdef" ? 1u : 0u);
+            st.push_back({par && cond, par});
+        } else if (w == "#else") {
+            Cond &c = st.back();
+            c.active = c.parent && !c.active;
+        } else if (w == "#endif") {
+            st.pop_back();
+        } else if (!live()) {
+            continue;
+        } else if (w == "#define") {
+            macros.insert(arg);
+        } else if (w == "#undef") {
+            macros.erase(arg);
+        } else if (w == "#pragma") {
+            once.insert(path);
+        } else if (w == "#include") {
+            bool quoted = arg[0] == '"';
+            string name = arg.substr(1, arg.size() - 2), target;
+            if (!find(name, quoted, path, target)) { fatal = "fatal: " + name + " not found"; return; }
+            if (depth + 1 > 200) { fatal = "fatal: include depth exceeds 200"; return; }
+            process(target, depth + 1);
+        } else {
+            out.push_back(line);
+        }
+    }
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int n, k;
+    std::cin >> n >> k;
+    dirs.resize(k);
+    for (auto &d : dirs) std::cin >> d;
+    for (int i = 0; i < n; i++) {
+        string tag, path;
+        int lines;
+        std::cin >> tag >> path >> lines;
+        string line;
+        std::getline(std::cin, line);
+        vector<string> body(lines);
+        for (auto &l : body) std::getline(std::cin, l);
+        files[path] = body;
+    }
+    string tag, main_path;
+    std::cin >> tag >> main_path;
+    process(main_path, 1);
+    std::ostringstream o;
+    for (const string &l : out) o << l << '\n';
+    if (!fatal.empty()) o << fatal << '\n';
+    std::cout << o.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+static std::map<string, vector<string>> files;
+static vector<string> dirs;
+static std::set<string> macros, once;
+static vector<string> out;
+static string fatal;
+
+static string dir_of(const string &p) {
+    size_t k = p.rfind('/');
+    return k == string::npos ? "" : p.substr(0, k);
+}
+static string join(const string &d, const string &p) { return d.empty() ? p : d + "/" + p; }
+
+static bool find(const string &name, bool quoted, const string &from, string &path) {
+    vector<string> cand;
+    for (const string &d : dirs) cand.push_back(join(d, name));
+    if (quoted) cand.push_back(join(dir_of(from), name));
+    for (const string &c : cand)
+        if (files.count(c)) { path = c; return true; }
+    return false;
+}
+
+static void process(const string &path, int depth) {
+    if (once.count(path)) return;
+    // Conditional state: a stack of (this group active, some branch already taken).
+    struct Cond { bool active, parent; };
+    vector<Cond> st;
+    auto live = [&] { return st.empty() || st.back().active; };
+    for (const string &line : files[path]) {
+        if (!fatal.empty()) return;
+        std::istringstream in(line);
+        string w, arg;
+        in >> w >> arg;
+        if (w == "#ifdef" || w == "#ifndef") {
+            bool par = live();
+            bool cond = macros.count(arg) == (w == "#ifdef" ? 1u : 0u);
+            st.push_back({par && cond, par});
+        } else if (w == "#else") {
+            Cond &c = st.back();
+            c.active = c.parent && !c.active;
+        } else if (w == "#endif") {
+            st.pop_back();
+        } else if (!live()) {
+            continue;
+        } else if (w == "#define") {
+            macros.insert(arg);
+        } else if (w == "#undef") {
+            macros.erase(arg);
+        } else if (w == "#pragma") {
+            once.insert(path);
+        } else if (w == "#include") {
+            bool quoted = arg[0] == '"';
+            string name = arg.substr(1, arg.size() - 2), target;
+            if (!find(name, quoted, path, target)) { fatal = "fatal: " + name + " not found"; return; }
+            if (depth + 1 > 200) { fatal = "fatal: include depth exceeds 200"; return; }
+            process(target, depth + 1);
+        } else {
+            out.push_back(line);
+        }
+    }
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int n, k;
+    std::cin >> n >> k;
+    dirs.resize(k);
+    for (auto &d : dirs) std::cin >> d;
+    for (int i = 0; i < n; i++) {
+        string tag, path;
+        int lines;
+        std::cin >> tag >> path >> lines;
+        string line;
+        std::getline(std::cin, line);
+        vector<string> body(lines);
+        for (auto &l : body) std::getline(std::cin, l);
+        files[path] = body;
+    }
+    string tag, main_path;
+    std::cin >> tag >> main_path;
+    process(main_path, 1);
+    std::ostringstream o;
+    for (const string &l : out) o << l << '\n';
+    if (!fatal.empty()) o << fatal << '\n';
+    std::cout << o.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+static std::map<string, vector<string>> files;
+static vector<string> dirs;
+static std::set<string> macros, once;
+static vector<string> out;
+static string fatal;
+
+static string dir_of(const string &p) {
+    size_t k = p.rfind('/');
+    return k == string::npos ? "" : p.substr(0, k);
+}
+static string join(const string &d, const string &p) { return d.empty() ? p : d + "/" + p; }
+
+static bool find(const string &name, bool quoted, const string &from, string &path) {
+    vector<string> cand;
+    if (quoted) cand.push_back(join(dir_of(from), name));
+    for (const string &d : dirs) cand.push_back(join(d, name));
+    for (const string &c : cand)
+        if (files.count(c)) { path = c; return true; }
+    return false;
+}
+
+static void process(const string &path, int depth) {
+    if (once.count(path)) return;
+    // Conditional state: a stack of (this group active, some branch already taken).
+    struct Cond { bool active, parent; };
+    vector<Cond> st;
+    auto live = [&] { return st.empty() || st.back().active; };
+    for (const string &line : files[path]) {
+        if (!fatal.empty()) return;
+        std::istringstream in(line);
+        string w, arg;
+        in >> w >> arg;
+        if (w == "#ifdef" || w == "#ifndef") {
+            bool par = live();
+            bool cond = macros.count(arg) == (w == "#ifdef" ? 1u : 0u);
+            st.push_back({par && cond, par});
+        } else if (w == "#else") {
+            Cond &c = st.back();
+            c.active = c.parent && !c.active;
+        } else if (w == "#endif") {
+            st.pop_back();
+        } else if (!live()) {
+            continue;
+        } else if (w == "#define") {
+            macros.insert(arg);
+        } else if (w == "#undef") {
+            macros.erase(arg);
+        } else if (w == "#pragma") {
+
+        } else if (w == "#include") {
+            bool quoted = arg[0] == '"';
+            string name = arg.substr(1, arg.size() - 2), target;
+            if (!find(name, quoted, path, target)) { fatal = "fatal: " + name + " not found"; return; }
+            if (depth + 1 > 200) { fatal = "fatal: include depth exceeds 200"; return; }
+            process(target, depth + 1);
+        } else {
+            out.push_back(line);
+        }
+    }
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int n, k;
+    std::cin >> n >> k;
+    dirs.resize(k);
+    for (auto &d : dirs) std::cin >> d;
+    for (int i = 0; i < n; i++) {
+        string tag, path;
+        int lines;
+        std::cin >> tag >> path >> lines;
+        string line;
+        std::getline(std::cin, line);
+        vector<string> body(lines);
+        for (auto &l : body) std::getline(std::cin, l);
+        files[path] = body;
+    }
+    string tag, main_path;
+    std::cin >> tag >> main_path;
+    process(main_path, 1);
+    std::ostringstream o;
+    for (const string &l : out) o << l << '\n';
+    if (!fatal.empty()) o << fatal << '\n';
+    std::cout << o.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+static std::map<string, vector<string>> files;
+static vector<string> dirs;
+static std::set<string> macros, once;
+static vector<string> out;
+static string fatal;
+
+static string dir_of(const string &p) {
+    size_t k = p.rfind('/');
+    return k == string::npos ? "" : p.substr(0, k);
+}
+static string join(const string &d, const string &p) { return d.empty() ? p : d + "/" + p; }
+
+static bool find(const string &name, bool quoted, const string &from, string &path) {
+    vector<string> cand;
+    if (quoted) cand.push_back(join(dir_of(from), name));
+    for (const string &d : dirs) cand.push_back(join(d, name));
+    for (const string &c : cand)
+        if (files.count(c)) { path = c; return true; }
+    return false;
+}
+
+static void process(const string &path, int depth) {
+    if (once.count(path)) return;
+    // Conditional state: a stack of (this group active, some branch already taken).
+    struct Cond { bool active, parent; };
+    vector<Cond> st;
+    auto live = [&] { return st.empty() || st.back().active; };
+    for (const string &line : files[path]) {
+        if (!fatal.empty()) return;
+        std::istringstream in(line);
+        string w, arg;
+        in >> w >> arg;
+        if (w == "#ifdef" || w == "#ifndef") {
+            bool par = live();
+            bool cond = macros.count(arg) == (w == "#ifdef" ? 1u : 0u);
+            st.push_back({par && cond, par});
+        } else if (w == "#else") {
+            Cond &c = st.back();
+            c.active = c.parent && !c.active;
+        } else if (w == "#endif") {
+            st.pop_back();
+        } else if (!live()) {
+            continue;
+        } else if (w == "#define") {
+            macros.insert(arg);
+        } else if (w == "#undef") {
+            macros.erase(arg);
+        } else if (w == "#pragma") {
+            once.insert(path);
+        } else if (w == "#include") {
+            bool quoted = arg[0] == '"';
+            string name = arg.substr(1, arg.size() - 2), target;
+            if (!find(name, quoted, path, target)) { fatal = "fatal: " + name + " not found"; return; }
+            if (depth + 1 > 199) { fatal = "fatal: include depth exceeds 200"; return; }
+            process(target, depth + 1);
+        } else {
+            out.push_back(line);
+        }
+    }
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int n, k;
+    std::cin >> n >> k;
+    dirs.resize(k);
+    for (auto &d : dirs) std::cin >> d;
+    for (int i = 0; i < n; i++) {
+        string tag, path;
+        int lines;
+        std::cin >> tag >> path >> lines;
+        string line;
+        std::getline(std::cin, line);
+        vector<string> body(lines);
+        for (auto &l : body) std::getline(std::cin, l);
+        files[path] = body;
+    }
+    string tag, main_path;
+    std::cin >> tag >> main_path;
+    process(main_path, 1);
+    std::ostringstream o;
+    for (const string &l : out) o << l << '\n';
+    if (!fatal.empty()) o << fatal << '\n';
+    std::cout << o.str();
+}
+=== mutants
+[["if (quoted) cand.push_back(join(dir_of(from), name));", "cand.push_back(join(dir_of(from), name));"], ["c.active = c.parent && !c.active;", "c.active = !c.active;"], ["            macros.erase(arg);", ""], ["return k == string::npos ? \"\" : p.substr(0, k);", "return \"\";"], ["        } else if (!live()) {\n            continue;\n        } else if (w == \"#define\") {", "        } else if (w == \"#define\") {"], ["            process(target, depth + 1);", "            process(target, depth);"]]
+=== hints
+Write one recursive function `process(path, depth)`. Its conditional state (a stack of "is this group active") is local to the call, because every file balances its own `#if`s; the macro set and the set of `#pragma once` files are global.
+---
+A group inside an inactive group stays inactive whatever its condition says. Store for each level both "active" and "parent active", so `#else` can compute `parent && !active`.
+---
+Search order for `"name"`: the directory of the *including file*, not of the main file. That is why `#include "util.h"` inside `include/list.h` finds `include/util.h` even when `src/util.h` exists.
+=== editorial
+Keep all files in a map from path to lines. `process(path, depth)`:
+
+1. If `path` is in the `#pragma once` set, return.
+2. Walk the lines with a stack of `{active, parent_active}` for `#ifdef`/`#ifndef`/`#else`/`#endif`. Skip every other directive and every text line while the top of the stack is inactive.
+3. `#define`/`#undef` change a global set; `#pragma once` adds `path` to the global once-set.
+4. `#include`: build the candidate list (for quotes: the directory of `path`, then each `-I` dir; for angle brackets: only the `-I` dirs), take the first path that exists, check the depth, and recurse.
+
+Include guards need no special code: the guard macro is defined the first time, so the second time the whole body is an inactive `#ifndef` group. That is exactly why they work in a real compiler too.
+
+Without guards a header may include itself; the depth limit (GCC allows 200 nested levels) is what stops that, and the output just before the error shows the repeated lines. The tests were generated as real directory trees and checked against `gcc -E -P -nostdinc`.
+=== gen
+const DIRS = ['', 'src', 'include', 'lib/include', 'third'];
+function project(o) {
+  const names = ['a.h', 'b.h', 'util.h', 'config.h', 'sub/x.h', 'sub/y.h', 'list.h', 'api.h'].slice(0, o.names);
+  const paths = [];
+  for (const n of names) for (const d of DIRS) if (r.int(0, 99) < o.density) paths.push(d ? `${d}/${n}` : n);
+  const incDirs = DIRS.filter(d => d && r.int(0, 2)).slice(0, 3);
+  const feats = ['FEATURE_A', 'FEATURE_B', 'USE_FAST'];
+  let textNo = 0;
+  const body = (path, depth, incl = true) => {
+    const L = [], tag = path.replace(/[^a-z0-9]/g, '_');
+    const lines = r.int(1, o.lines);
+    for (let i = 0; i < lines; i++) {
+      const k = r.int(0, 9);
+      if (k < 3) L.push(`${tag}_${textNo++}`);
+      else if (k < 6 && incl) { const n = r.pick(r.int(0, 9) ? names : ['missing.h']); L.push(r.int(0, 2) ? `#include "${n}"` : `#include <${n}>`); }
+      else if (k < 7 && depth < 2) { const f = r.pick(feats); L.push(`#if${r.int(0, 1) ? 'def' : 'ndef'} ${f}`, ...body(path, depth + 1, incl)); if (r.int(0, 1)) L.push('#else', ...body(path, depth + 1, incl)); L.push('#endif'); }
+      else if (k < 8) L.push(`#${r.int(0, 2) ? 'define' : 'undef'} ${r.pick(feats)}`);
+      else L.push(`${tag}_${textNo++}`);
+    }
+    return L;
+  };
+  const files = [];
+  for (const p of paths) {
+    const g = r.int(0, 9);
+    let L = body(p, 0, g < o.guarded + 2);   // unguarded headers include nothing, so the output stays finite
+    const guard = 'GUARD_' + p.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase();
+    if (g < o.guarded) L = [`#ifndef ${guard}`, `#define ${guard}`, ...L, '#endif'];
+    else if (g < o.guarded + 2) L = ['#pragma once', ...L];
+    files.push([p, L]);
+  }
+  files.push(['src/main.c', ['main_start', ...body('src/main.c', 0), 'main_end']]);
+  const text = files.map(([p, L]) => `FILE ${p} ${L.length}\n${L.join('\n')}\n`).join('');
+  return `${files.length} ${incDirs.length}\n${incDirs.join('\n')}${incDirs.length ? '\n' : ''}${text}MAIN src/main.c\n`;
+}
+const tests = [
+`4 1
+include
+FILE include/util.h 4
+#ifndef UTIL_H
+#define UTIL_H
+util_decl
+#endif
+FILE src/util.h 1
+src_util_wins_for_quotes
+FILE include/list.h 3
+#pragma once
+#include "util.h"
+list_decl
+FILE src/main.c 7
+#include "util.h"
+#include <util.h>
+#include <list.h>
+#include <list.h>
+#ifdef UTIL_H
+guarded_seen
+#endif
+MAIN src/main.c
+`,
+`1 0
+FILE src/main.c 1
+only_line
+MAIN src/main.c
+`,
+`2 0
+FILE src/main.c 3
+before
+#include "loop.h"
+after
+FILE src/loop.h 2
+loop_line
+#include "loop.h"
+MAIN src/main.c
+`,
+`2 1
+include
+FILE src/main.c 3
+start
+#include "present.h"
+#include <absent.h>
+FILE include/present.h 1
+present_line
+MAIN src/main.c
+`,
+];
+// A chain of exactly the maximal depth, and one beyond it.
+for (const extra of [0, 1]) {
+  const n = 199 + extra;
+  const files = [];
+  for (let i = 0; i < n; i++) files.push(`FILE src/h${i}.h 2\nh${i}\n${i + 1 < n ? `#include "h${i + 1}.h"` : 'bottom'}`);
+  tests.push(`${n + 1} 0\n${files.join('\n')}\nFILE src/main.c 1\n#include "h0.h"\nMAIN src/main.c\n`);
+}
+for (let i = 0; i < 6; i++) tests.push(project({ names: r.int(2, 5), density: 40, lines: 6, guarded: 6 }));
+for (let i = 0; i < 4; i++) tests.push(project({ names: 8, density: 50, lines: 12, guarded: 7 }));
+tests.push(project({ names: 8, density: 90, lines: 40, guarded: 8 }));
+return tests;

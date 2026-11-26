@@ -1,0 +1,940 @@
+=== meta
+{"id": "ifexpr", "title": "What #if sees", "kg": 10, "ch": "04", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Evaluate conditions the way the C preprocessor evaluates `#if` lines (GCC on x86-64).
+
+**Input.** A line with `D`, then `D` macro definitions, one per line: a name followed by its replacement tokens (object-like macros only). Then a line with `Q`, then `Q` expressions, one per line. Tokens may be separated by any number of spaces; there are no tabs.
+
+Tokens are: identifiers (`[A-Za-z_][A-Za-z0-9_]*`), integer literals, and the operators `( ) ? : || && | ^ & == != < > <= >= << >> + - * / % ~ !`. An integer literal is decimal, octal (leading `0`) or hexadecimal (`0x`/`0X`), optionally followed by a suffix made of `u`, `U`, `l`, `L`. Replacement lists never contain `defined`.
+
+**Evaluation**, in this order:
+
+1. `defined NAME` and `defined ( NAME )` in the expression are replaced by `1` if `NAME` is one of the `D` macros and by `0` otherwise.
+2. Macros are expanded. Expanding `M` replaces it by its replacement tokens, which are expanded in turn, except that `M` itself is not expanded again anywhere inside its own expansion (so `#define X X + 1` turns `X` into `X + 1`).
+3. Every identifier still left becomes `0`.
+4. The expression is evaluated with C precedence and associativity (`?:` is right-associative and lowest; unary `+ - ~ !` bind tightest). Values are 64-bit, each either **signed** or **unsigned**:
+   - a literal is unsigned if it has a `u`/`U` suffix or its value does not fit in a signed 64-bit integer; otherwise signed (literal values fit in 64 bits);
+   - binary `* / % + - < > <= >= == != & ^ |` and the 2nd/3rd operands of `?:` use the usual conversions: if either operand is unsigned, both are treated as unsigned;
+   - `<<` and `>>` keep the type of the left operand; `>>` of a negative signed value is arithmetic;
+   - comparisons, `!`, `&&`, `||` give signed `0` or `1`; unary `-` and `~` keep the type;
+   - the type of `c ? a : b` follows the usual conversions of `a` and `b`, whichever is evaluated;
+   - signed overflow wraps around in two's complement (including `INT64_MIN / -1`, which gives `INT64_MIN`, and `INT64_MIN % -1`, which gives `0`).
+5. `&&`, `||` and `?:` evaluate lazily: an operand that is not evaluated cannot cause an error, but it still has a type.
+
+An **error** happens when an evaluated `/` or `%` has a zero right operand, or an evaluated shift has a count that is negative (as a signed value) or greater than 63.
+
+**Output.** For each expression, print its value (as an unsigned or signed decimal number according to its type), or `error`.
+
+Limits: `D <= 1000`, `Q <= 5000`, each line at most 3000 characters, parentheses nested at most 200 deep, every expression expands to at most `10^5` tokens.
+=== starter c
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Read D macros, then Q expressions; print each value or "error".
+
+    return 0;
+}
+=== starter cpp
+#include <cstdint>
+#include <iostream>
+#include <string>
+
+int main() {
+    // Read D macros, then Q expressions; print each value or "error".
+
+    return 0;
+}
+=== solution cpp
+#include <cstdint>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Val { uint64_t v; bool uns; };
+
+static std::map<string, vector<string>> macros;
+
+static vector<string> lex(const string &s) {
+    vector<string> t;
+    size_t i = 0;
+    while (i < s.size()) {
+        char c = s[i];
+        if (c == ' ' || c == '\t' || c == '\r') { i++; continue; }
+        if (isalnum((unsigned char)c) || c == '_') {
+            size_t j = i;
+            while (j < s.size() && (isalnum((unsigned char)s[j]) || s[j] == '_')) j++;
+            t.push_back(s.substr(i, j - i));
+            i = j;
+            continue;
+        }
+        static const char *two[] = {"<<", ">>", "<=", ">=", "==", "!=", "&&", "||"};
+        bool done = false;
+        for (const char *op : two)
+            if (s.compare(i, 2, op) == 0) { t.push_back(op); i += 2; done = true; break; }
+        if (!done) t.push_back(string(1, c)), i++;
+    }
+    return t;
+}
+
+static bool is_ident(const string &x) { return isalpha((unsigned char)x[0]) || x[0] == '_'; }
+
+static void expand(const vector<string> &in, std::set<string> &off, vector<string> &out) {
+    for (const string &x : in) {
+        auto it = macros.find(x);
+        if (is_ident(x) && it != macros.end() && !off.count(x)) {
+            off.insert(x);
+            expand(it->second, off, out);
+            off.erase(x);
+        } else out.push_back(x);
+    }
+}
+
+struct Parser {
+    vector<string> t;
+    size_t p = 0;
+    bool err = false;
+
+    const string &peek() { static const string end; return p < t.size() ? t[p] : end; }
+    bool take(const char *s) { if (peek() == s) { p++; return true; } return false; }
+    void fail(bool live) { if (live) err = true; }
+
+    static Val num(const string &x) {
+        size_t i = 0;
+        uint64_t v = 0;
+        bool hex = x.size() > 1 && x[0] == '0' && (x[1] == 'x' || x[1] == 'X'), big = false;
+        if (hex) {
+            for (i = 2; i < x.size() && isxdigit((unsigned char)x[i]); i++) {
+                if (v >> 60) big = true;
+                v = v * 16 + (isdigit((unsigned char)x[i]) ? x[i] - '0' : (tolower(x[i]) - 'a' + 10));
+            }
+        } else if (x[0] == '0') {
+            for (i = 1; i < x.size() && x[i] >= '0' && x[i] <= '7'; i++) { if (v >> 61) big = true; v = v * 8 + (x[i] - '0'); }
+        } else {
+            for (; i < x.size() && isdigit((unsigned char)x[i]); i++) {
+                if (v > (UINT64_MAX - (x[i] - '0')) / 10) big = true;
+                v = v * 10 + (x[i] - '0');
+            }
+        }
+        (void)big;
+        bool uns = false;
+        for (; i < x.size(); i++) if (x[i] == 'u' || x[i] == 'U') uns = true;
+        if (v > (uint64_t)INT64_MAX) uns = true;
+        return {v, uns};
+    }
+
+    Val primary(bool live) {
+        string x = peek();
+        p++;
+        if (x == "(") { Val v = cond(live); take(")"); return v; }
+        if (isdigit((unsigned char)x[0])) return num(x);
+        return {0, false};                                   // any identifier left is 0
+    }
+    Val unary(bool live) {
+        if (take("-")) { Val v = unary(live); return {0 - v.v, v.uns}; }
+        if (take("+")) return unary(live);
+        if (take("~")) { Val v = unary(live); return {~v.v, v.uns}; }
+        if (take("!")) { Val v = unary(live); return {(uint64_t)(v.v == 0), false}; }
+        return primary(live);
+    }
+    static bool lt(Val a, Val b, bool uns) { return uns ? a.v < b.v : (int64_t)a.v < (int64_t)b.v; }
+
+    Val binary(int level, bool live) {
+        static const vector<vector<string>> ops = {
+            {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"}};
+        if (level == (int)ops.size()) return unary(live);
+        Val a = binary(level + 1, live);
+        for (;;) {
+            string op;
+            for (const string &o : ops[level]) if (peek() == o) op = o;
+            if (op.empty()) return a;
+            p++;
+            if (op == "||") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && !l);
+                a = {(uint64_t)(l || b.v != 0), false};
+                continue;
+            }
+            if (op == "&&") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && l);
+                a = {(uint64_t)(l && b.v != 0), false};
+                continue;
+            }
+            Val b = binary(level + 1, live);
+            if (op == "<<" || op == ">>") {
+                bool bad = b.uns ? b.v > 63 : ((int64_t)b.v < 0 || (int64_t)b.v > 63);
+                if (bad) { fail(live); a = {0, a.uns}; continue; }
+                if (op == "<<") a = {a.v << b.v, a.uns};
+                else a = {a.uns ? a.v >> b.v : (uint64_t)((int64_t)a.v >> b.v), a.uns};
+                continue;
+            }
+            bool uns = a.uns || b.uns;
+            if (op == "==") a = {(uint64_t)(a.v == b.v), false};
+            else if (op == "!=") a = {(uint64_t)(a.v != b.v), false};
+            else if (op == "<") a = {(uint64_t)lt(a, b, uns), false};
+            else if (op == ">") a = {(uint64_t)lt(b, a, uns), false};
+            else if (op == "<=") a = {(uint64_t)!lt(b, a, uns), false};
+            else if (op == ">=") a = {(uint64_t)!lt(a, b, uns), false};
+            else if (op == "|") a = {a.v | b.v, uns};
+            else if (op == "^") a = {a.v ^ b.v, uns};
+            else if (op == "&") a = {a.v & b.v, uns};
+            else if (op == "+") a = {a.v + b.v, uns};
+            else if (op == "-") a = {a.v - b.v, uns};
+            else if (op == "*") a = {a.v * b.v, uns};
+            else {
+                if (b.v == 0) { fail(live); a = {0, uns}; continue; }
+                if (!uns && a.v == (uint64_t)INT64_MIN && (int64_t)b.v == -1) { a = {op == "/" ? a.v : 0, false}; continue; }   // wraps
+                if (uns) a = {op == "/" ? a.v / b.v : a.v % b.v, true};
+                else a = {(uint64_t)(op == "/" ? (int64_t)a.v / (int64_t)b.v : (int64_t)a.v % (int64_t)b.v), false};
+            }
+        }
+    }
+    Val cond(bool live) {
+        Val c = binary(0, live);
+        if (!take("?")) return c;
+        bool yes = c.v != 0;
+        Val a = cond(live && yes);
+        take(":");
+        Val b = cond(live && !yes);
+        Val r = yes ? a : b;
+        r.uns = a.uns || b.uns;
+        return r;
+    }
+};
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int d = 0, q = 0;
+    string line;
+    if (!std::getline(std::cin, line)) return 0;
+    d = std::stoi(line);
+    for (int i = 0; i < d; i++) {
+        std::getline(std::cin, line);
+        vector<string> t = lex(line);
+        string name = t[0];
+        macros[name] = vector<string>(t.begin() + 1, t.end());
+    }
+    std::getline(std::cin, line);
+    q = std::stoi(line);
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        vector<string> raw = lex(line), pre;
+        for (size_t k = 0; k < raw.size(); k++) {
+            if (raw[k] == "defined") {
+                string name;
+                if (raw[k + 1] == "(") { name = raw[k + 2]; k += 3; }
+                else { name = raw[k + 1]; k += 1; }
+                pre.push_back(macros.count(name) ? "1" : "0");
+            } else pre.push_back(raw[k]);
+        }
+        Parser ps;
+        std::set<string> off;
+        expand(pre, off, ps.t);
+        Val v = ps.cond(true);
+        if (ps.err) std::cout << "error\n";
+        else if (v.uns) std::cout << v.v << '\n';
+        else std::cout << (int64_t)v.v << '\n';
+    }
+}
+=== wrong WA cpp
+#include <cstdint>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Val { uint64_t v; bool uns; };
+
+static std::map<string, vector<string>> macros;
+
+static vector<string> lex(const string &s) {
+    vector<string> t;
+    size_t i = 0;
+    while (i < s.size()) {
+        char c = s[i];
+        if (c == ' ' || c == '\t' || c == '\r') { i++; continue; }
+        if (isalnum((unsigned char)c) || c == '_') {
+            size_t j = i;
+            while (j < s.size() && (isalnum((unsigned char)s[j]) || s[j] == '_')) j++;
+            t.push_back(s.substr(i, j - i));
+            i = j;
+            continue;
+        }
+        static const char *two[] = {"<<", ">>", "<=", ">=", "==", "!=", "&&", "||"};
+        bool done = false;
+        for (const char *op : two)
+            if (s.compare(i, 2, op) == 0) { t.push_back(op); i += 2; done = true; break; }
+        if (!done) t.push_back(string(1, c)), i++;
+    }
+    return t;
+}
+
+static bool is_ident(const string &x) { return isalpha((unsigned char)x[0]) || x[0] == '_'; }
+
+static void expand(const vector<string> &in, std::set<string> &off, vector<string> &out) {
+    for (const string &x : in) {
+        auto it = macros.find(x);
+        if (is_ident(x) && it != macros.end() && !off.count(x)) {
+            off.insert(x);
+            expand(it->second, off, out);
+            off.erase(x);
+        } else out.push_back(x);
+    }
+}
+
+struct Parser {
+    vector<string> t;
+    size_t p = 0;
+    bool err = false;
+
+    const string &peek() { static const string end; return p < t.size() ? t[p] : end; }
+    bool take(const char *s) { if (peek() == s) { p++; return true; } return false; }
+    void fail(bool live) { if (live) err = true; }
+
+    static Val num(const string &x) {
+        size_t i = 0;
+        uint64_t v = 0;
+        bool hex = x.size() > 1 && x[0] == '0' && (x[1] == 'x' || x[1] == 'X'), big = false;
+        if (hex) {
+            for (i = 2; i < x.size() && isxdigit((unsigned char)x[i]); i++) {
+                if (v >> 60) big = true;
+                v = v * 16 + (isdigit((unsigned char)x[i]) ? x[i] - '0' : (tolower(x[i]) - 'a' + 10));
+            }
+        } else if (x[0] == '0') {
+            for (i = 1; i < x.size() && x[i] >= '0' && x[i] <= '7'; i++) { if (v >> 61) big = true; v = v * 8 + (x[i] - '0'); }
+        } else {
+            for (; i < x.size() && isdigit((unsigned char)x[i]); i++) {
+                if (v > (UINT64_MAX - (x[i] - '0')) / 10) big = true;
+                v = v * 10 + (x[i] - '0');
+            }
+        }
+        (void)big;
+        bool uns = false;
+        for (; i < x.size(); i++) if (x[i] == 'u' || x[i] == 'U') uns = true;
+        if (v > (uint64_t)INT64_MAX) uns = true;
+        return {v, uns};
+    }
+
+    Val primary(bool live) {
+        string x = peek();
+        p++;
+        if (x == "(") { Val v = cond(live); take(")"); return v; }
+        if (isdigit((unsigned char)x[0])) return num(x);
+        return {0, false};                                   // any identifier left is 0
+    }
+    Val unary(bool live) {
+        if (take("-")) { Val v = unary(live); return {0 - v.v, v.uns}; }
+        if (take("+")) return unary(live);
+        if (take("~")) { Val v = unary(live); return {~v.v, v.uns}; }
+        if (take("!")) { Val v = unary(live); return {(uint64_t)(v.v == 0), false}; }
+        return primary(live);
+    }
+    static bool lt(Val a, Val b, bool uns) { return uns ? a.v < b.v : (int64_t)a.v < (int64_t)b.v; }
+
+    Val binary(int level, bool live) {
+        static const vector<vector<string>> ops = {
+            {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"}};
+        if (level == (int)ops.size()) return unary(live);
+        Val a = binary(level + 1, live);
+        for (;;) {
+            string op;
+            for (const string &o : ops[level]) if (peek() == o) op = o;
+            if (op.empty()) return a;
+            p++;
+            if (op == "||") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live);
+                a = {(uint64_t)(l || b.v != 0), false};
+                continue;
+            }
+            if (op == "&&") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live);
+                a = {(uint64_t)(l && b.v != 0), false};
+                continue;
+            }
+            Val b = binary(level + 1, live);
+            if (op == "<<" || op == ">>") {
+                bool bad = b.uns ? b.v > 63 : ((int64_t)b.v < 0 || (int64_t)b.v > 63);
+                if (bad) { fail(live); a = {0, a.uns}; continue; }
+                if (op == "<<") a = {a.v << b.v, a.uns};
+                else a = {a.uns ? a.v >> b.v : (uint64_t)((int64_t)a.v >> b.v), a.uns};
+                continue;
+            }
+            bool uns = a.uns || b.uns;
+            if (op == "==") a = {(uint64_t)(a.v == b.v), false};
+            else if (op == "!=") a = {(uint64_t)(a.v != b.v), false};
+            else if (op == "<") a = {(uint64_t)lt(a, b, uns), false};
+            else if (op == ">") a = {(uint64_t)lt(b, a, uns), false};
+            else if (op == "<=") a = {(uint64_t)!lt(b, a, uns), false};
+            else if (op == ">=") a = {(uint64_t)!lt(a, b, uns), false};
+            else if (op == "|") a = {a.v | b.v, uns};
+            else if (op == "^") a = {a.v ^ b.v, uns};
+            else if (op == "&") a = {a.v & b.v, uns};
+            else if (op == "+") a = {a.v + b.v, uns};
+            else if (op == "-") a = {a.v - b.v, uns};
+            else if (op == "*") a = {a.v * b.v, uns};
+            else {
+                if (b.v == 0) { fail(live); a = {0, uns}; continue; }
+                if (!uns && a.v == (uint64_t)INT64_MIN && (int64_t)b.v == -1) { a = {op == "/" ? a.v : 0, false}; continue; }   // wraps
+                if (uns) a = {op == "/" ? a.v / b.v : a.v % b.v, true};
+                else a = {(uint64_t)(op == "/" ? (int64_t)a.v / (int64_t)b.v : (int64_t)a.v % (int64_t)b.v), false};
+            }
+        }
+    }
+    Val cond(bool live) {
+        Val c = binary(0, live);
+        if (!take("?")) return c;
+        bool yes = c.v != 0;
+        Val a = cond(live && yes);
+        take(":");
+        Val b = cond(live && !yes);
+        Val r = yes ? a : b;
+        r.uns = a.uns || b.uns;
+        return r;
+    }
+};
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int d = 0, q = 0;
+    string line;
+    if (!std::getline(std::cin, line)) return 0;
+    d = std::stoi(line);
+    for (int i = 0; i < d; i++) {
+        std::getline(std::cin, line);
+        vector<string> t = lex(line);
+        string name = t[0];
+        macros[name] = vector<string>(t.begin() + 1, t.end());
+    }
+    std::getline(std::cin, line);
+    q = std::stoi(line);
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        vector<string> raw = lex(line), pre;
+        for (size_t k = 0; k < raw.size(); k++) {
+            if (raw[k] == "defined") {
+                string name;
+                if (raw[k + 1] == "(") { name = raw[k + 2]; k += 3; }
+                else { name = raw[k + 1]; k += 1; }
+                pre.push_back(macros.count(name) ? "1" : "0");
+            } else pre.push_back(raw[k]);
+        }
+        Parser ps;
+        std::set<string> off;
+        expand(pre, off, ps.t);
+        Val v = ps.cond(true);
+        if (ps.err) std::cout << "error\n";
+        else if (v.uns) std::cout << v.v << '\n';
+        else std::cout << (int64_t)v.v << '\n';
+    }
+}
+=== wrong WA cpp
+#include <cstdint>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Val { uint64_t v; bool uns; };
+
+static std::map<string, vector<string>> macros;
+
+static vector<string> lex(const string &s) {
+    vector<string> t;
+    size_t i = 0;
+    while (i < s.size()) {
+        char c = s[i];
+        if (c == ' ' || c == '\t' || c == '\r') { i++; continue; }
+        if (isalnum((unsigned char)c) || c == '_') {
+            size_t j = i;
+            while (j < s.size() && (isalnum((unsigned char)s[j]) || s[j] == '_')) j++;
+            t.push_back(s.substr(i, j - i));
+            i = j;
+            continue;
+        }
+        static const char *two[] = {"<<", ">>", "<=", ">=", "==", "!=", "&&", "||"};
+        bool done = false;
+        for (const char *op : two)
+            if (s.compare(i, 2, op) == 0) { t.push_back(op); i += 2; done = true; break; }
+        if (!done) t.push_back(string(1, c)), i++;
+    }
+    return t;
+}
+
+static bool is_ident(const string &x) { return isalpha((unsigned char)x[0]) || x[0] == '_'; }
+
+static void expand(const vector<string> &in, std::set<string> &off, vector<string> &out) {
+    for (const string &x : in) {
+        auto it = macros.find(x);
+        if (is_ident(x) && it != macros.end() && !off.count(x)) {
+            off.insert(x);
+            expand(it->second, off, out);
+            off.erase(x);
+        } else out.push_back(x);
+    }
+}
+
+struct Parser {
+    vector<string> t;
+    size_t p = 0;
+    bool err = false;
+
+    const string &peek() { static const string end; return p < t.size() ? t[p] : end; }
+    bool take(const char *s) { if (peek() == s) { p++; return true; } return false; }
+    void fail(bool live) { if (live) err = true; }
+
+    static Val num(const string &x) {
+        size_t i = 0;
+        uint64_t v = 0;
+        bool hex = x.size() > 1 && x[0] == '0' && (x[1] == 'x' || x[1] == 'X'), big = false;
+        if (hex) {
+            for (i = 2; i < x.size() && isxdigit((unsigned char)x[i]); i++) {
+                if (v >> 60) big = true;
+                v = v * 16 + (isdigit((unsigned char)x[i]) ? x[i] - '0' : (tolower(x[i]) - 'a' + 10));
+            }
+        } else if (x[0] == '0') {
+            for (i = 1; i < x.size() && x[i] >= '0' && x[i] <= '7'; i++) { if (v >> 61) big = true; v = v * 8 + (x[i] - '0'); }
+        } else {
+            for (; i < x.size() && isdigit((unsigned char)x[i]); i++) {
+                if (v > (UINT64_MAX - (x[i] - '0')) / 10) big = true;
+                v = v * 10 + (x[i] - '0');
+            }
+        }
+        (void)big;
+        bool uns = false;
+        for (; i < x.size(); i++) if (x[i] == 'u' || x[i] == 'U') uns = true;
+        if (v > (uint64_t)INT64_MAX) uns = true;
+        return {v, uns};
+    }
+
+    Val primary(bool live) {
+        string x = peek();
+        p++;
+        if (x == "(") { Val v = cond(live); take(")"); return v; }
+        if (isdigit((unsigned char)x[0])) return num(x);
+        return {0, false};                                   // any identifier left is 0
+    }
+    Val unary(bool live) {
+        if (take("-")) { Val v = unary(live); return {0 - v.v, v.uns}; }
+        if (take("+")) return unary(live);
+        if (take("~")) { Val v = unary(live); return {~v.v, v.uns}; }
+        if (take("!")) { Val v = unary(live); return {(uint64_t)(v.v == 0), false}; }
+        return primary(live);
+    }
+    static bool lt(Val a, Val b, bool uns) { return uns ? a.v < b.v : (int64_t)a.v < (int64_t)b.v; }
+
+    Val binary(int level, bool live) {
+        static const vector<vector<string>> ops = {
+            {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"}};
+        if (level == (int)ops.size()) return unary(live);
+        Val a = binary(level + 1, live);
+        for (;;) {
+            string op;
+            for (const string &o : ops[level]) if (peek() == o) op = o;
+            if (op.empty()) return a;
+            p++;
+            if (op == "||") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && !l);
+                a = {(uint64_t)(l || b.v != 0), false};
+                continue;
+            }
+            if (op == "&&") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && l);
+                a = {(uint64_t)(l && b.v != 0), false};
+                continue;
+            }
+            Val b = binary(level + 1, live);
+            if (op == "<<" || op == ">>") {
+                bool bad = b.uns ? b.v > 63 : ((int64_t)b.v < 0 || (int64_t)b.v > 63);
+                if (bad) { fail(live); a = {0, a.uns}; continue; }
+                if (op == "<<") a = {a.v << b.v, a.uns};
+                else a = {a.uns ? a.v >> b.v : (uint64_t)((int64_t)a.v >> b.v), a.uns};
+                continue;
+            }
+            bool uns = false;
+            if (op == "==") a = {(uint64_t)(a.v == b.v), false};
+            else if (op == "!=") a = {(uint64_t)(a.v != b.v), false};
+            else if (op == "<") a = {(uint64_t)lt(a, b, uns), false};
+            else if (op == ">") a = {(uint64_t)lt(b, a, uns), false};
+            else if (op == "<=") a = {(uint64_t)!lt(b, a, uns), false};
+            else if (op == ">=") a = {(uint64_t)!lt(a, b, uns), false};
+            else if (op == "|") a = {a.v | b.v, uns};
+            else if (op == "^") a = {a.v ^ b.v, uns};
+            else if (op == "&") a = {a.v & b.v, uns};
+            else if (op == "+") a = {a.v + b.v, uns};
+            else if (op == "-") a = {a.v - b.v, uns};
+            else if (op == "*") a = {a.v * b.v, uns};
+            else {
+                if (b.v == 0) { fail(live); a = {0, uns}; continue; }
+                if (!uns && a.v == (uint64_t)INT64_MIN && (int64_t)b.v == -1) { a = {op == "/" ? a.v : 0, false}; continue; }   // wraps
+                if (uns) a = {op == "/" ? a.v / b.v : a.v % b.v, true};
+                else a = {(uint64_t)(op == "/" ? (int64_t)a.v / (int64_t)b.v : (int64_t)a.v % (int64_t)b.v), false};
+            }
+        }
+    }
+    Val cond(bool live) {
+        Val c = binary(0, live);
+        if (!take("?")) return c;
+        bool yes = c.v != 0;
+        Val a = cond(live && yes);
+        take(":");
+        Val b = cond(live && !yes);
+        Val r = yes ? a : b;
+        r.uns = a.uns || b.uns;
+        return r;
+    }
+};
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int d = 0, q = 0;
+    string line;
+    if (!std::getline(std::cin, line)) return 0;
+    d = std::stoi(line);
+    for (int i = 0; i < d; i++) {
+        std::getline(std::cin, line);
+        vector<string> t = lex(line);
+        string name = t[0];
+        macros[name] = vector<string>(t.begin() + 1, t.end());
+    }
+    std::getline(std::cin, line);
+    q = std::stoi(line);
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        vector<string> raw = lex(line), pre;
+        for (size_t k = 0; k < raw.size(); k++) {
+            if (raw[k] == "defined") {
+                string name;
+                if (raw[k + 1] == "(") { name = raw[k + 2]; k += 3; }
+                else { name = raw[k + 1]; k += 1; }
+                pre.push_back(macros.count(name) ? "1" : "0");
+            } else pre.push_back(raw[k]);
+        }
+        Parser ps;
+        std::set<string> off;
+        expand(pre, off, ps.t);
+        Val v = ps.cond(true);
+        if (ps.err) std::cout << "error\n";
+        else if (v.uns) std::cout << v.v << '\n';
+        else std::cout << (int64_t)v.v << '\n';
+    }
+}
+=== wrong WA cpp
+#include <cstdint>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Val { uint64_t v; bool uns; };
+
+static std::map<string, vector<string>> macros;
+
+static vector<string> lex(const string &s) {
+    vector<string> t;
+    size_t i = 0;
+    while (i < s.size()) {
+        char c = s[i];
+        if (c == ' ' || c == '\t' || c == '\r') { i++; continue; }
+        if (isalnum((unsigned char)c) || c == '_') {
+            size_t j = i;
+            while (j < s.size() && (isalnum((unsigned char)s[j]) || s[j] == '_')) j++;
+            t.push_back(s.substr(i, j - i));
+            i = j;
+            continue;
+        }
+        static const char *two[] = {"<<", ">>", "<=", ">=", "==", "!=", "&&", "||"};
+        bool done = false;
+        for (const char *op : two)
+            if (s.compare(i, 2, op) == 0) { t.push_back(op); i += 2; done = true; break; }
+        if (!done) t.push_back(string(1, c)), i++;
+    }
+    return t;
+}
+
+static bool is_ident(const string &x) { return isalpha((unsigned char)x[0]) || x[0] == '_'; }
+
+static void expand(const vector<string> &in, std::set<string> &off, vector<string> &out) {
+    for (const string &x : in) {
+        auto it = macros.find(x);
+        if (is_ident(x) && it != macros.end() && !off.count(x)) {
+            off.insert(x);
+            expand(it->second, off, out);
+            off.erase(x);
+        } else out.push_back(x);
+    }
+}
+
+struct Parser {
+    vector<string> t;
+    size_t p = 0;
+    bool err = false;
+
+    const string &peek() { static const string end; return p < t.size() ? t[p] : end; }
+    bool take(const char *s) { if (peek() == s) { p++; return true; } return false; }
+    void fail(bool live) { if (live) err = true; }
+
+    static Val num(const string &x) {
+        size_t i = 0;
+        uint64_t v = 0;
+        bool hex = x.size() > 1 && x[0] == '0' && (x[1] == 'x' || x[1] == 'X'), big = false;
+        if (hex) {
+            for (i = 2; i < x.size() && isxdigit((unsigned char)x[i]); i++) {
+                if (v >> 60) big = true;
+                v = v * 16 + (isdigit((unsigned char)x[i]) ? x[i] - '0' : (tolower(x[i]) - 'a' + 10));
+            }
+        } else if (x[0] == '0') {
+            for (i = 1; i < x.size() && x[i] >= '0' && x[i] <= '7'; i++) { if (v >> 61) big = true; v = v * 8 + (x[i] - '0'); }
+        } else {
+            for (; i < x.size() && isdigit((unsigned char)x[i]); i++) {
+                if (v > (UINT64_MAX - (x[i] - '0')) / 10) big = true;
+                v = v * 10 + (x[i] - '0');
+            }
+        }
+        (void)big;
+        bool uns = false;
+        for (; i < x.size(); i++) if (x[i] == 'u' || x[i] == 'U') uns = true;
+        if (v > (uint64_t)INT64_MAX) uns = true;
+        return {v, uns};
+    }
+
+    Val primary(bool live) {
+        string x = peek();
+        p++;
+        if (x == "(") { Val v = cond(live); take(")"); return v; }
+        if (isdigit((unsigned char)x[0])) return num(x);
+        return {0, false};                                   // any identifier left is 0
+    }
+    Val unary(bool live) {
+        if (take("-")) { Val v = unary(live); return {0 - v.v, v.uns}; }
+        if (take("+")) return unary(live);
+        if (take("~")) { Val v = unary(live); return {~v.v, v.uns}; }
+        if (take("!")) { Val v = unary(live); return {(uint64_t)(v.v == 0), false}; }
+        return primary(live);
+    }
+    static bool lt(Val a, Val b, bool uns) { return uns ? a.v < b.v : (int64_t)a.v < (int64_t)b.v; }
+
+    Val binary(int level, bool live) {
+        static const vector<vector<string>> ops = {
+            {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"}};
+        if (level == (int)ops.size()) return unary(live);
+        Val a = binary(level + 1, live);
+        for (;;) {
+            string op;
+            for (const string &o : ops[level]) if (peek() == o) op = o;
+            if (op.empty()) return a;
+            p++;
+            if (op == "||") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && !l);
+                a = {(uint64_t)(l || b.v != 0), false};
+                continue;
+            }
+            if (op == "&&") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && l);
+                a = {(uint64_t)(l && b.v != 0), false};
+                continue;
+            }
+            Val b = binary(level + 1, live);
+            if (op == "<<" || op == ">>") {
+                bool bad = b.uns ? b.v > 63 : ((int64_t)b.v < 0 || (int64_t)b.v > 63);
+                if (bad) { fail(live); a = {0, a.uns}; continue; }
+                if (op == "<<") a = {a.v << b.v, a.uns};
+                else a = {a.uns ? a.v >> b.v : (uint64_t)((int64_t)a.v >> b.v), a.uns};
+                continue;
+            }
+            bool uns = a.uns || b.uns;
+            if (op == "==") a = {(uint64_t)(a.v == b.v), false};
+            else if (op == "!=") a = {(uint64_t)(a.v != b.v), false};
+            else if (op == "<") a = {(uint64_t)lt(a, b, uns), false};
+            else if (op == ">") a = {(uint64_t)lt(b, a, uns), false};
+            else if (op == "<=") a = {(uint64_t)!lt(b, a, uns), false};
+            else if (op == ">=") a = {(uint64_t)!lt(a, b, uns), false};
+            else if (op == "|") a = {a.v | b.v, uns};
+            else if (op == "^") a = {a.v ^ b.v, uns};
+            else if (op == "&") a = {a.v & b.v, uns};
+            else if (op == "+") a = {a.v + b.v, uns};
+            else if (op == "-") a = {a.v - b.v, uns};
+            else if (op == "*") a = {a.v * b.v, uns};
+            else {
+                if (b.v == 0) { fail(live); a = {0, uns}; continue; }
+                if (!uns && a.v == (uint64_t)INT64_MIN && (int64_t)b.v == -1) { a = {op == "/" ? a.v : 0, false}; continue; }   // wraps
+                if (uns) a = {op == "/" ? a.v / b.v : a.v % b.v, true};
+                else a = {(uint64_t)(op == "/" ? (int64_t)a.v / (int64_t)b.v : (int64_t)a.v % (int64_t)b.v), false};
+            }
+        }
+    }
+    Val cond(bool live) {
+        Val c = binary(0, live);
+        if (!take("?")) return c;
+        bool yes = c.v != 0;
+        Val a = cond(live && yes);
+        take(":");
+        Val b = cond(live && !yes);
+        Val r = yes ? a : b;
+        return r;
+    }
+};
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int d = 0, q = 0;
+    string line;
+    if (!std::getline(std::cin, line)) return 0;
+    d = std::stoi(line);
+    for (int i = 0; i < d; i++) {
+        std::getline(std::cin, line);
+        vector<string> t = lex(line);
+        string name = t[0];
+        macros[name] = vector<string>(t.begin() + 1, t.end());
+    }
+    std::getline(std::cin, line);
+    q = std::stoi(line);
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        vector<string> raw = lex(line), pre;
+        for (size_t k = 0; k < raw.size(); k++) {
+            if (raw[k] == "defined") {
+                string name;
+                if (raw[k + 1] == "(") { name = raw[k + 2]; k += 3; }
+                else { name = raw[k + 1]; k += 1; }
+                pre.push_back(macros.count(name) ? "1" : "0");
+            } else pre.push_back(raw[k]);
+        }
+        Parser ps;
+        std::set<string> off;
+        expand(pre, off, ps.t);
+        Val v = ps.cond(true);
+        if (ps.err) std::cout << "error\n";
+        else if (v.uns) std::cout << v.v << '\n';
+        else std::cout << (int64_t)v.v << '\n';
+    }
+}
+=== mutants
+[["if (v > (uint64_t)INT64_MAX) uns = true;", ""], ["else a = {a.uns ? a.v >> b.v : (uint64_t)((int64_t)a.v >> b.v), a.uns};", "else a = {a.v >> b.v, a.uns};"], ["else if (op == \"<=\") a = {(uint64_t)!lt(b, a, uns), false};", "else if (op == \"<=\") a = {(uint64_t)lt(a, b, uns), false};"], ["pre.push_back(macros.count(name) ? \"1\" : \"0\");", "pre.push_back(\"1\");"], ["        return {0, false};                                   // any identifier left is 0", "        return {1, false};"], ["Val a = cond(live && yes);", "Val a = cond(live);"], ["bool bad = b.uns ? b.v > 63 : ((int64_t)b.v < 0 || (int64_t)b.v > 63);", "bool bad = b.v > 64;"], ["if (!uns && a.v == (uint64_t)INT64_MIN && (int64_t)b.v == -1) { a = {op == \"/\" ? a.v : 0, false}; continue; }   // wraps", ""]]
+=== hints
+Represent a value as a pair: 64 bits in a `uint64_t` and a flag "unsigned". Do all arithmetic on the `uint64_t` (it wraps for free) and use the flag only for division, comparisons, right shifts and printing.
+---
+Pass a flag "live" down the recursive descent. `a && b` parses `b` with `live && a != 0`; errors are recorded only when live. The parser must still parse dead operands fully, because their type matters for `?:`.
+---
+Expanding object-like macros with the "not inside itself" rule is a recursion with a set of macros currently being expanded: skip a name if it is in the set.
+=== editorial
+Three small pieces:
+
+- **Tokens.** Identifiers and numbers are maximal runs of `[A-Za-z0-9_]`; operators are the two-character ones (`<< >> <= >= == != && ||`) or single characters.
+- **Expansion.** First replace `defined X` / `defined ( X )`. Then expand recursively: `expand(tokens, active)` appends each token, except that a macro name not in `active` is replaced by `expand(replacement, active + {name})`. Whatever identifiers remain evaluate to `0`.
+- **Evaluation.** A recursive-descent parser with one function per precedence level (or precedence climbing). Each value is `{uint64_t bits, bool unsigned}`. For a binary operator with the usual conversions, `uns = a.uns || b.uns`; addition, subtraction, multiplication and bitwise operations are the same on bits either way. Division, remainder, comparisons and `>>` look at the flag. Shifts keep the left type.
+
+Laziness is a `live` flag passed down: the right operand of `&&` is live only if the left one is nonzero, and so on. Dead operands are still parsed and still produce a type, which matters for `0 ? 1u : -1` (unsigned `2^64 - 1`, not `-1`).
+
+Traps: `-1 < 0u` is `0`; `9223372036854775808` is unsigned; `#define X X + 1` must not loop; the 2nd and 3rd operand types of `?:` combine even though only one is evaluated; `INT64_MIN / -1` must not crash your program (do it on unsigned bits). These rules match GCC: the tests were checked against `gcc -E`.
+=== gen
+const lit = () => {
+  const k = r.int(0, 19);
+  if (k < 8) return String(r.int(0, 20));
+  if (k < 10) return String(r.int(0, 9)) + r.pick(['u', 'U', 'ul', 'L', 'll', 'LLU']);
+  if (k < 12) return '0x' + r.pick(['ff', '7FFFFFFFFFFFFFFF', '8000000000000000', 'FFFFFFFFFFFFFFFF', '10', 'deadBEEF']);
+  if (k < 13) return '0' + r.int(0, 777).toString(8);
+  if (k < 14) return r.pick(['9223372036854775807', '9223372036854775808', '18446744073709551615', '4294967296']);
+  return String(r.int(0, 100));
+};
+function program(o) {
+  const names = Array.from({ length: o.macros }, (_, i) => r.pick(['A', 'B', 'N', 'SIZE', 'MODE', 'X', 'LEVEL', 'Q']) + i);
+  const ghosts = ['UNDEF', 'nothing', 'FOO', 'x1'];
+  const ident = (refs) => {
+    if (names.length && refs && refs.left > 0 && r.int(0, 2) === 0) { refs.left--; return r.pick(names); }
+    return r.pick(ghosts);
+  };
+  const expr = (d, refs) => {
+    const k = r.int(0, 15);
+    if (d <= 0 || k < 3) return r.int(0, 4) ? lit() : ident(refs);
+    if (k < 5) return `${r.pick(["-", "~", "!", "+"])} ${expr(d - 1, refs)}`;
+    if (k < 6) return `(${expr(d - 1, refs)})`;
+    if (k < 7 && refs && refs.q) return r.int(0, 1) ? `defined ${r.pick([...names, ...ghosts])}` : `defined(${r.pick([...names, ...ghosts])})`;
+    if (k < 8) return `${expr(d - 1, refs)} ? ${expr(d - 1, refs)} : ${expr(d - 1, refs)}`;
+    if (k < 9) return `${expr(d - 1, refs)} ${r.pick(['<<', '>>'])} ${r.int(0, 5) ? r.int(0, 66) : expr(d - 1, refs)}`;
+    if (k < 10) return `${expr(d - 1, refs)} ${r.pick(['/', '%'])} ${r.int(0, 3) ? expr(d - 1, refs) : r.pick(['0', '-1', '(1-1)'])}`;
+    const op = r.pick(['+', '-', '*', '<', '>', '<=', '>=', '==', '!=', '&', '|', '^', '&&', '||', '&&', '||']);
+    return `${expr(d - 1, refs)} ${op} ${expr(d - 1, refs)}`;
+  };
+  const defs = names.map(n => `${n} ${r.int(0, 3) ? expr(2, { left: 1 }) : `(${expr(2, { left: 1 })})`}`);
+  const qs = Array.from({ length: o.queries }, () => expr(o.depth, { left: 3, q: true }).replace(/^defined\b/, '0 || defined'));
+  return `${defs.length}\n${defs.map(x => x + '\n').join('')}${qs.length}\n${qs.join('\n')}\n`;
+}
+const tests = [
+`3
+SIZE 4 + 4
+TWICE (SIZE * 2)
+LOOP LOOP + 1
+6
+SIZE * 2
+TWICE
+defined(SIZE) && !defined UNKNOWN
+LOOP
+-1 < 0u
+1 / (SIZE - 8)
+`,
+`0
+1
+0
+`,
+`2
+ZERO 0
+NEG -1
+22
+1 / 0
+0 && 1 / 0
+1 || 1 % 0
+1 ? 2 : 1 / 0
+0 ? 1 / 0 : 3
+0 ? 1u : -1
+NEG > 0u
+0x8000000000000000
+9223372036854775808
+-9223372036854775807 - 1
+(-9223372036854775807 - 1) / -1
+(-9223372036854775807 - 1) % NEG
+1 << 63
+1 << 64
+1 >> -1
+-8 >> 1
+-8u >> 1
+~0
+~0u
+!5 + !ZERO
+UNKNOWN_NAME + defined ZERO * 10
+9223372036854775807 + 1
+`,
+];
+tests.push(`1\nD 1\n1\n${'('.repeat(200)}D${')'.repeat(200)} + ${Array.from({ length: 400 }, (_, i) => i % 7).join(' + ')}\n`);
+for (let i = 0; i < 6; i++) tests.push(program({ macros: r.int(0, 8), queries: r.int(5, 40), depth: r.int(2, 4) }));
+for (let i = 0; i < 2; i++) tests.push(program({ macros: 60, queries: 400, depth: 5 }));
+tests.push(program({ macros: 300, queries: 5000, depth: 4 }));
+return tests;

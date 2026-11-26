@@ -1,0 +1,446 @@
+=== meta
+{"id": "rebuild", "title": "What make rebuilds", "kg": 15, "ch": "12", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Some files already exist with known modification times. Decide which recipes GNU make runs for one goal.
+
+**Input.** A line with `F`, then `F` lines `NAME TIME`: the files that exist and their modification times (integers). A line with `R`, then `R` rules `target: deps [| order-only deps]`; the `|` and what follows it are optional, and a rule may have no dependencies at all. A line with `P`, then (if `P > 0`) a line with the `P` names declared `.PHONY`. The last line is the goal.
+
+Every name either has a rule or exists as a file; the dependency graph has no cycles. Every recipe creates or updates its target (a phony target is never a file).
+
+**Rules of make**, for updating a target `t` that has a rule:
+
+1. First every dependency, normal and order-only, is updated (recursively, each name at most once).
+2. Then `t`'s recipe runs if `t` is phony, or the file `t` does not exist, or some **normal** dependency `d`:
+   - had its recipe run (it is now newer than anything), or
+   - is phony, or
+   - is a file strictly newer than `t`.
+3. Order-only dependencies never cause `t` to be rebuilt; they are only made to exist (and are brought up to date) first.
+
+A name without a rule is a plain file and is never rebuilt.
+
+**Output.** The names whose recipes run, sorted, one per line, or `up to date` if there are none.
+
+Every expected answer was produced by running GNU make on real files with these modification times.
+
+Limits: `F, R <= 2 * 10^4`, at most `10^5` dependencies, times up to `10^9`.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Read files, rules, phony names and the goal; print the targets that get rebuilt.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    // Read files, rules, phony names and the goal; print the targets that get rebuilt.
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Node {
+    bool rule = false, exists = false, phony = false;
+    long long mtime = 0;
+    vector<string> deps, order_only;
+    int state = 0;              // 0 unknown, 1 in progress, 2 decided
+    bool rebuilt = false;
+};
+static std::map<string, Node> g;
+
+static void update(const string &name) {
+    Node &n = g[name];
+    if (n.state == 2) return;
+    n.state = 2;
+    if (!n.rule) return;                       // a plain file that exists
+    bool need = !n.exists || n.phony;
+    for (const string &d : n.deps) {
+        update(d);
+        const Node &x = g[d];
+        if (x.rebuilt || x.phony || x.mtime > n.mtime) need = true;
+    }
+    for (const string &d : n.order_only) update(d);   // brought up to date, but never makes this target out of date
+    if (need) n.rebuilt = true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int f, r, p;
+    std::cin >> f;
+    for (int i = 0; i < f; i++) {
+        string name;
+        long long t;
+        std::cin >> name >> t;
+        g[name].exists = true;
+        g[name].mtime = t;
+    }
+    std::cin >> r;
+    string line;
+    std::getline(std::cin, line);
+    for (int i = 0; i < r; i++) {
+        std::getline(std::cin, line);
+        std::istringstream in(line);
+        string t, w;
+        in >> t;
+        t.pop_back();
+        Node &n = g[t];
+        n.rule = true;
+        bool oo = false;
+        while (in >> w) {
+            if (w == "|") { oo = true; continue; }
+            (oo ? n.order_only : n.deps).push_back(w);
+        }
+    }
+    std::cin >> p;
+    for (int i = 0; i < p; i++) { string x; std::cin >> x; g[x].phony = true; }
+    string goal;
+    std::cin >> goal;
+    update(goal);
+    bool any = false;
+    for (auto &[name, n] : g) if (n.rebuilt) std::cout << name << '\n', any = true;
+    if (!any) std::cout << "up to date\n";
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Node {
+    bool rule = false, exists = false, phony = false;
+    long long mtime = 0;
+    vector<string> deps, order_only;
+    int state = 0;              // 0 unknown, 1 in progress, 2 decided
+    bool rebuilt = false;
+};
+static std::map<string, Node> g;
+
+static void update(const string &name) {
+    Node &n = g[name];
+    if (n.state == 2) return;
+    n.state = 2;
+    if (!n.rule) return;                       // a plain file that exists
+    bool need = !n.exists || n.phony;
+    for (const string &d : n.deps) {
+        update(d);
+        const Node &x = g[d];
+        if (x.rebuilt || x.phony || x.mtime > n.mtime) need = true;
+    }
+    for (const string &d : n.order_only) update(d);   // brought up to date, but never makes this target out of date
+    if (need) n.rebuilt = true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int f, r, p;
+    std::cin >> f;
+    for (int i = 0; i < f; i++) {
+        string name;
+        long long t;
+        std::cin >> name >> t;
+        g[name].exists = true;
+        g[name].mtime = t;
+    }
+    std::cin >> r;
+    string line;
+    std::getline(std::cin, line);
+    for (int i = 0; i < r; i++) {
+        std::getline(std::cin, line);
+        std::istringstream in(line);
+        string t, w;
+        in >> t;
+        t.pop_back();
+        Node &n = g[t];
+        n.rule = true;
+        bool oo = false;
+        while (in >> w) {
+            if (w == "|") { oo = true; continue; }
+            n.deps.push_back(w);
+        }
+    }
+    std::cin >> p;
+    for (int i = 0; i < p; i++) { string x; std::cin >> x; g[x].phony = true; }
+    string goal;
+    std::cin >> goal;
+    update(goal);
+    bool any = false;
+    for (auto &[name, n] : g) if (n.rebuilt) std::cout << name << '\n', any = true;
+    if (!any) std::cout << "up to date\n";
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Node {
+    bool rule = false, exists = false, phony = false;
+    long long mtime = 0;
+    vector<string> deps, order_only;
+    int state = 0;              // 0 unknown, 1 in progress, 2 decided
+    bool rebuilt = false;
+};
+static std::map<string, Node> g;
+
+static void update(const string &name) {
+    Node &n = g[name];
+    if (n.state == 2) return;
+    n.state = 2;
+    if (!n.rule) return;                       // a plain file that exists
+    bool need = !n.exists || n.phony;
+    for (const string &d : n.deps) {
+        update(d);
+        const Node &x = g[d];
+        if (x.phony || x.mtime > n.mtime) need = true;
+    }
+    for (const string &d : n.order_only) update(d);   // brought up to date, but never makes this target out of date
+    if (need) n.rebuilt = true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int f, r, p;
+    std::cin >> f;
+    for (int i = 0; i < f; i++) {
+        string name;
+        long long t;
+        std::cin >> name >> t;
+        g[name].exists = true;
+        g[name].mtime = t;
+    }
+    std::cin >> r;
+    string line;
+    std::getline(std::cin, line);
+    for (int i = 0; i < r; i++) {
+        std::getline(std::cin, line);
+        std::istringstream in(line);
+        string t, w;
+        in >> t;
+        t.pop_back();
+        Node &n = g[t];
+        n.rule = true;
+        bool oo = false;
+        while (in >> w) {
+            if (w == "|") { oo = true; continue; }
+            (oo ? n.order_only : n.deps).push_back(w);
+        }
+    }
+    std::cin >> p;
+    for (int i = 0; i < p; i++) { string x; std::cin >> x; g[x].phony = true; }
+    string goal;
+    std::cin >> goal;
+    update(goal);
+    bool any = false;
+    for (auto &[name, n] : g) if (n.rebuilt) std::cout << name << '\n', any = true;
+    if (!any) std::cout << "up to date\n";
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Node {
+    bool rule = false, exists = false, phony = false;
+    long long mtime = 0;
+    vector<string> deps, order_only;
+    int state = 0;              // 0 unknown, 1 in progress, 2 decided
+    bool rebuilt = false;
+};
+static std::map<string, Node> g;
+
+static void update(const string &name) {
+    Node &n = g[name];
+    if (n.state == 2) return;
+    n.state = 2;
+    if (!n.rule) return;                       // a plain file that exists
+    bool need = !n.exists || n.phony;
+    for (const string &d : n.deps) {
+        update(d);
+        const Node &x = g[d];
+        if (x.rebuilt || x.phony || x.mtime >= n.mtime) need = true;
+    }
+    for (const string &d : n.order_only) update(d);   // brought up to date, but never makes this target out of date
+    if (need) n.rebuilt = true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int f, r, p;
+    std::cin >> f;
+    for (int i = 0; i < f; i++) {
+        string name;
+        long long t;
+        std::cin >> name >> t;
+        g[name].exists = true;
+        g[name].mtime = t;
+    }
+    std::cin >> r;
+    string line;
+    std::getline(std::cin, line);
+    for (int i = 0; i < r; i++) {
+        std::getline(std::cin, line);
+        std::istringstream in(line);
+        string t, w;
+        in >> t;
+        t.pop_back();
+        Node &n = g[t];
+        n.rule = true;
+        bool oo = false;
+        while (in >> w) {
+            if (w == "|") { oo = true; continue; }
+            (oo ? n.order_only : n.deps).push_back(w);
+        }
+    }
+    std::cin >> p;
+    for (int i = 0; i < p; i++) { string x; std::cin >> x; g[x].phony = true; }
+    string goal;
+    std::cin >> goal;
+    update(goal);
+    bool any = false;
+    for (auto &[name, n] : g) if (n.rebuilt) std::cout << name << '\n', any = true;
+    if (!any) std::cout << "up to date\n";
+}
+=== mutants
+[["    bool need = !n.exists || n.phony;", "    bool need = n.phony;"], ["    for (const string &d : n.order_only) update(d);   // brought up to date, but never makes this target out of date\n", ""], ["    if (need) n.rebuilt = true;", "    if (need) n.rebuilt = !n.phony;"], ["x.mtime > n.mtime) need = true;", "x.mtime < n.mtime) need = true;"]]
+=== hints
+Memoize: each name is decided once. A recursive function "update(name)" first updates all dependencies, then decides about the name itself.
+---
+Once a recipe runs, its target counts as newer than every existing file, whatever times it had before. That is why one changed header can trigger a whole chain: object, library, executable.
+---
+A phony dependency makes its dependents run every time (the `FORCE` idiom). An order-only dependency (after `|`) is the opposite: it must exist, but its time never matters.
+=== editorial
+Depth-first with memoization:
+
+```
+update(t):
+  if decided(t): return
+  decided(t) = true
+  if no rule: return                      # a source file
+  for d in deps + order_only: update(d)
+  need = phony(t) or not exists(t)
+  for d in deps (normal only):
+      need |= rebuilt(d) or phony(d) or mtime(d) > mtime(t)
+  rebuilt(t) = need
+```
+
+The details that tests check: the comparison is strictly newer (equal times are up to date), a rebuilt dependency always propagates, phony dependencies always propagate, and order-only dependencies are updated but do not propagate. The classic uses: `obj.o: obj.c | builddir` creates the output directory without rebuilding every object whenever a file appears in it (which changes the directory's time), and `app: ... FORCE` with a phony `FORCE` reruns a recipe on every build.
+
+All answers come from GNU make run on files created with `touch -d` at the given times.
+=== gen
+function project(o) {
+  const files = [], rules = [];
+  const t = () => r.int(1, o.times);
+  const srcs = Array.from({ length: o.srcs }, (_, i) => `s${i}.c`), hdrs = Array.from({ length: o.hdrs }, (_, i) => `h${i}.h`);
+  for (const x of [...srcs, ...hdrs]) files.push([x, t()]);
+  const objs = [];
+  for (let i = 0; i < o.objs; i++) {
+    const name = `o${i}.o`, deps = [r.pick(srcs)];
+    for (let k = r.int(0, 3); k > 0; k--) deps.push(r.pick(hdrs));
+    if (i > 0 && r.int(0, 4) === 0) deps.push(r.pick(objs));        // a generated input
+    const oo = r.int(0, 3) === 0 ? ' | builddir' : '';
+    rules.push(`${name}: ${[...new Set(deps)].join(' ')}${oo}`);
+    if (r.int(0, 9) < o.exist) files.push([name, t()]);
+    objs.push(name);
+  }
+  const libs = [];
+  for (let i = 0; i < o.libs; i++) {
+    const name = `lib${i}.a`; const deps = [...new Set(Array.from({ length: r.int(1, 4) }, () => r.pick(objs)))];
+    rules.push(`${name}: ${deps.join(' ')}`); libs.push(name);
+    if (r.int(0, 9) < o.exist) files.push([name, t()]);
+  }
+  rules.push(`app: ${[...new Set([r.pick(objs), r.pick(objs), ...libs])].join(' ')}`);
+  if (r.int(0, 9) < o.exist) files.push(['app', t()]);
+  rules.push('builddir:');
+  if (r.int(0, 1)) files.push(['builddir', t()]);
+  const phony = ['all'];
+  rules.push(`all: app${r.int(0, 2) ? '' : ' check'}`);
+  rules.push(`check: app${r.int(0, 1) ? ' | lint' : ''}`); phony.push('check');
+  rules.push('lint:'); phony.push('lint');
+  if (r.int(0, 3) === 0) { rules.push(`stamp: ${r.pick(objs)} version`); rules.push('version:'); phony.push('version'); files.push(['stamp', t()]); rules[rules.length - 3] = rules[rules.length - 3]; rules.splice(rules.findIndex(x => x.startsWith('app:')), 1, rules.find(x => x.startsWith('app:')) + ' stamp'); }
+  return `${files.length}\n${files.map(([n, x]) => `${n} ${x}`).join('\n')}\n${rules.length}\n${rules.join('\n')}\n${phony.length}\n${phony.join(' ')}\n${r.pick(['all', 'all', 'app', 'check'])}\n`;
+}
+const tests = [
+`4
+main.c 10
+util.c 30
+util.h 20
+main.o 25
+4
+app: main.o util.o
+main.o: main.c util.h
+util.o: util.c util.h
+all: app
+1
+all
+all
+`,
+`2
+a.c 1
+a.o 1
+1
+a.o: a.c
+0
+a.o
+`,
+`5
+gen.py 5
+table.c 9
+table.o 9
+app 9
+out 1
+4
+table.c: gen.py
+table.o: table.c | out
+app: table.o
+out:
+0
+app
+`,
+`3
+x.c 1
+x.o 2
+app 3
+3
+x.o: x.c
+app: x.o FORCE
+FORCE:
+1
+FORCE
+app
+`,
+];
+for (let i = 0; i < 8; i++) tests.push(project({ srcs: r.int(1, 4), hdrs: r.int(1, 3), objs: r.int(1, 5), libs: r.int(0, 2), exist: 6, times: 20 }));
+for (let i = 0; i < 6; i++) tests.push(project({ srcs: 30, hdrs: 20, objs: 60, libs: 8, exist: 8, times: 50 }));
+tests.push(project({ srcs: 3000, hdrs: 500, objs: 6000, libs: 300, exist: 9, times: 1000 }));
+return tests;

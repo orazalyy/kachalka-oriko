@@ -1,0 +1,374 @@
+=== meta
+{"id": "dynlink", "title": "Who answers the call", "kg": 20, "ch": "09", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Simulate the Linux dynamic loader: in which order shared libraries are loaded, and which module's definition each call reaches at run time.
+
+**Input.** A sequence of modules. Each starts with `module NAME`; the executable is `app` and comes first, the others are shared libraries. A module may contain:
+
+- `needs L1 L2 ...`: its `DT_NEEDED` entries in order;
+- `def SYM [protected|hidden]`: it defines function `SYM` with that visibility (default if omitted);
+- `call LABEL SYM`: a function of this module calls `SYM`.
+
+An optional last line `preload L1 L2 ...` lists `LD_PRELOAD` libraries. Every module that is needed or preloaded is described. The executable exports all of its functions (it was linked with `-rdynamic`), and libraries are built with `-fPIC` and default options.
+
+**Rules.**
+
+1. **Load order**: the executable; then the preloaded libraries in order; then breadth-first over `needs`: the libraries needed by the first loaded module in order, then those needed by the second, and so on. A library already loaded is skipped. Cycles are allowed.
+2. **Lookup** of a call in module `M` to `SYM`:
+   - if `M` itself defines `SYM` as `protected` or `hidden`, the call stays inside `M`;
+   - otherwise the loader searches the modules in load order and takes the first one with a definition of `SYM` that is not `hidden` (this includes `M`'s own default definition, which can therefore be **interposed** by an earlier module).
+
+**Output.** First `load` followed by the modules in load order. Then, for the modules in load order and their calls in input order, a line `MODULE:LABEL -> SYM @ DEFINER` (or `@ undefined` if there is none; the tests always have a definition).
+
+Every expected answer was produced by building these modules as real shared libraries with GCC, running the program with `LD_PRELOAD`, and recording which function printed its module name.
+
+Limits: up to 500 modules, `10^4` lines.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Read the modules, compute the load order, resolve every call.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    // Read the modules, compute the load order, resolve every call.
+
+    return 0;
+}
+=== solution cpp
+#include <deque>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A module: the executable or a shared library.
+struct Def { string vis; };                              // default, protected, hidden
+struct Module {
+    vector<string> needed;
+    std::map<string, Def> defs;
+    vector<std::pair<string, string>> calls;             // (calling function, called symbol)
+};
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::map<string, Module> mods;
+    string line, cur;
+    vector<string> preload;
+    while (std::getline(std::cin, line)) {
+        std::istringstream in(line);
+        string kw;
+        in >> kw;
+        if (kw == "module") in >> cur, mods[cur];
+        else if (kw == "needs") for (string x; in >> x;) mods[cur].needed.push_back(x);
+        else if (kw == "def") { string name, vis = "default"; in >> name >> vis; mods[cur].defs[name] = {vis}; }
+        else if (kw == "call") { string from, to; in >> from >> to; mods[cur].calls.push_back({from, to}); }
+        else if (kw == "preload") for (string x; in >> x;) preload.push_back(x);
+    }
+    // Load order: the executable, LD_PRELOAD libraries, then NEEDED entries breadth-first, each once.
+    vector<string> order = {"app"};
+    std::set<string> seen = {"app"};
+    for (const string &p : preload) if (seen.insert(p).second) order.push_back(p);
+    for (size_t i = 0; i < order.size(); i++)
+        for (const string &n : mods[order[i]].needed)
+            if (seen.insert(n).second) order.push_back(n);
+    std::cout << "load";
+    for (const string &m : order) std::cout << ' ' << m;
+    std::cout << '\n';
+    // Resolve every call in load order of the calling module, in input order.
+    for (const string &m : order) {
+        for (auto &[from, to] : mods[m].calls) {
+            string where;
+            auto own = mods[m].defs.find(to);
+            if (own != mods[m].defs.end() && own->second.vis != "default") where = m;   // protected or hidden binds locally
+            else
+                for (const string &x : order) {
+                    auto d = mods[x].defs.find(to);
+                    if (d != mods[x].defs.end() && d->second.vis != "hidden") { where = x; break; }
+                }
+            std::cout << m << ':' << from << " -> " << to << " @ " << (where.empty() ? "undefined" : where) << '\n';
+        }
+    }
+}
+=== wrong WA cpp
+#include <deque>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A module: the executable or a shared library.
+struct Def { string vis; };                              // default, protected, hidden
+struct Module {
+    vector<string> needed;
+    std::map<string, Def> defs;
+    vector<std::pair<string, string>> calls;             // (calling function, called symbol)
+};
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::map<string, Module> mods;
+    string line, cur;
+    vector<string> preload;
+    while (std::getline(std::cin, line)) {
+        std::istringstream in(line);
+        string kw;
+        in >> kw;
+        if (kw == "module") in >> cur, mods[cur];
+        else if (kw == "needs") for (string x; in >> x;) mods[cur].needed.push_back(x);
+        else if (kw == "def") { string name, vis = "default"; in >> name >> vis; mods[cur].defs[name] = {vis}; }
+        else if (kw == "call") { string from, to; in >> from >> to; mods[cur].calls.push_back({from, to}); }
+        else if (kw == "preload") for (string x; in >> x;) preload.push_back(x);
+    }
+    // Load order: the executable, LD_PRELOAD libraries, then NEEDED entries breadth-first, each once.
+    vector<string> order = {"app"};
+    std::set<string> seen = {"app"};
+    for (const string &p : preload) if (seen.insert(p).second) order.push_back(p);
+    auto dfs = [&](auto &&self, const string &m) -> void {
+        for (const string &n : mods[m].needed) if (seen.insert(n).second) { order.push_back(n); self(self, n); }
+    };
+    for (size_t i = 0, e = order.size(); i < e; i++) dfs(dfs, order[i]);
+    std::cout << "load";
+    for (const string &m : order) std::cout << ' ' << m;
+    std::cout << '\n';
+    // Resolve every call in load order of the calling module, in input order.
+    for (const string &m : order) {
+        for (auto &[from, to] : mods[m].calls) {
+            string where;
+            auto own = mods[m].defs.find(to);
+            if (own != mods[m].defs.end() && own->second.vis != "default") where = m;   // protected or hidden binds locally
+            else
+                for (const string &x : order) {
+                    auto d = mods[x].defs.find(to);
+                    if (d != mods[x].defs.end() && d->second.vis != "hidden") { where = x; break; }
+                }
+            std::cout << m << ':' << from << " -> " << to << " @ " << (where.empty() ? "undefined" : where) << '\n';
+        }
+    }
+}
+=== wrong WA cpp
+#include <deque>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A module: the executable or a shared library.
+struct Def { string vis; };                              // default, protected, hidden
+struct Module {
+    vector<string> needed;
+    std::map<string, Def> defs;
+    vector<std::pair<string, string>> calls;             // (calling function, called symbol)
+};
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::map<string, Module> mods;
+    string line, cur;
+    vector<string> preload;
+    while (std::getline(std::cin, line)) {
+        std::istringstream in(line);
+        string kw;
+        in >> kw;
+        if (kw == "module") in >> cur, mods[cur];
+        else if (kw == "needs") for (string x; in >> x;) mods[cur].needed.push_back(x);
+        else if (kw == "def") { string name, vis = "default"; in >> name >> vis; mods[cur].defs[name] = {vis}; }
+        else if (kw == "call") { string from, to; in >> from >> to; mods[cur].calls.push_back({from, to}); }
+        else if (kw == "preload") for (string x; in >> x;) preload.push_back(x);
+    }
+    // Load order: the executable, LD_PRELOAD libraries, then NEEDED entries breadth-first, each once.
+    vector<string> order = {"app"};
+    std::set<string> seen = {"app"};
+    for (const string &p : preload) if (seen.insert(p).second) order.push_back(p);
+    for (size_t i = 0; i < order.size(); i++)
+        for (const string &n : mods[order[i]].needed)
+            if (seen.insert(n).second) order.push_back(n);
+    std::cout << "load";
+    for (const string &m : order) std::cout << ' ' << m;
+    std::cout << '\n';
+    // Resolve every call in load order of the calling module, in input order.
+    for (const string &m : order) {
+        for (auto &[from, to] : mods[m].calls) {
+            string where;
+            auto own = mods[m].defs.find(to);
+            if (own != mods[m].defs.end() && own->second.vis == "hidden") where = m;   // protected or hidden binds locally
+            else
+                for (const string &x : order) {
+                    auto d = mods[x].defs.find(to);
+                    if (d != mods[x].defs.end() && d->second.vis != "hidden") { where = x; break; }
+                }
+            std::cout << m << ':' << from << " -> " << to << " @ " << (where.empty() ? "undefined" : where) << '\n';
+        }
+    }
+}
+=== wrong WA cpp
+#include <deque>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A module: the executable or a shared library.
+struct Def { string vis; };                              // default, protected, hidden
+struct Module {
+    vector<string> needed;
+    std::map<string, Def> defs;
+    vector<std::pair<string, string>> calls;             // (calling function, called symbol)
+};
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::map<string, Module> mods;
+    string line, cur;
+    vector<string> preload;
+    while (std::getline(std::cin, line)) {
+        std::istringstream in(line);
+        string kw;
+        in >> kw;
+        if (kw == "module") in >> cur, mods[cur];
+        else if (kw == "needs") for (string x; in >> x;) mods[cur].needed.push_back(x);
+        else if (kw == "def") { string name, vis = "default"; in >> name >> vis; mods[cur].defs[name] = {vis}; }
+        else if (kw == "call") { string from, to; in >> from >> to; mods[cur].calls.push_back({from, to}); }
+        else if (kw == "preload") for (string x; in >> x;) preload.push_back(x);
+    }
+    // Load order: the executable, LD_PRELOAD libraries, then NEEDED entries breadth-first, each once.
+    vector<string> order = {"app"};
+    std::set<string> seen = {"app"};
+    for (size_t i = 0; i < order.size(); i++)
+        for (const string &n : mods[order[i]].needed)
+            if (seen.insert(n).second) order.push_back(n);
+    for (const string &p : preload) if (seen.insert(p).second) order.push_back(p);
+    std::cout << "load";
+    for (const string &m : order) std::cout << ' ' << m;
+    std::cout << '\n';
+    // Resolve every call in load order of the calling module, in input order.
+    for (const string &m : order) {
+        for (auto &[from, to] : mods[m].calls) {
+            string where;
+            auto own = mods[m].defs.find(to);
+            if (own != mods[m].defs.end() && own->second.vis != "default") where = m;   // protected or hidden binds locally
+            else
+                for (const string &x : order) {
+                    auto d = mods[x].defs.find(to);
+                    if (d != mods[x].defs.end() && d->second.vis != "hidden") { where = x; break; }
+                }
+            std::cout << m << ':' << from << " -> " << to << " @ " << (where.empty() ? "undefined" : where) << '\n';
+        }
+    }
+}
+=== mutants
+[["if (d != mods[x].defs.end() && d->second.vis != \"hidden\") { where = x; break; }", "if (d != mods[x].defs.end()) { where = x; break; }"], ["if (own != mods[m].defs.end() && own->second.vis != \"default\") where = m;", "if (own != mods[m].defs.end()) where = m;"], ["    for (const string &m : order) {\n        for (auto &[from, to] : mods[m].calls) {", "    for (auto &[m, mod] : mods) {\n        for (auto &[from, to] : mod.calls) {"]]
+=== hints
+The load order is a breadth-first search: keep a list that starts with the executable and the preloaded libraries, and walk it with an index, appending each not-yet-seen `needs` entry.
+---
+There is one global scope, searched in load order for every lookup. A module's own default-visibility definition is only one candidate among others, and the executable (and any preloaded library) come before everything.
+---
+`protected` and `hidden` both make calls from inside the module bind to the module's own definition; the difference is that a `protected` definition is still visible to other modules, a `hidden` one is not.
+=== editorial
+Two independent parts:
+
+- **Load order**: BFS from `[app] + preload`, each library once. Depth-first order looks plausible but is wrong: glibc loads all `NEEDED` entries of the executable before their own dependencies.
+- **Lookup**: for a call in `M` to `S`, if `M` defines `S` as protected or hidden, answer `M`. Otherwise scan the load order for the first module with a non-hidden definition.
+
+This is symbol interposition from the chapter on shared libraries: the executable's or an `LD_PRELOAD` library's definition wins even for calls a library makes to its own functions, unless the library made them protected or hidden (or was built with `-fno-semantic-interposition`, which the problem does not use). Every answer was checked by building real `.so` files with GCC and running them.
+=== gen
+const SYMS = ['f', 'g', 'h', 'log', 'init', 'name'];
+function program(o) {
+  const libs = Array.from({ length: o.libs }, (_, i) => o.libs > 26 ? `lib${i}` : `lib${String.fromCharCode(65 + i)}`);
+  const pre = o.preload ? ['libpre'] : [];
+  const all = ['app', ...libs, ...pre, 'libbase'];
+  const lines = [];
+  for (const m of all) {
+    lines.push(`module ${m}`);
+    if (m !== 'libbase' && !pre.includes(m)) {
+      const cand = libs.filter(x => x !== m);
+      const needs = [...new Set(Array.from({ length: r.int(m === 'app' ? 1 : 0, 3) }, () => r.pick(cand)).filter(Boolean))];
+      if (m === 'app') needs.push('libbase');
+      if (needs.length) lines.push(`needs ${needs.join(' ')}`);
+    }
+    if (m === 'libbase') { for (const s of SYMS) lines.push(`def ${s}`); continue; }
+    for (const s of SYMS) if (r.int(0, 99) < o.p) lines.push(`def ${s}${r.int(0, 3) === 0 ? ' ' + r.pick(['protected', 'hidden']) : ''}`);
+    for (let k = r.int(0, 3); k > 0; k--) lines.push(`call c${k} ${r.pick(SYMS)}`);
+  }
+  if (pre.length) lines.push(`preload ${pre.join(' ')}`);
+  return lines.join('\n') + '\n';
+}
+const tests = [
+`module app
+needs libgym
+call main report
+module libgym
+def report
+def gym_name
+call report gym_name
+`,
+`module app
+needs libgym
+def gym_name
+call main report
+module libgym
+def report
+def gym_name
+call report gym_name
+`,
+`module app
+needs libgym
+def gym_name
+call main report
+module libgym
+def report
+def gym_name protected
+call report gym_name
+`,
+`module app
+needs libA libB
+call main f
+module libA
+needs libC
+def g hidden
+call a1 g
+call a2 f
+module libB
+needs libC
+def f
+module libC
+def f
+def g
+call c1 g
+module libP
+def f
+preload libP
+`,
+];
+for (let i = 0; i < 12; i++) tests.push(program({ libs: r.int(1, 5), p: 40, preload: r.int(0, 2) === 0 }));
+for (let i = 0; i < 3; i++) tests.push(program({ libs: 20, p: 30, preload: true }));
+tests.push(program({ libs: 300, p: 30, preload: true }));
+return tests;

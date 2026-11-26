@@ -1,0 +1,653 @@
+=== meta
+{"id": "reloc", "title": "Patch the holes", "kg": 20, "ch": "06", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Be the second half of a static linker: lay out sections from several object files and apply their relocations.
+
+**Input.** The first line has two hexadecimal addresses: where the output `.text` and the output `.data` start. Then `N`, then `N` objects:
+
+    object NAME
+    section .text ALIGN SIZE
+    <SIZE bytes as hex digits, omitted when SIZE is 0>
+    section .data ALIGN SIZE
+    <bytes>
+    symbol NAME SECTION OFFSET global|local
+    reloc SECTION OFFSET TYPE SYMBOL ADDEND
+    end
+
+Every object has both sections (in this order), then any number of `symbol` and `reloc` lines. Global symbol names are unique across all objects; a local symbol is visible only in its object and wins over a global with the same name there. Relocated fields lie inside their section and do not overlap.
+
+**Layout.** Output `.text` consists of the input `.text` sections in object order, each placed at the next address that is a multiple of its `ALIGN`; output `.data` likewise. Gaps are filled with zero bytes (in the tests `.text` never has gaps). A symbol's address is its section's address plus its offset.
+
+**Relocations.** With `S` the symbol's address, `A` the addend, `P` the address of the field:
+
+| Type | Value | Field | Must fit |
+|---|---|---|---|
+| `R_X86_64_64` | `S + A` | 8 bytes | always fits |
+| `R_X86_64_32` | `S + A` | 4 bytes | unsigned 32-bit |
+| `R_X86_64_32S` | `S + A` | 4 bytes | signed 32-bit |
+| `R_X86_64_PC32`, `R_X86_64_PLT32` | `S + A - P` | 4 bytes | signed 32-bit |
+
+Values are computed in 64-bit two's complement and written little-endian over the old bytes.
+
+**Output.** If some relocation refers to a symbol defined nowhere, or its value does not fit, print every message `undefined reference to SYM` / `relocation truncated to fit: TYPE against SYM`, sorted, each once, and nothing else. Otherwise print `.text SIZE` and the output `.text` bytes as hex, 32 bytes per line; the same for `.data`; then every global symbol with its address in hex (lowercase, no leading zeros), sorted by name.
+
+All answers were checked by assembling the objects with `as` (using `.reloc`) and linking them with GNU `ld` and a linker script.
+
+Limits: up to 2000 objects, sections up to 4096 bytes, `2 * 10^5` lines in total, addresses below `2^63`.
+=== starter c
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Read the objects, lay out .text and .data, apply relocations, print the result.
+
+    return 0;
+}
+=== starter cpp
+#include <cstdint>
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    // Read the objects, lay out .text and .data, apply relocations, print the result.
+
+    return 0;
+}
+=== solution cpp
+#include <cstdint>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Sec { uint64_t align = 1; vector<uint8_t> bytes; uint64_t addr = 0; };
+struct Sym { string name; int sec; uint64_t off; bool global; };
+struct Rel { int sec; uint64_t off; string type, sym; int64_t addend; };
+struct Obj { Sec sec[2]; vector<Sym> syms; vector<Rel> rels; };
+
+static int sec_index(const string &s) { return s == ".text" ? 0 : 1; }
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    uint64_t base[2];
+    std::cin >> std::hex >> base[0] >> base[1] >> std::dec;
+    int n;
+    std::cin >> n;
+    vector<Obj> objs(n);
+    for (Obj &o : objs) {
+        string w, name;
+        std::cin >> w >> name;                         // object NAME
+        for (string kw; std::cin >> kw && kw != "end";) {
+            if (kw == "section") {
+                string s, hex;
+                uint64_t align, size;
+                std::cin >> s >> align >> size;
+                Sec &x = o.sec[sec_index(s)];
+                x.align = align;
+                if (size) std::cin >> hex;
+                for (uint64_t i = 0; i < size; i++) x.bytes.push_back((uint8_t)std::stoi(hex.substr(2 * i, 2), nullptr, 16));
+            } else if (kw == "symbol") {
+                Sym y;
+                string s, kind;
+                std::cin >> y.name >> s >> y.off >> kind;
+                y.sec = sec_index(s);
+                y.global = kind == "global";
+                o.syms.push_back(y);
+            } else {
+                Rel r;
+                string s;
+                std::cin >> s >> r.off >> r.type >> r.sym >> r.addend;
+                r.sec = sec_index(s);
+                o.rels.push_back(r);
+            }
+        }
+    }
+    // Layout: each output section starts at its base; input sections follow in order, aligned.
+    vector<uint8_t> out[2];
+    for (int s = 0; s < 2; s++) {
+        uint64_t at = base[s];
+        for (Obj &o : objs) {
+            Sec &x = o.sec[s];
+            at = (at + x.align - 1) / x.align * x.align;
+            x.addr = at;
+            at += x.bytes.size();
+        }
+    }
+    std::map<string, uint64_t> global;
+    for (Obj &o : objs)
+        for (Sym &y : o.syms)
+            if (y.global) global[y.name] = o.sec[y.sec].addr + y.off;
+    std::set<string> errors;
+    for (Obj &o : objs) {
+        std::map<string, uint64_t> local;
+        for (Sym &y : o.syms) if (!y.global) local[y.name] = o.sec[y.sec].addr + y.off;
+        for (Rel &r : o.rels) {
+            uint64_t S;
+            if (local.count(r.sym)) S = local[r.sym];
+            else if (global.count(r.sym)) S = global[r.sym];
+            else { errors.insert("undefined reference to " + r.sym); continue; }
+            Sec &x = o.sec[r.sec];
+            uint64_t P = x.addr + r.off, v = S + (uint64_t)r.addend;
+            int width = 4;
+            bool fits = true;
+            if (r.type == "R_X86_64_64") width = 8;
+            else if (r.type == "R_X86_64_32") fits = v <= 0xffffffffULL;
+            else if (r.type == "R_X86_64_32S") fits = (int64_t)v >= INT32_MIN && (int64_t)v <= INT32_MAX;
+            else {                                          // PC32, PLT32
+                v -= P;
+                fits = (int64_t)v >= INT32_MIN && (int64_t)v <= INT32_MAX;
+            }
+            if (!fits) { errors.insert("relocation truncated to fit: " + r.type + " against " + r.sym); continue; }
+            for (int i = 0; i < width; i++) x.bytes[r.off + i] = (uint8_t)(v >> (8 * i));
+        }
+    }
+    if (!errors.empty()) {
+        for (const string &e : errors) std::cout << e << '\n';
+        return 0;
+    }
+    const char *names[2] = {".text", ".data"};
+    for (int s = 0; s < 2; s++) {
+        vector<uint8_t> img;
+        for (Obj &o : objs) {
+            Sec &x = o.sec[s];
+            img.resize(x.addr - base[s], 0);
+            img.insert(img.end(), x.bytes.begin(), x.bytes.end());
+        }
+        std::printf("%s %zu\n", names[s], img.size());
+        for (size_t i = 0; i < img.size(); i += 32) {
+            for (size_t k = i; k < img.size() && k < i + 32; k++) std::printf("%02x", img[k]);
+            std::printf("\n");
+        }
+    }
+    for (auto &[name, a] : global) std::printf("%s %llx\n", name.c_str(), (unsigned long long)a);
+}
+=== wrong WA cpp
+#include <cstdint>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Sec { uint64_t align = 1; vector<uint8_t> bytes; uint64_t addr = 0; };
+struct Sym { string name; int sec; uint64_t off; bool global; };
+struct Rel { int sec; uint64_t off; string type, sym; int64_t addend; };
+struct Obj { Sec sec[2]; vector<Sym> syms; vector<Rel> rels; };
+
+static int sec_index(const string &s) { return s == ".text" ? 0 : 1; }
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    uint64_t base[2];
+    std::cin >> std::hex >> base[0] >> base[1] >> std::dec;
+    int n;
+    std::cin >> n;
+    vector<Obj> objs(n);
+    for (Obj &o : objs) {
+        string w, name;
+        std::cin >> w >> name;                         // object NAME
+        for (string kw; std::cin >> kw && kw != "end";) {
+            if (kw == "section") {
+                string s, hex;
+                uint64_t align, size;
+                std::cin >> s >> align >> size;
+                Sec &x = o.sec[sec_index(s)];
+                x.align = align;
+                if (size) std::cin >> hex;
+                for (uint64_t i = 0; i < size; i++) x.bytes.push_back((uint8_t)std::stoi(hex.substr(2 * i, 2), nullptr, 16));
+            } else if (kw == "symbol") {
+                Sym y;
+                string s, kind;
+                std::cin >> y.name >> s >> y.off >> kind;
+                y.sec = sec_index(s);
+                y.global = kind == "global";
+                o.syms.push_back(y);
+            } else {
+                Rel r;
+                string s;
+                std::cin >> s >> r.off >> r.type >> r.sym >> r.addend;
+                r.sec = sec_index(s);
+                o.rels.push_back(r);
+            }
+        }
+    }
+    // Layout: each output section starts at its base; input sections follow in order, aligned.
+    vector<uint8_t> out[2];
+    for (int s = 0; s < 2; s++) {
+        uint64_t at = base[s];
+        for (Obj &o : objs) {
+            Sec &x = o.sec[s];
+            at = (at + x.align - 1) / x.align * x.align;
+            x.addr = at;
+            at += x.bytes.size();
+        }
+    }
+    std::map<string, uint64_t> global;
+    for (Obj &o : objs)
+        for (Sym &y : o.syms)
+            if (y.global) global[y.name] = o.sec[y.sec].addr + y.off;
+    std::set<string> errors;
+    for (Obj &o : objs) {
+        std::map<string, uint64_t> local;
+        for (Sym &y : o.syms) if (!y.global) local[y.name] = o.sec[y.sec].addr + y.off;
+        for (Rel &r : o.rels) {
+            uint64_t S;
+            if (local.count(r.sym)) S = local[r.sym];
+            else if (global.count(r.sym)) S = global[r.sym];
+            else { errors.insert("undefined reference to " + r.sym); continue; }
+            Sec &x = o.sec[r.sec];
+            uint64_t P = x.addr + r.off, v = S + (uint64_t)r.addend;
+            int width = 4;
+            bool fits = true;
+            if (r.type == "R_X86_64_64") width = 8;
+            else if (r.type == "R_X86_64_32") fits = v <= 0xffffffffULL;
+            else if (r.type == "R_X86_64_32S") fits = (int64_t)v >= INT32_MIN && (int64_t)v <= INT32_MAX;
+            else {                                          // PC32, PLT32
+                fits = (int64_t)v >= INT32_MIN && (int64_t)v <= INT32_MAX;
+            }
+            if (!fits) { errors.insert("relocation truncated to fit: " + r.type + " against " + r.sym); continue; }
+            for (int i = 0; i < width; i++) x.bytes[r.off + i] = (uint8_t)(v >> (8 * i));
+        }
+    }
+    if (!errors.empty()) {
+        for (const string &e : errors) std::cout << e << '\n';
+        return 0;
+    }
+    const char *names[2] = {".text", ".data"};
+    for (int s = 0; s < 2; s++) {
+        vector<uint8_t> img;
+        for (Obj &o : objs) {
+            Sec &x = o.sec[s];
+            img.resize(x.addr - base[s], 0);
+            img.insert(img.end(), x.bytes.begin(), x.bytes.end());
+        }
+        std::printf("%s %zu\n", names[s], img.size());
+        for (size_t i = 0; i < img.size(); i += 32) {
+            for (size_t k = i; k < img.size() && k < i + 32; k++) std::printf("%02x", img[k]);
+            std::printf("\n");
+        }
+    }
+    for (auto &[name, a] : global) std::printf("%s %llx\n", name.c_str(), (unsigned long long)a);
+}
+=== wrong WA cpp
+#include <cstdint>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Sec { uint64_t align = 1; vector<uint8_t> bytes; uint64_t addr = 0; };
+struct Sym { string name; int sec; uint64_t off; bool global; };
+struct Rel { int sec; uint64_t off; string type, sym; int64_t addend; };
+struct Obj { Sec sec[2]; vector<Sym> syms; vector<Rel> rels; };
+
+static int sec_index(const string &s) { return s == ".text" ? 0 : 1; }
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    uint64_t base[2];
+    std::cin >> std::hex >> base[0] >> base[1] >> std::dec;
+    int n;
+    std::cin >> n;
+    vector<Obj> objs(n);
+    for (Obj &o : objs) {
+        string w, name;
+        std::cin >> w >> name;                         // object NAME
+        for (string kw; std::cin >> kw && kw != "end";) {
+            if (kw == "section") {
+                string s, hex;
+                uint64_t align, size;
+                std::cin >> s >> align >> size;
+                Sec &x = o.sec[sec_index(s)];
+                x.align = align;
+                if (size) std::cin >> hex;
+                for (uint64_t i = 0; i < size; i++) x.bytes.push_back((uint8_t)std::stoi(hex.substr(2 * i, 2), nullptr, 16));
+            } else if (kw == "symbol") {
+                Sym y;
+                string s, kind;
+                std::cin >> y.name >> s >> y.off >> kind;
+                y.sec = sec_index(s);
+                y.global = kind == "global";
+                o.syms.push_back(y);
+            } else {
+                Rel r;
+                string s;
+                std::cin >> s >> r.off >> r.type >> r.sym >> r.addend;
+                r.sec = sec_index(s);
+                o.rels.push_back(r);
+            }
+        }
+    }
+    // Layout: each output section starts at its base; input sections follow in order, aligned.
+    vector<uint8_t> out[2];
+    for (int s = 0; s < 2; s++) {
+        uint64_t at = base[s];
+        for (Obj &o : objs) {
+            Sec &x = o.sec[s];
+            x.addr = at;
+            at += x.bytes.size();
+        }
+    }
+    std::map<string, uint64_t> global;
+    for (Obj &o : objs)
+        for (Sym &y : o.syms)
+            if (y.global) global[y.name] = o.sec[y.sec].addr + y.off;
+    std::set<string> errors;
+    for (Obj &o : objs) {
+        std::map<string, uint64_t> local;
+        for (Sym &y : o.syms) if (!y.global) local[y.name] = o.sec[y.sec].addr + y.off;
+        for (Rel &r : o.rels) {
+            uint64_t S;
+            if (local.count(r.sym)) S = local[r.sym];
+            else if (global.count(r.sym)) S = global[r.sym];
+            else { errors.insert("undefined reference to " + r.sym); continue; }
+            Sec &x = o.sec[r.sec];
+            uint64_t P = x.addr + r.off, v = S + (uint64_t)r.addend;
+            int width = 4;
+            bool fits = true;
+            if (r.type == "R_X86_64_64") width = 8;
+            else if (r.type == "R_X86_64_32") fits = v <= 0xffffffffULL;
+            else if (r.type == "R_X86_64_32S") fits = (int64_t)v >= INT32_MIN && (int64_t)v <= INT32_MAX;
+            else {                                          // PC32, PLT32
+                v -= P;
+                fits = (int64_t)v >= INT32_MIN && (int64_t)v <= INT32_MAX;
+            }
+            if (!fits) { errors.insert("relocation truncated to fit: " + r.type + " against " + r.sym); continue; }
+            for (int i = 0; i < width; i++) x.bytes[r.off + i] = (uint8_t)(v >> (8 * i));
+        }
+    }
+    if (!errors.empty()) {
+        for (const string &e : errors) std::cout << e << '\n';
+        return 0;
+    }
+    const char *names[2] = {".text", ".data"};
+    for (int s = 0; s < 2; s++) {
+        vector<uint8_t> img;
+        for (Obj &o : objs) {
+            Sec &x = o.sec[s];
+            img.resize(x.addr - base[s], 0);
+            img.insert(img.end(), x.bytes.begin(), x.bytes.end());
+        }
+        std::printf("%s %zu\n", names[s], img.size());
+        for (size_t i = 0; i < img.size(); i += 32) {
+            for (size_t k = i; k < img.size() && k < i + 32; k++) std::printf("%02x", img[k]);
+            std::printf("\n");
+        }
+    }
+    for (auto &[name, a] : global) std::printf("%s %llx\n", name.c_str(), (unsigned long long)a);
+}
+=== wrong WA cpp
+#include <cstdint>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Sec { uint64_t align = 1; vector<uint8_t> bytes; uint64_t addr = 0; };
+struct Sym { string name; int sec; uint64_t off; bool global; };
+struct Rel { int sec; uint64_t off; string type, sym; int64_t addend; };
+struct Obj { Sec sec[2]; vector<Sym> syms; vector<Rel> rels; };
+
+static int sec_index(const string &s) { return s == ".text" ? 0 : 1; }
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    uint64_t base[2];
+    std::cin >> std::hex >> base[0] >> base[1] >> std::dec;
+    int n;
+    std::cin >> n;
+    vector<Obj> objs(n);
+    for (Obj &o : objs) {
+        string w, name;
+        std::cin >> w >> name;                         // object NAME
+        for (string kw; std::cin >> kw && kw != "end";) {
+            if (kw == "section") {
+                string s, hex;
+                uint64_t align, size;
+                std::cin >> s >> align >> size;
+                Sec &x = o.sec[sec_index(s)];
+                x.align = align;
+                if (size) std::cin >> hex;
+                for (uint64_t i = 0; i < size; i++) x.bytes.push_back((uint8_t)std::stoi(hex.substr(2 * i, 2), nullptr, 16));
+            } else if (kw == "symbol") {
+                Sym y;
+                string s, kind;
+                std::cin >> y.name >> s >> y.off >> kind;
+                y.sec = sec_index(s);
+                y.global = kind == "global";
+                o.syms.push_back(y);
+            } else {
+                Rel r;
+                string s;
+                std::cin >> s >> r.off >> r.type >> r.sym >> r.addend;
+                r.sec = sec_index(s);
+                o.rels.push_back(r);
+            }
+        }
+    }
+    // Layout: each output section starts at its base; input sections follow in order, aligned.
+    vector<uint8_t> out[2];
+    for (int s = 0; s < 2; s++) {
+        uint64_t at = base[s];
+        for (Obj &o : objs) {
+            Sec &x = o.sec[s];
+            at = (at + x.align - 1) / x.align * x.align;
+            x.addr = at;
+            at += x.bytes.size();
+        }
+    }
+    std::map<string, uint64_t> global;
+    for (Obj &o : objs)
+        for (Sym &y : o.syms)
+            if (y.global) global[y.name] = o.sec[y.sec].addr + y.off;
+    std::set<string> errors;
+    for (Obj &o : objs) {
+        std::map<string, uint64_t> local;
+        for (Sym &y : o.syms) if (!y.global) local[y.name] = o.sec[y.sec].addr + y.off;
+        for (Rel &r : o.rels) {
+            uint64_t S;
+            if (local.count(r.sym)) S = local[r.sym];
+            else if (global.count(r.sym)) S = global[r.sym];
+            else { errors.insert("undefined reference to " + r.sym); continue; }
+            Sec &x = o.sec[r.sec];
+            uint64_t P = x.addr + r.off, v = S + (uint64_t)r.addend;
+            int width = 4;
+            bool fits = true;
+            if (r.type == "R_X86_64_64") width = 8;
+            else if (r.type == "R_X86_64_32") fits = (int64_t)v >= INT32_MIN && (int64_t)v <= INT32_MAX;
+            else if (r.type == "R_X86_64_32S") fits = (int64_t)v >= INT32_MIN && (int64_t)v <= INT32_MAX;
+            else {                                          // PC32, PLT32
+                v -= P;
+                fits = (int64_t)v >= INT32_MIN && (int64_t)v <= INT32_MAX;
+            }
+            if (!fits) { errors.insert("relocation truncated to fit: " + r.type + " against " + r.sym); continue; }
+            for (int i = 0; i < width; i++) x.bytes[r.off + i] = (uint8_t)(v >> (8 * i));
+        }
+    }
+    if (!errors.empty()) {
+        for (const string &e : errors) std::cout << e << '\n';
+        return 0;
+    }
+    const char *names[2] = {".text", ".data"};
+    for (int s = 0; s < 2; s++) {
+        vector<uint8_t> img;
+        for (Obj &o : objs) {
+            Sec &x = o.sec[s];
+            img.resize(x.addr - base[s], 0);
+            img.insert(img.end(), x.bytes.begin(), x.bytes.end());
+        }
+        std::printf("%s %zu\n", names[s], img.size());
+        for (size_t i = 0; i < img.size(); i += 32) {
+            for (size_t k = i; k < img.size() && k < i + 32; k++) std::printf("%02x", img[k]);
+            std::printf("\n");
+        }
+    }
+    for (auto &[name, a] : global) std::printf("%s %llx\n", name.c_str(), (unsigned long long)a);
+}
+=== mutants
+[["            for (int i = 0; i < width; i++) x.bytes[r.off + i] = (uint8_t)(v >> (8 * i));", "            for (int i = 0; i < width; i++) x.bytes[r.off + i] = (uint8_t)(v >> (8 * (width - 1 - i)));"], ["            if (local.count(r.sym)) S = local[r.sym];\n            else if (global.count(r.sym)) S = global[r.sym];", "            if (global.count(r.sym)) S = global[r.sym];\n            else if (local.count(r.sym)) S = local[r.sym];"], ["            if (r.type == \"R_X86_64_64\") width = 8;", "            if (r.type == \"R_X86_64_64\") width = 4;"], ["                fits = (int64_t)v >= INT32_MIN && (int64_t)v <= INT32_MAX;\n            }", "                fits = true;\n            }"], ["            img.resize(x.addr - base[s], 0);", "            img.resize(img.size(), 0);"]]
+=== hints
+First lay out everything (addresses of all input sections), then build the global symbol table, then apply relocations object by object with that object's local symbols in front.
+---
+Do all arithmetic in `uint64_t` and decide "fits" on the signed or unsigned interpretation only at the end. `S + A` with a negative addend is just unsigned wraparound.
+---
+For PC-relative types `P` is the address of the 4-byte field itself, not of the instruction. That is why compilers emit addend `-4` for `call` and `%rip`-relative loads.
+=== editorial
+Three passes:
+
+1. **Layout.** For each output section, walk the objects in order: `addr = align_up(cursor, align)`, `cursor = addr + size`.
+2. **Symbols.** Global map name → address; for each object, a local map that shadows it.
+3. **Relocations.** For each relocation: resolve `S` (local first), compute `S + A` or `S + A - P` in 64 bits, check the range for the type, and write 4 or 8 bytes little-endian.
+
+The ranges are where the chapter's lessons show up: `R_X86_64_32` works only for addresses below 4 GiB (classic non-PIE code), `R_X86_64_32S` for addresses within ±2 GiB of zero (kernel and small code models), and PC-relative relocations for targets within ±2 GiB of the instruction, which is why a huge `.data` far away from `.text` gives "relocation truncated to fit" and needs `-mcmodel=medium` or `large`.
+
+Every test was assembled with `.reloc` directives and linked with GNU `ld`; ld prints only the first few overflow messages, while this problem asks for all of them.
+=== gen
+const TYPES = ['R_X86_64_64', 'R_X86_64_32', 'R_X86_64_32S', 'R_X86_64_PC32', 'R_X86_64_PLT32'];
+const hex = n => Array.from({ length: n }, () => r.int(0, 255).toString(16).padStart(2, '0')).join('');
+function program(o) {
+  const objs = [], globals = [];
+  let gno = 0;
+  for (let i = 0; i < o.objs; i++) {
+    const sec = [0, 1].map(k => {
+      if (k === 0) return { align: r.pick([1, 4, 16]), size: 16 * r.int(0, Math.ceil(o.size / 16)) };   // .text never needs padding
+      return { align: r.pick([1, 2, 4, 8, 16, 32]), size: r.int(0, o.size) };
+    });
+    const syms = [];
+    for (let k = r.int(0, o.syms); k > 0; k--) {
+      const s = r.int(0, 1); if (!sec[s].size) continue;
+      const global = r.int(0, 2) > 0;
+      const name = global ? `g${gno++}` : `l${r.int(0, 3)}`;
+      if (!global && syms.some(x => x.name === name)) continue;
+      syms.push({ name, s, off: r.int(0, sec[s].size - 1), global });
+      if (global) globals.push(name);
+    }
+    objs.push({ sec, syms });
+  }
+  // relocations, after all globals are known
+  for (const ob of objs) {
+    ob.rels = [];
+    for (const s of [0, 1]) {
+      const size = ob.sec[s].size, used = new Array(size).fill(false);
+      for (let k = r.int(0, o.rels); k > 0; k--) {
+        const type = r.pick(TYPES), w = type === 'R_X86_64_64' ? 8 : 4;
+        if (size < w) continue;
+        const off = r.int(0, size - w);
+        if (used.slice(off, off + w).some(Boolean)) continue;
+        for (let j = off; j < off + w; j++) used[j] = true;
+        const locals = ob.syms.filter(x => !x.global).map(x => x.name);
+        const roll = r.int(0, 99);
+        const sym = roll < o.undef ? `missing${r.int(0, 2)}` : roll < 40 && locals.length ? r.pick(locals) : globals.length ? r.pick(globals) : `missing0`;
+        ob.rels.push({ s, off, type, sym, addend: r.int(0, 3) ? r.int(-16, 16) : r.pick([-2147483648, 2147483647, -4]) });
+      }
+    }
+  }
+  const text = objs.map((ob, i) => {
+    let t = `object o${i}.o\n`;
+    for (const s of [0, 1]) { const x = ob.sec[s]; t += `section ${s ? '.data' : '.text'} ${x.align} ${x.size}\n`; if (x.size) t += hex(x.size) + '\n'; }
+    for (const y of ob.syms) t += `symbol ${y.name} ${y.s ? '.data' : '.text'} ${y.off} ${y.global ? 'global' : 'local'}\n`;
+    for (const rl of ob.rels) t += `reloc ${rl.s ? '.data' : '.text'} ${rl.off} ${rl.type} ${rl.sym} ${rl.addend}\n`;
+    return t + 'end\n';
+  }).join('');
+  return `${o.bases}\n${objs.length}\n${text}`;
+}
+const tests = [
+`401000 600000
+2
+object a.o
+section .text 16 16
+e800000000488b05000000004831c0c3
+section .data 8 8
+0000000000000000
+symbol main .text 0 global
+symbol table .data 0 local
+reloc .text 1 R_X86_64_PLT32 helper -4
+reloc .text 8 R_X86_64_PC32 counter -4
+reloc .data 0 R_X86_64_64 main 0
+end
+object b.o
+section .text 4 16
+31c0c3cccccccccccccccccccccccccc
+section .data 4 4
+2a000000
+symbol helper .text 0 global
+symbol counter .data 0 global
+end
+`,
+`401000 600000
+1
+object only.o
+section .text 1 1
+c3
+section .data 1 0
+end
+`,
+`401000 100000000
+1
+object far.o
+section .text 1 16
+00000000000000000000000000000000
+section .data 8 8
+0000000000000000
+symbol x .data 0 global
+reloc .text 0 R_X86_64_32 x 0
+reloc .text 4 R_X86_64_32S x 0
+reloc .text 8 R_X86_64_PC32 x 0
+end
+`,
+`401000 600000
+1
+object u.o
+section .text 1 8
+0000000000000000
+section .data 1 0
+reloc .text 0 R_X86_64_PC32 nowhere -4
+reloc .text 4 R_X86_64_32 nowhere 0
+end
+`,
+];
+tests.push(`401000 600000
+2
+object a.o
+section .text 16 16
+00000000000000000000000000000000
+section .data 1 0
+symbol helper .text 12 local
+reloc .text 0 R_X86_64_32 helper 0
+reloc .text 4 R_X86_64_PC32 helper -4
+end
+object b.o
+section .text 16 16
+c3000000000000000000000000000000
+section .data 8 8
+0000000000000000
+symbol helper .text 0 global
+reloc .data 0 R_X86_64_64 helper 0
+end
+`);
+const bases = () => r.pick(['401000 600000', '401000 600000', '1000 2000', '401000 7fff0000', '401000 80000000', '401000 100000000', 'ffffff00 400000']);
+for (let i = 0; i < 10; i++) tests.push(program({ objs: r.int(1, 5), size: 40, syms: 4, rels: 4, undef: 3, bases: bases() }));
+for (let i = 0; i < 4; i++) tests.push(program({ objs: 60, size: 200, syms: 10, rels: 12, undef: 0, bases: '401000 600000' }));
+tests.push(program({ objs: 2000, size: 300, syms: 8, rels: 20, undef: 0, bases: '401000 10000000' }));
+return tests;

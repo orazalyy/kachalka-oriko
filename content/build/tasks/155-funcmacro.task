@@ -1,0 +1,960 @@
+=== meta
+{"id": "funcmacro", "title": "Macro expansion engine", "kg": 15, "ch": "03", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Expand C macros exactly as GCC's preprocessor does, including function-like macros, `#`, `##`, argument pre-expansion and rescanning.
+
+**Input.** A line with `D`, then `D` definitions in the form `#define NAME body` or `#define NAME(p1, p2, ...) body` (no space before `(`; possibly no parameters). Then a line with `Q`, then `Q` text lines. Each text line ends with `;`, and no macro call spans two lines.
+
+Tokens are identifiers, numbers (a digit followed by letters, digits and `.`), the punctuators `( ) , + * ;`, and in bodies also `#` and `##`. Every call has the right number of arguments, `#` is always followed by a parameter, every `##` produces a valid token, and there is no `__VA_ARGS__`.
+
+**Expansion** (C standard, 6.10.3):
+
+1. An object-like macro is replaced by its body. A function-like macro is expanded only if the next token is `(`; its arguments are split at commas not nested in parentheses.
+2. In the body, a parameter preceded by `#` becomes a string literal of the argument's spelling: the argument's tokens separated by one space where there was whitespace between them where the argument was written, nothing otherwise; `"` and `\` inside are escaped with `\`. An empty argument gives `""`.
+3. A parameter next to `##` is replaced by the argument's tokens as written; an empty argument counts as an invisible placeholder. Every other parameter is replaced by the argument **fully macro-expanded first**, on its own.
+4. Each `##` glues the token before it and the token after it into one token; with a placeholder on either side, the other side is the result.
+5. The result is **rescanned** together with the rest of the line. While the replacement of macro `M` is being rescanned, `M` is disabled, and any `M` met there is marked so that it is never expanded later, anywhere. A function-like macro name at the end of a replacement can take its `(` and arguments from the text that follows.
+
+**Output.** For each text line, the resulting tokens separated by single spaces.
+
+All answers were checked token by token against `gcc -E`.
+
+Limits: `D <= 100`, `Q <= 300`, each line up to 1000 characters, each output line up to `10^5` tokens.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Read the definitions, then expand every text line.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    // Read the definitions, then expand every text line.
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <map>
+#include <memory>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Tok {
+    string s;
+    bool painted = false;     // can never be expanded again
+    bool space = false;       // whitespace before it in the source (for #)
+};
+using Toks = vector<Tok>;
+
+struct Macro {
+    bool func = false;
+    vector<string> params;
+    Toks body;
+};
+static std::map<string, Macro> macros;
+
+static bool ident(const string &s) { return !s.empty() && (isalpha((unsigned char)s[0]) || s[0] == '_'); }
+
+static Toks lex(const string &line) {
+    Toks t;
+    bool ws = false;
+    for (size_t i = 0; i < line.size();) {
+        char c = line[i];
+        if (c == ' ') { i++; ws = true; continue; }
+        size_t j = i + 1;
+        if (isalnum((unsigned char)c) || c == '_') {
+            while (j < line.size() && (isalnum((unsigned char)line[j]) || line[j] == '_' || line[j] == '.')) j++;
+        } else if (c == '"') {
+            while (line[j] != '"') j += line[j] == '\\' ? 2 : 1;
+            j++;
+        } else if (c == '#' && j < line.size() && line[j] == '#') j++;
+        t.push_back({line.substr(i, j - i), false, ws});
+        ws = false;
+        i = j;
+    }
+    return t;
+}
+
+// The token source: a stack of expansion contexts over the line's tokens.
+struct Ctx { string macro; Toks toks; size_t pos = 0; };
+
+struct Expander {
+    vector<Ctx> st;
+    std::multiset<string> disabled;
+
+    bool next(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos++];
+        return true;
+    }
+    // Look at the next token without consuming it; contexts that end are popped (as GCC does).
+    bool peek(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos];
+        return true;
+    }
+    void push(const string &m, Toks t) {
+        if (!m.empty()) disabled.insert(m);
+        st.push_back({m, std::move(t), 0});
+    }
+    Toks run() {
+        Toks out;
+        Tok t;
+        while (next(t)) {
+            if (t.painted || !ident(t.s) || !macros.count(t.s)) { out.push_back(t); continue; }
+            if (disabled.count(t.s)) { t.painted = true; out.push_back(t); continue; }
+            const Macro &m = macros[t.s];
+            if (!m.func) { push(t.s, substitute(m, {})); continue; }
+            Tok la;
+            if (!peek(la) || la.s != "(") { out.push_back(t); continue; }
+            next(la);
+            vector<Toks> args(1);
+            int depth = 0;
+            for (Tok a; next(a);) {
+                if (a.s == "(") depth++;
+                else if (a.s == ")") { if (depth == 0) break; depth--; }
+                else if (a.s == "," && depth == 0) { args.emplace_back(); continue; }
+                args.back().push_back(a);
+            }
+            if (m.params.empty() && args.size() == 1 && args[0].empty()) args.clear();
+            if (args.size() < m.params.size()) args.resize(m.params.size());   // invalid input: missing arguments are empty
+            push(t.s, substitute(m, args));
+        }
+        return out;
+    }
+    Toks expand_arg(const Toks &a) {
+        Expander e;
+        e.disabled = disabled;
+        e.push("", a);
+        return e.run();
+    }
+    Toks substitute(const Macro &m, const vector<Toks> &args);
+};
+
+static string stringize(const Toks &a) {
+    string r = "\"";
+    for (size_t i = 0; i < a.size(); i++) {
+        if (i && a[i].space) r += ' ';
+        for (char c : a[i].s) { if (c == '"' || c == '\\') r += '\\'; r += c; }
+    }
+    return r + "\"";
+}
+
+Toks Expander::substitute(const Macro &m, const vector<Toks> &args) {
+    auto param = [&](const string &s) -> int {
+        for (size_t i = 0; i < m.params.size(); i++) if (m.params[i] == s) return (int)i;
+        return -1;
+    };
+    static const string PASTE = "\x02", PM = "\x01";    // a paste operator and a placemarker
+    const Toks &b = m.body;
+    Toks seq;
+    for (size_t i = 0; i < b.size(); i++) {
+        if (b[i].s == "##") { seq.push_back({PASTE}); continue; }
+        if (m.func && b[i].s == "#" && i + 1 < b.size() && param(b[i + 1].s) >= 0) {
+            seq.push_back({stringize(args[param(b[i + 1].s)]), false, b[i].space});
+            i++;
+            continue;
+        }
+        int k = m.func ? param(b[i].s) : -1;
+        if (k < 0) { seq.push_back(b[i]); continue; }
+        bool raw = (i > 0 && b[i - 1].s == "##") || (i + 1 < b.size() && b[i + 1].s == "##");
+        if (raw) {
+            if (args[k].empty()) seq.push_back({PM});
+            else { size_t at = seq.size(); seq.insert(seq.end(), args[k].begin(), args[k].end()); seq[at].space = b[i].space; }
+        } else {
+            Toks e = expand_arg(args[k]);
+            if (!e.empty()) e[0].space = b[i].space;   // the argument takes the spacing of the parameter
+            seq.insert(seq.end(), e.begin(), e.end());
+        }
+    }
+    Toks res;
+    for (size_t i = 0; i < seq.size(); i++) {
+        if (seq[i].s != PASTE) { res.push_back(seq[i]); continue; }
+        Tok lhs = res.back(), rhs = seq[++i];
+        res.pop_back();
+        if (lhs.s == PM) res.push_back(rhs);
+        else if (rhs.s == PM) res.push_back(lhs);
+        else res.push_back({lhs.s + rhs.s, false, lhs.space});
+    }
+    Toks out;
+    for (const Tok &t : res) if (t.s != PM) out.push_back(t);
+    return out;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    int d = std::stoi(line);
+    for (int i = 0; i < d; i++) {
+        std::getline(std::cin, line);
+        line = line.substr(8);                      // "#define "
+        size_t sp = line.find_first_of(" (");
+        string name = line.substr(0, sp);
+        Macro m;
+        string rest = sp == string::npos ? "" : line.substr(sp);
+        if (!rest.empty() && rest[0] == '(') {
+            m.func = true;
+            size_t close = rest.find(')');
+            std::istringstream ps(rest.substr(1, close - 1));
+            for (string p; std::getline(ps, p, ',');) {
+                size_t a = p.find_first_not_of(' '), z = p.find_last_not_of(' ');
+                if (a != string::npos) m.params.push_back(p.substr(a, z - a + 1));
+            }
+            rest = rest.substr(close + 1);
+        }
+        m.body = lex(rest);
+        macros[name] = m;
+    }
+    std::getline(std::cin, line);
+    int q = std::stoi(line);
+    std::ostringstream o;
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        Expander e;
+        e.push("", lex(line));
+        Toks r = e.run();
+        for (size_t k = 0; k < r.size(); k++) o << (k ? " " : "") << r[k].s;
+        o << '\n';
+    }
+    std::cout << o.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <memory>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Tok {
+    string s;
+    bool painted = false;     // can never be expanded again
+    bool space = false;       // whitespace before it in the source (for #)
+};
+using Toks = vector<Tok>;
+
+struct Macro {
+    bool func = false;
+    vector<string> params;
+    Toks body;
+};
+static std::map<string, Macro> macros;
+
+static bool ident(const string &s) { return !s.empty() && (isalpha((unsigned char)s[0]) || s[0] == '_'); }
+
+static Toks lex(const string &line) {
+    Toks t;
+    bool ws = false;
+    for (size_t i = 0; i < line.size();) {
+        char c = line[i];
+        if (c == ' ') { i++; ws = true; continue; }
+        size_t j = i + 1;
+        if (isalnum((unsigned char)c) || c == '_') {
+            while (j < line.size() && (isalnum((unsigned char)line[j]) || line[j] == '_' || line[j] == '.')) j++;
+        } else if (c == '"') {
+            while (line[j] != '"') j += line[j] == '\\' ? 2 : 1;
+            j++;
+        } else if (c == '#' && j < line.size() && line[j] == '#') j++;
+        t.push_back({line.substr(i, j - i), false, ws});
+        ws = false;
+        i = j;
+    }
+    return t;
+}
+
+// The token source: a stack of expansion contexts over the line's tokens.
+struct Ctx { string macro; Toks toks; size_t pos = 0; };
+
+struct Expander {
+    vector<Ctx> st;
+    std::multiset<string> disabled;
+
+    bool next(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos++];
+        return true;
+    }
+    // Look at the next token without consuming it; contexts that end are popped (as GCC does).
+    bool peek(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos];
+        return true;
+    }
+    void push(const string &m, Toks t) {
+        if (!m.empty()) disabled.insert(m);
+        st.push_back({m, std::move(t), 0});
+    }
+    Toks run() {
+        Toks out;
+        Tok t;
+        while (next(t)) {
+            if (t.painted || !ident(t.s) || !macros.count(t.s)) { out.push_back(t); continue; }
+            if (disabled.count(t.s)) { t.painted = true; out.push_back(t); continue; }
+            const Macro &m = macros[t.s];
+            if (!m.func) { push(t.s, substitute(m, {})); continue; }
+            Tok la;
+            if (!peek(la) || la.s != "(") { out.push_back(t); continue; }
+            next(la);
+            vector<Toks> args(1);
+            int depth = 0;
+            for (Tok a; next(a);) {
+                if (a.s == "(") depth++;
+                else if (a.s == ")") { if (depth == 0) break; depth--; }
+                else if (a.s == "," && depth == 0) { args.emplace_back(); continue; }
+                args.back().push_back(a);
+            }
+            if (m.params.empty() && args.size() == 1 && args[0].empty()) args.clear();
+            if (args.size() < m.params.size()) args.resize(m.params.size());   // invalid input: missing arguments are empty
+            push(t.s, substitute(m, args));
+        }
+        return out;
+    }
+    Toks expand_arg(const Toks &a) {
+        Expander e;
+        e.disabled = disabled;
+        e.push("", a);
+        return e.run();
+    }
+    Toks substitute(const Macro &m, const vector<Toks> &args);
+};
+
+static string stringize(const Toks &a) {
+    string r = "\"";
+    for (size_t i = 0; i < a.size(); i++) {
+        if (i && a[i].space) r += ' ';
+        for (char c : a[i].s) { if (c == '"' || c == '\\') r += '\\'; r += c; }
+    }
+    return r + "\"";
+}
+
+Toks Expander::substitute(const Macro &m, const vector<Toks> &args) {
+    auto param = [&](const string &s) -> int {
+        for (size_t i = 0; i < m.params.size(); i++) if (m.params[i] == s) return (int)i;
+        return -1;
+    };
+    static const string PASTE = "\x02", PM = "\x01";    // a paste operator and a placemarker
+    const Toks &b = m.body;
+    Toks seq;
+    for (size_t i = 0; i < b.size(); i++) {
+        if (b[i].s == "##") { seq.push_back({PASTE}); continue; }
+        if (m.func && b[i].s == "#" && i + 1 < b.size() && param(b[i + 1].s) >= 0) {
+            seq.push_back({stringize(args[param(b[i + 1].s)]), false, b[i].space});
+            i++;
+            continue;
+        }
+        int k = m.func ? param(b[i].s) : -1;
+        if (k < 0) { seq.push_back(b[i]); continue; }
+        bool raw = (i > 0 && b[i - 1].s == "##") || (i + 1 < b.size() && b[i + 1].s == "##");
+        if (raw) {
+            if (args[k].empty()) seq.push_back({PM});
+            else { size_t at = seq.size(); seq.insert(seq.end(), args[k].begin(), args[k].end()); seq[at].space = b[i].space; }
+        } else {
+            Toks e = args[k];
+            if (!e.empty()) e[0].space = b[i].space;   // the argument takes the spacing of the parameter
+            seq.insert(seq.end(), e.begin(), e.end());
+        }
+    }
+    Toks res;
+    for (size_t i = 0; i < seq.size(); i++) {
+        if (seq[i].s != PASTE) { res.push_back(seq[i]); continue; }
+        Tok lhs = res.back(), rhs = seq[++i];
+        res.pop_back();
+        if (lhs.s == PM) res.push_back(rhs);
+        else if (rhs.s == PM) res.push_back(lhs);
+        else res.push_back({lhs.s + rhs.s, false, lhs.space});
+    }
+    Toks out;
+    for (const Tok &t : res) if (t.s != PM) out.push_back(t);
+    return out;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    int d = std::stoi(line);
+    for (int i = 0; i < d; i++) {
+        std::getline(std::cin, line);
+        line = line.substr(8);                      // "#define "
+        size_t sp = line.find_first_of(" (");
+        string name = line.substr(0, sp);
+        Macro m;
+        string rest = sp == string::npos ? "" : line.substr(sp);
+        if (!rest.empty() && rest[0] == '(') {
+            m.func = true;
+            size_t close = rest.find(')');
+            std::istringstream ps(rest.substr(1, close - 1));
+            for (string p; std::getline(ps, p, ',');) {
+                size_t a = p.find_first_not_of(' '), z = p.find_last_not_of(' ');
+                if (a != string::npos) m.params.push_back(p.substr(a, z - a + 1));
+            }
+            rest = rest.substr(close + 1);
+        }
+        m.body = lex(rest);
+        macros[name] = m;
+    }
+    std::getline(std::cin, line);
+    int q = std::stoi(line);
+    std::ostringstream o;
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        Expander e;
+        e.push("", lex(line));
+        Toks r = e.run();
+        for (size_t k = 0; k < r.size(); k++) o << (k ? " " : "") << r[k].s;
+        o << '\n';
+    }
+    std::cout << o.str();
+}
+=== wrong RE cpp
+#include <iostream>
+#include <map>
+#include <memory>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Tok {
+    string s;
+    bool painted = false;     // can never be expanded again
+    bool space = false;       // whitespace before it in the source (for #)
+};
+using Toks = vector<Tok>;
+
+struct Macro {
+    bool func = false;
+    vector<string> params;
+    Toks body;
+};
+static std::map<string, Macro> macros;
+
+static bool ident(const string &s) { return !s.empty() && (isalpha((unsigned char)s[0]) || s[0] == '_'); }
+
+static Toks lex(const string &line) {
+    Toks t;
+    bool ws = false;
+    for (size_t i = 0; i < line.size();) {
+        char c = line[i];
+        if (c == ' ') { i++; ws = true; continue; }
+        size_t j = i + 1;
+        if (isalnum((unsigned char)c) || c == '_') {
+            while (j < line.size() && (isalnum((unsigned char)line[j]) || line[j] == '_' || line[j] == '.')) j++;
+        } else if (c == '"') {
+            while (line[j] != '"') j += line[j] == '\\' ? 2 : 1;
+            j++;
+        } else if (c == '#' && j < line.size() && line[j] == '#') j++;
+        t.push_back({line.substr(i, j - i), false, ws});
+        ws = false;
+        i = j;
+    }
+    return t;
+}
+
+// The token source: a stack of expansion contexts over the line's tokens.
+struct Ctx { string macro; Toks toks; size_t pos = 0; };
+
+struct Expander {
+    vector<Ctx> st;
+    std::multiset<string> disabled;
+
+    bool next(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos++];
+        return true;
+    }
+    // Look at the next token without consuming it; contexts that end are popped (as GCC does).
+    bool peek(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos];
+        return true;
+    }
+    void push(const string &m, Toks t) {
+        if (!m.empty()) disabled.insert(m);
+        st.push_back({m, std::move(t), 0});
+    }
+    Toks run() {
+        Toks out;
+        Tok t;
+        while (next(t)) {
+            if (t.painted || !ident(t.s) || !macros.count(t.s)) { out.push_back(t); continue; }
+            if (disabled.count(t.s)) { t.painted = true; out.push_back(t); continue; }
+            const Macro &m = macros[t.s];
+            if (!m.func) { push(t.s, substitute(m, {})); continue; }
+            Tok la;
+            if (!peek(la) || la.s != "(") { out.push_back(t); continue; }
+            next(la);
+            vector<Toks> args(1);
+            int depth = 0;
+            for (Tok a; next(a);) {
+                if (a.s == "(") depth++;
+                else if (a.s == ")") { if (depth == 0) break; depth--; }
+                else if (a.s == "," && depth == 0) { args.emplace_back(); continue; }
+                args.back().push_back(a);
+            }
+            if (m.params.empty() && args.size() == 1 && args[0].empty()) args.clear();
+            if (args.size() < m.params.size()) args.resize(m.params.size());   // invalid input: missing arguments are empty
+            push(t.s, substitute(m, args));
+        }
+        return out;
+    }
+    Toks expand_arg(const Toks &a) {
+        Expander e;
+        e.disabled = disabled;
+        e.push("", a);
+        return e.run();
+    }
+    Toks substitute(const Macro &m, const vector<Toks> &args);
+};
+
+static string stringize(const Toks &a) {
+    string r = "\"";
+    for (size_t i = 0; i < a.size(); i++) {
+        if (i && a[i].space) r += ' ';
+        for (char c : a[i].s) { if (c == '"' || c == '\\') r += '\\'; r += c; }
+    }
+    return r + "\"";
+}
+
+Toks Expander::substitute(const Macro &m, const vector<Toks> &args) {
+    auto param = [&](const string &s) -> int {
+        for (size_t i = 0; i < m.params.size(); i++) if (m.params[i] == s) return (int)i;
+        return -1;
+    };
+    static const string PASTE = "\x02", PM = "\x01";    // a paste operator and a placemarker
+    const Toks &b = m.body;
+    Toks seq;
+    for (size_t i = 0; i < b.size(); i++) {
+        if (b[i].s == "##") { seq.push_back({PASTE}); continue; }
+        if (m.func && b[i].s == "#" && i + 1 < b.size() && param(b[i + 1].s) >= 0) {
+            seq.push_back({stringize(args[param(b[i + 1].s)]), false, b[i].space});
+            i++;
+            continue;
+        }
+        int k = m.func ? param(b[i].s) : -1;
+        if (k < 0) { seq.push_back(b[i]); continue; }
+        bool raw = false;
+        if (raw) {
+            if (args[k].empty()) seq.push_back({PM});
+            else { size_t at = seq.size(); seq.insert(seq.end(), args[k].begin(), args[k].end()); seq[at].space = b[i].space; }
+        } else {
+            Toks e = expand_arg(args[k]);
+            if (!e.empty()) e[0].space = b[i].space;   // the argument takes the spacing of the parameter
+            seq.insert(seq.end(), e.begin(), e.end());
+        }
+    }
+    Toks res;
+    for (size_t i = 0; i < seq.size(); i++) {
+        if (seq[i].s != PASTE) { res.push_back(seq[i]); continue; }
+        Tok lhs = res.back(), rhs = seq[++i];
+        res.pop_back();
+        if (lhs.s == PM) res.push_back(rhs);
+        else if (rhs.s == PM) res.push_back(lhs);
+        else res.push_back({lhs.s + rhs.s, false, lhs.space});
+    }
+    Toks out;
+    for (const Tok &t : res) if (t.s != PM) out.push_back(t);
+    return out;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    int d = std::stoi(line);
+    for (int i = 0; i < d; i++) {
+        std::getline(std::cin, line);
+        line = line.substr(8);                      // "#define "
+        size_t sp = line.find_first_of(" (");
+        string name = line.substr(0, sp);
+        Macro m;
+        string rest = sp == string::npos ? "" : line.substr(sp);
+        if (!rest.empty() && rest[0] == '(') {
+            m.func = true;
+            size_t close = rest.find(')');
+            std::istringstream ps(rest.substr(1, close - 1));
+            for (string p; std::getline(ps, p, ',');) {
+                size_t a = p.find_first_not_of(' '), z = p.find_last_not_of(' ');
+                if (a != string::npos) m.params.push_back(p.substr(a, z - a + 1));
+            }
+            rest = rest.substr(close + 1);
+        }
+        m.body = lex(rest);
+        macros[name] = m;
+    }
+    std::getline(std::cin, line);
+    int q = std::stoi(line);
+    std::ostringstream o;
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        Expander e;
+        e.push("", lex(line));
+        Toks r = e.run();
+        for (size_t k = 0; k < r.size(); k++) o << (k ? " " : "") << r[k].s;
+        o << '\n';
+    }
+    std::cout << o.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <memory>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Tok {
+    string s;
+    bool painted = false;     // can never be expanded again
+    bool space = false;       // whitespace before it in the source (for #)
+};
+using Toks = vector<Tok>;
+
+struct Macro {
+    bool func = false;
+    vector<string> params;
+    Toks body;
+};
+static std::map<string, Macro> macros;
+
+static bool ident(const string &s) { return !s.empty() && (isalpha((unsigned char)s[0]) || s[0] == '_'); }
+
+static Toks lex(const string &line) {
+    Toks t;
+    bool ws = false;
+    for (size_t i = 0; i < line.size();) {
+        char c = line[i];
+        if (c == ' ') { i++; ws = true; continue; }
+        size_t j = i + 1;
+        if (isalnum((unsigned char)c) || c == '_') {
+            while (j < line.size() && (isalnum((unsigned char)line[j]) || line[j] == '_' || line[j] == '.')) j++;
+        } else if (c == '"') {
+            while (line[j] != '"') j += line[j] == '\\' ? 2 : 1;
+            j++;
+        } else if (c == '#' && j < line.size() && line[j] == '#') j++;
+        t.push_back({line.substr(i, j - i), false, ws});
+        ws = false;
+        i = j;
+    }
+    return t;
+}
+
+// The token source: a stack of expansion contexts over the line's tokens.
+struct Ctx { string macro; Toks toks; size_t pos = 0; };
+
+struct Expander {
+    vector<Ctx> st;
+    std::multiset<string> disabled;
+
+    bool next(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos++];
+        return true;
+    }
+    // Look at the next token without consuming it; contexts that end are popped (as GCC does).
+    bool peek(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos];
+        return true;
+    }
+    void push(const string &m, Toks t) {
+        if (!m.empty()) disabled.insert(m);
+        st.push_back({m, std::move(t), 0});
+    }
+    Toks run() {
+        Toks out;
+        Tok t;
+        while (next(t)) {
+            if (t.painted || !ident(t.s) || !macros.count(t.s)) { out.push_back(t); continue; }
+            if (disabled.count(t.s)) { t.painted = true; out.push_back(t); continue; }
+            const Macro &m = macros[t.s];
+            if (!m.func) { push(t.s, substitute(m, {})); continue; }
+            Tok la;
+            if (!peek(la) || la.s != "(") { out.push_back(t); continue; }
+            next(la);
+            vector<Toks> args(1);
+            int depth = 0;
+            for (Tok a; next(a);) {
+                if (a.s == "(") depth++;
+                else if (a.s == ")") { if (depth == 0) break; depth--; }
+                else if (a.s == "," && depth == 0) { args.emplace_back(); continue; }
+                args.back().push_back(a);
+            }
+            if (m.params.empty() && args.size() == 1 && args[0].empty()) args.clear();
+            if (args.size() < m.params.size()) args.resize(m.params.size());   // invalid input: missing arguments are empty
+            push(t.s, substitute(m, args));
+        }
+        return out;
+    }
+    Toks expand_arg(const Toks &a) {
+        Expander e;
+        e.disabled = disabled;
+        e.push("", a);
+        return e.run();
+    }
+    Toks substitute(const Macro &m, const vector<Toks> &args);
+};
+
+static string stringize(const Toks &a) {
+    string r = "\"";
+    for (size_t i = 0; i < a.size(); i++) {
+        if (i && a[i].space) r += ' ';
+        for (char c : a[i].s) { if (c == '"' || c == '\\') r += '\\'; r += c; }
+    }
+    return r + "\"";
+}
+
+Toks Expander::substitute(const Macro &m, const vector<Toks> &args) {
+    auto param = [&](const string &s) -> int {
+        for (size_t i = 0; i < m.params.size(); i++) if (m.params[i] == s) return (int)i;
+        return -1;
+    };
+    static const string PASTE = "\x02", PM = "\x01";    // a paste operator and a placemarker
+    const Toks &b = m.body;
+    Toks seq;
+    for (size_t i = 0; i < b.size(); i++) {
+        if (b[i].s == "##") { seq.push_back({PASTE}); continue; }
+        if (m.func && b[i].s == "#" && i + 1 < b.size() && param(b[i + 1].s) >= 0) {
+            seq.push_back({stringize(expand_arg(args[param(b[i + 1].s)])), false, b[i].space});
+            i++;
+            continue;
+        }
+        int k = m.func ? param(b[i].s) : -1;
+        if (k < 0) { seq.push_back(b[i]); continue; }
+        bool raw = (i > 0 && b[i - 1].s == "##") || (i + 1 < b.size() && b[i + 1].s == "##");
+        if (raw) {
+            if (args[k].empty()) seq.push_back({PM});
+            else { size_t at = seq.size(); seq.insert(seq.end(), args[k].begin(), args[k].end()); seq[at].space = b[i].space; }
+        } else {
+            Toks e = expand_arg(args[k]);
+            if (!e.empty()) e[0].space = b[i].space;   // the argument takes the spacing of the parameter
+            seq.insert(seq.end(), e.begin(), e.end());
+        }
+    }
+    Toks res;
+    for (size_t i = 0; i < seq.size(); i++) {
+        if (seq[i].s != PASTE) { res.push_back(seq[i]); continue; }
+        Tok lhs = res.back(), rhs = seq[++i];
+        res.pop_back();
+        if (lhs.s == PM) res.push_back(rhs);
+        else if (rhs.s == PM) res.push_back(lhs);
+        else res.push_back({lhs.s + rhs.s, false, lhs.space});
+    }
+    Toks out;
+    for (const Tok &t : res) if (t.s != PM) out.push_back(t);
+    return out;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    int d = std::stoi(line);
+    for (int i = 0; i < d; i++) {
+        std::getline(std::cin, line);
+        line = line.substr(8);                      // "#define "
+        size_t sp = line.find_first_of(" (");
+        string name = line.substr(0, sp);
+        Macro m;
+        string rest = sp == string::npos ? "" : line.substr(sp);
+        if (!rest.empty() && rest[0] == '(') {
+            m.func = true;
+            size_t close = rest.find(')');
+            std::istringstream ps(rest.substr(1, close - 1));
+            for (string p; std::getline(ps, p, ',');) {
+                size_t a = p.find_first_not_of(' '), z = p.find_last_not_of(' ');
+                if (a != string::npos) m.params.push_back(p.substr(a, z - a + 1));
+            }
+            rest = rest.substr(close + 1);
+        }
+        m.body = lex(rest);
+        macros[name] = m;
+    }
+    std::getline(std::cin, line);
+    int q = std::stoi(line);
+    std::ostringstream o;
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        Expander e;
+        e.push("", lex(line));
+        Toks r = e.run();
+        for (size_t k = 0; k < r.size(); k++) o << (k ? " " : "") << r[k].s;
+        o << '\n';
+    }
+    std::cout << o.str();
+}
+=== mutants
+[["            if (disabled.count(t.s)) { t.painted = true; out.push_back(t); continue; }", "            if (disabled.count(t.s)) { out.push_back(t); continue; }"], ["        for (char c : a[i].s) { if (c == '\"' || c == '\\\\') r += '\\\\'; r += c; }", "        for (char c : a[i].s) r += c;"], ["        if (i && a[i].space) r += ' ';", "        if (i) r += ' ';"], ["        else if (rhs.s == PM) res.push_back(lhs);", "        else if (rhs.s == PM) {}"], ["            if (!peek(la) || la.s != \"(\") { out.push_back(t); continue; }", "            if (!peek(la)) { out.push_back(t); continue; }"]]
+=== hints
+Model the input as a stack of token sources: the text line at the bottom, and one context per macro replacement being rescanned. A macro is disabled exactly while its context is on the stack. Reading past the end of a context pops it, which is how a function-like name at the end of a replacement can take its arguments from the text.
+---
+Painting must be permanent: give each token a flag. A name met while its macro is disabled gets the flag and stays unexpandable even after the context is gone, for example after it has been passed through another macro's argument.
+---
+Build the replacement in two steps: first a sequence where parameters next to `##` are raw (an empty one is a placeholder token), parameters after `#` are strings, and the others are expanded arguments; then fold the `##` operators left to right, then drop placeholders.
+=== editorial
+The algorithm is the standard's, implemented with an explicit context stack:
+
+```
+run():
+  while a token t can be read:
+    if t is painted or not a macro: output t
+    elif t's macro is disabled: paint t, output it
+    elif object-like: push context (M, replacement)
+    elif next token is '(':  read the arguments, push context (M, substitute(M, args))
+    else: output t
+```
+
+`substitute` expands non-`##`, non-`#` arguments with a fresh run over just the argument, starting with the current set of disabled macros. That is "pre-expansion", and it is why `XSTR(N)` gives `"7"` while `STR(N)` gives `"N"`.
+
+Then `##` is folded: placeholders make `CAT(, y)` equal to `y` and `PASTE(, , )` disappear. Pasted tokens are new and unpainted. Strings from `#` keep the argument's original spacing (whitespace becomes one space), and escape `"` and `\`, so `XSTR(STR(a))` is `"\"a\""`.
+
+The classic trap is the standard's own example: with `#define f(a) a*g` and `#define g(a) f(a)`, `f(2)(9)` is `2*9*g`, because the final `g` is produced while `g` is disabled. All tests were compared token by token with `gcc -E`.
+=== gen
+const WORDS = ['x', 'y', 'v', 'tmp', 'k', 'id'];
+function program(o) {
+  const M = [];   // {name, kind: 'obj'|'func'|'alias', params, paste: Set of param indices}
+  const fnames = ['F', 'G', 'H', 'CAT', 'STR', 'WRAP', 'APPLY', 'TWICE', 'PAIR', 'SEL'], onames = ['N', 'X', 'SIZE', 'ALIAS', 'ONE', 'B'];
+  for (let i = 0; i < o.funcs; i++) M.push({ name: fnames[i % fnames.length] + (i >= fnames.length ? i : ''), kind: 'func', params: Array.from({ length: r.int(0, 3) }, (_, k) => 'abc'[k]), paste: new Set() });
+  for (let i = 0; i < o.objs; i++) M.push({ name: onames[i % onames.length] + (i >= onames.length ? i : ''), kind: r.int(0, 3) === 0 ? 'alias' : 'obj', params: [] });
+  const funcs = M.filter(m => m.kind === 'func');
+  for (const m of funcs) {
+    m.params.forEach((_, k) => { if (r.int(0, 2) === 0) m.paste.add(k); });   // decided before any body uses the macro
+    m.str = m.params.length > 0 && r.int(0, 2) === 0;                         // does it stringize a parameter?
+  }
+  for (const m of M) if (m.kind === 'alias') m.target = funcs.length ? r.pick(funcs) : null;
+  const simple = () => r.int(0, 3) ? r.pick([...WORDS, String(r.int(0, 99))]) : '';
+  let budget = 0;
+  const call = (m, argGen) => {
+    const f = m.kind === 'alias' ? m.target : m;
+    if (!f) return m.name;
+    return `${m.name}(${f.params.map((_, k) => f.paste.has(k) ? simple() : argGen()).join(', ')})`;
+  };
+  const expr = (d, params) => {
+    const k = r.int(0, 9);
+    if (params.length && k < 3) return r.pick(params);
+    if (d <= 0 || k < 5) return r.int(0, 2) ? r.pick(WORDS) : String(r.int(0, 99));
+    if (k < 6) return `( ${expr(d - 1, params)} + ${expr(d - 1, params)} )`;
+    if (budget-- <= 0) return r.pick(WORDS);
+    const m = r.pick(M);
+    const target = m.kind === 'alias' ? m.target : m;
+    if (params.length && target && target.str) return call(m, () => r.pick(WORDS));   // inside bodies, stringizing macros get plain words
+    if (m.kind === 'obj') return m.name;
+    if (r.int(0, 5) === 0) return `${m.name} ${r.pick(WORDS)}`;   // a bare name, never followed by '('
+    return call(m, () => expr(d - 1, params));
+  };
+  // bodies
+  for (const m of M) {
+    if (m.kind === 'alias') { m.body = m.target ? m.target.name : 'x'; continue; }
+    const params = m.params, parts = [];
+    for (let k = r.int(1, 4); k > 0; k--) {
+      const roll = r.int(0, 9);
+      if (m.kind === 'func' && m.str && roll < 2) parts.push(`#${r.pick(params)}`);
+      else if (roll < 4) {
+        const pp = m.kind === 'func' ? [...m.paste].map(k => params[k]) : [];
+        const lhs = pp.length && r.int(0, 1) ? r.pick(pp) : r.pick(WORDS), rhs = pp.length && r.int(0, 1) ? r.pick(pp) : r.pick([...WORDS, String(r.int(0, 9))]);
+        parts.push(`${lhs} ## ${rhs}`);
+      } else if (roll < 5) parts.push(m.kind === 'func' ? call(m, () => r.pick(m.params.length ? m.params : WORDS)) : m.name);   // self reference
+      else { budget = 2; parts.push(expr(2, params)); }
+      if (r.int(0, 2) === 0) parts.push(r.pick(['+', '*', ';']));
+    }
+    m.body = parts.join(' ').replace(/(##\s*)$/, '').trim();
+  }
+  // a paste param must never receive a complex argument through forwarding: neutralize params used both ways
+  const defs = M.map(m => m.kind === 'func' ? `#define ${m.name}(${m.params.join(', ')}) ${m.body}` : `#define ${m.name} ${m.body}`);
+  const lines = [];
+  for (let i = 0; i < o.lines; i++) { const L = []; for (let k = r.int(1, 5); k > 0; k--) { budget = 3; L.push(expr(3, [])); } lines.push(L.join(' ') + ' ;'); }
+  return `${defs.length}\n${defs.join('\n')}\n${lines.length}\n${lines.join('\n')}\n`;
+}
+const tests = [
+`7
+#define f(a) a*g
+#define g(a) f(a)
+#define CAT(a, b) a ## b
+#define STR(x) #x
+#define XSTR(x) STR(x)
+#define N 7
+#define x (4 + x)
+5
+f(2)(9) ;
+CAT(, y) CAT(v, ) CAT(N, 1) ;
+STR(N + 1) XSTR(N + 1) ;
+x ;
+CAT(x, x) g ;
+`,
+`0
+1
+nothing here ;
+`,
+`5
+#define STR(x) #x
+#define XSTR(x) STR(x)
+#define EMPTY
+#define PASTE(a, b, c) a ## b ## c
+#define SELF(x) SELF(x + 1) x
+4
+XSTR(STR(a)) STR(  spaced   out  ) XSTR(EMPTY) ;
+PASTE(, , ) PASTE(x, , y) PASTE(, 1, 2) PASTE(a, b, c) ;
+SELF(SELF(0)) ;
+STR() XSTR(XSTR(q)) ;
+`,
+];
+for (let i = 0; i < 10; i++) tests.push(program({ funcs: r.int(1, 4), objs: r.int(0, 3), lines: r.int(3, 10) }));
+for (let i = 0; i < 4; i++) tests.push(program({ funcs: 10, objs: 6, lines: 300 }));
+return tests;

@@ -1,0 +1,461 @@
+=== meta
+{"id": "initorder", "title": "Before and after main", "kg": 20, "ch": "11", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Predict the output of a C++ program whose global objects are initialized by code spread over several translation units, linked with GCC and GNU ld.
+
+**Input.** A line with `T`, then `T` translation units **in link order**, each as a line `TU NAME K` followed by `K` items:
+
+- `global G = EXPR`: a global object, dynamically initialized with the value of `EXPR`;
+- `const C = NUMBER`: a constant, initialized at compile time;
+- `func F static S = EXPR`: a function `F()` whose body is `static V S(EXPR); return S's value;`.
+
+The last line is `main` followed by calls `F()` that `main` makes in this order. An `EXPR` is terms joined by ` + `: numbers, globals, constants and calls `F()`. Names are unique. A function's static never calls the same function again, directly or indirectly. In the C++ code, every global and every function static is an object whose constructor prints `init NAME = VALUE` and whose destructor prints `destroy NAME`; it is used through its value.
+
+**Rules** (what GCC and GNU ld do):
+
+1. Constants have their values before anything runs. All globals and statics start as zero.
+2. Before `main`, the translation units run their dynamic initializers in link order, each one in the order its globals are listed. Initializing a global evaluates `EXPR` left to right, then prints `init`.
+3. Reading a global that has not been initialized yet gives `0` (its storage is zero-initialized; for real class types this is undefined behavior, which is the whole point of the problem). Calling `F()` initializes `S` on the first call (evaluating its `EXPR`, possibly calling other functions), prints `init`, and returns its value; later calls only return it.
+4. `main` prints `main`, then makes its calls.
+5. After `main`, objects are destroyed in the reverse order in which their constructors **finished**.
+
+**Output.** Every printed line.
+
+All answers were produced by compiling every unit with `g++ -std=gnu++20`, linking in the given order and running the program.
+
+Limits: up to 200 units, `10^4` items, values fit in 64 bits.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Read the translation units and simulate initialization, main and destruction.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    // Read the translation units and simulate initialization, main and destruction.
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// An expression is a sum of terms: a number, a global (NAME), a constant (NAME) or a call (NAME()).
+struct Item { char kind; string name; vector<string> expr; };   // 'g' global, 'c' constant, 'f' function with a static
+struct Obj { bool built = false; long long value = 0; };
+
+static std::map<string, Obj> objects;           // globals and function statics, zero-initialized
+static std::map<string, long long> constants;
+static std::map<string, Item> funcs;            // function name -> its static
+static vector<string> done;                     // construction order, for destruction
+static std::ostringstream out;
+
+static long long call(const string &f);
+static long long eval(const vector<string> &e) {
+    long long sum = 0;
+    for (const string &t : e) {
+        if (isdigit((unsigned char)t[0]) || t[0] == '-') sum += std::stoll(t);
+        else if (t.back() == ')') sum += call(t.substr(0, t.size() - 2));
+        else if (constants.count(t)) sum += constants[t];
+        else sum += objects[t].value;            // a global not constructed yet still reads 0
+    }
+    return sum;
+}
+static void construct(const string &name, const vector<string> &e) {
+    long long v = eval(e);
+    Obj &o = objects[name];
+    o.value = v;
+    o.built = true;
+    out << "init " << name << " = " << v << '\n';
+    done.push_back(name);
+}
+static long long call(const string &f) {
+    const Item &it = funcs[f];
+    if (!objects[it.name].built) construct(it.name, it.expr);
+    return objects[it.name].value;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int t;
+    std::cin >> t;
+    vector<vector<Item>> tus(t);
+    string line;
+    std::getline(std::cin, line);
+    for (int u = 0; u < t; u++) {
+        std::getline(std::cin, line);
+        int k = std::stoi(line.substr(line.rfind(' ') + 1));
+        for (int i = 0; i < k; i++) {
+            std::getline(std::cin, line);
+            std::istringstream in(line);
+            string kind, name, eq, w;
+            in >> kind >> name;
+            Item it;
+            if (kind == "func") { string st; in >> st >> it.name; it.kind = 'f'; }
+            else { it.kind = kind == "global" ? 'g' : 'c'; it.name = name; }
+            in >> eq;
+            while (in >> w) if (w != "+") it.expr.push_back(w);
+            if (it.kind == 'c') constants[name] = std::stoll(it.expr[0]);
+            if (it.kind == 'f') funcs[name] = it;
+            tus[u].push_back(it);
+        }
+    }
+    std::getline(std::cin, line);              // main: calls...
+    std::istringstream mi(line);
+    string w;
+    mi >> w;
+    vector<string> main_calls;
+    while (mi >> w) main_calls.push_back(w);
+    for (auto &tu : tus)
+        for (Item &it : tu)
+            if (it.kind == 'g') construct(it.name, it.expr);
+    out << "main\n";
+    for (const string &f : main_calls) call(f.substr(0, f.size() - 2));
+    for (size_t i = done.size(); i-- > 0;) out << "destroy " << done[i] << '\n';
+    std::cout << out.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// An expression is a sum of terms: a number, a global (NAME), a constant (NAME) or a call (NAME()).
+struct Item { char kind; string name; vector<string> expr; };   // 'g' global, 'c' constant, 'f' function with a static
+struct Obj { bool built = false; long long value = 0; };
+
+static std::map<string, Obj> objects;           // globals and function statics, zero-initialized
+static std::map<string, long long> constants;
+static std::map<string, Item> funcs;            // function name -> its static
+static vector<string> done;                     // construction order, for destruction
+static std::ostringstream out;
+
+static long long call(const string &f);
+static long long eval(const vector<string> &e) {
+    long long sum = 0;
+    for (const string &t : e) {
+        if (isdigit((unsigned char)t[0]) || t[0] == '-') sum += std::stoll(t);
+        else if (t.back() == ')') sum += call(t.substr(0, t.size() - 2));
+        else if (constants.count(t)) sum += constants[t];
+        else sum += objects[t].value;            // a global not constructed yet still reads 0
+    }
+    return sum;
+}
+static void construct(const string &name, const vector<string> &e) {
+    long long v = eval(e);
+    Obj &o = objects[name];
+    o.value = v;
+    o.built = true;
+    out << "init " << name << " = " << v << '\n';
+    done.push_back(name);
+}
+static long long call(const string &f) {
+    const Item &it = funcs[f];
+    if (!objects[it.name].built) construct(it.name, it.expr);
+    return objects[it.name].value;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int t;
+    std::cin >> t;
+    vector<vector<Item>> tus(t);
+    string line;
+    std::getline(std::cin, line);
+    for (int u = 0; u < t; u++) {
+        std::getline(std::cin, line);
+        int k = std::stoi(line.substr(line.rfind(' ') + 1));
+        for (int i = 0; i < k; i++) {
+            std::getline(std::cin, line);
+            std::istringstream in(line);
+            string kind, name, eq, w;
+            in >> kind >> name;
+            Item it;
+            if (kind == "func") { string st; in >> st >> it.name; it.kind = 'f'; }
+            else { it.kind = kind == "global" ? 'g' : 'c'; it.name = name; }
+            in >> eq;
+            while (in >> w) if (w != "+") it.expr.push_back(w);
+            if (it.kind == 'c') constants[name] = std::stoll(it.expr[0]);
+            if (it.kind == 'f') funcs[name] = it;
+            tus[u].push_back(it);
+        }
+    }
+    std::getline(std::cin, line);              // main: calls...
+    std::istringstream mi(line);
+    string w;
+    mi >> w;
+    vector<string> main_calls;
+    while (mi >> w) main_calls.push_back(w);
+    for (size_t u = tus.size(); u-- > 0;)
+        for (Item &it : tus[u])
+            if (it.kind == 'g') construct(it.name, it.expr);
+    out << "main\n";
+    for (const string &f : main_calls) call(f.substr(0, f.size() - 2));
+    for (size_t i = done.size(); i-- > 0;) out << "destroy " << done[i] << '\n';
+    std::cout << out.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// An expression is a sum of terms: a number, a global (NAME), a constant (NAME) or a call (NAME()).
+struct Item { char kind; string name; vector<string> expr; };   // 'g' global, 'c' constant, 'f' function with a static
+struct Obj { bool built = false; long long value = 0; };
+
+static std::map<string, Obj> objects;           // globals and function statics, zero-initialized
+static std::map<string, long long> constants;
+static std::map<string, Item> funcs;            // function name -> its static
+static vector<string> done;                     // construction order, for destruction
+static std::ostringstream out;
+
+static long long call(const string &f);
+static long long eval(const vector<string> &e) {
+    long long sum = 0;
+    for (const string &t : e) {
+        if (isdigit((unsigned char)t[0]) || t[0] == '-') sum += std::stoll(t);
+        else if (t.back() == ')') sum += call(t.substr(0, t.size() - 2));
+        else if (constants.count(t)) sum += constants[t];
+        else sum += objects[t].value;            // a global not constructed yet still reads 0
+    }
+    return sum;
+}
+static void construct(const string &name, const vector<string> &e) {
+    done.push_back(name);
+    long long v = eval(e);
+    Obj &o = objects[name];
+    o.value = v;
+    o.built = true;
+    out << "init " << name << " = " << v << '\n';
+}
+static long long call(const string &f) {
+    const Item &it = funcs[f];
+    if (!objects[it.name].built) construct(it.name, it.expr);
+    return objects[it.name].value;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int t;
+    std::cin >> t;
+    vector<vector<Item>> tus(t);
+    string line;
+    std::getline(std::cin, line);
+    for (int u = 0; u < t; u++) {
+        std::getline(std::cin, line);
+        int k = std::stoi(line.substr(line.rfind(' ') + 1));
+        for (int i = 0; i < k; i++) {
+            std::getline(std::cin, line);
+            std::istringstream in(line);
+            string kind, name, eq, w;
+            in >> kind >> name;
+            Item it;
+            if (kind == "func") { string st; in >> st >> it.name; it.kind = 'f'; }
+            else { it.kind = kind == "global" ? 'g' : 'c'; it.name = name; }
+            in >> eq;
+            while (in >> w) if (w != "+") it.expr.push_back(w);
+            if (it.kind == 'c') constants[name] = std::stoll(it.expr[0]);
+            if (it.kind == 'f') funcs[name] = it;
+            tus[u].push_back(it);
+        }
+    }
+    std::getline(std::cin, line);              // main: calls...
+    std::istringstream mi(line);
+    string w;
+    mi >> w;
+    vector<string> main_calls;
+    while (mi >> w) main_calls.push_back(w);
+    for (auto &tu : tus)
+        for (Item &it : tu)
+            if (it.kind == 'g') construct(it.name, it.expr);
+    out << "main\n";
+    for (const string &f : main_calls) call(f.substr(0, f.size() - 2));
+    for (size_t i = done.size(); i-- > 0;) out << "destroy " << done[i] << '\n';
+    std::cout << out.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// An expression is a sum of terms: a number, a global (NAME), a constant (NAME) or a call (NAME()).
+struct Item { char kind; string name; vector<string> expr; };   // 'g' global, 'c' constant, 'f' function with a static
+struct Obj { bool built = false; long long value = 0; };
+
+static std::map<string, Obj> objects;           // globals and function statics, zero-initialized
+static std::map<string, long long> constants;
+static std::map<string, Item> funcs;            // function name -> its static
+static vector<string> done;                     // construction order, for destruction
+static std::ostringstream out;
+
+static long long call(const string &f);
+static long long eval(const vector<string> &e) {
+    long long sum = 0;
+    for (const string &t : e) {
+        if (isdigit((unsigned char)t[0]) || t[0] == '-') sum += std::stoll(t);
+        else if (t.back() == ')') sum += call(t.substr(0, t.size() - 2));
+        else if (constants.count(t)) sum += constants[t];
+        else sum += objects[t].value;            // a global not constructed yet still reads 0
+    }
+    return sum;
+}
+static void construct(const string &name, const vector<string> &e) {
+    long long v = eval(e);
+    Obj &o = objects[name];
+    o.value = v;
+    o.built = true;
+    out << "init " << name << " = " << v << '\n';
+    done.push_back(name);
+}
+static long long call(const string &f) {
+    const Item &it = funcs[f];
+    if (!objects[it.name].built) construct(it.name, it.expr);
+    return objects[it.name].value;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int t;
+    std::cin >> t;
+    vector<vector<Item>> tus(t);
+    string line;
+    std::getline(std::cin, line);
+    for (int u = 0; u < t; u++) {
+        std::getline(std::cin, line);
+        int k = std::stoi(line.substr(line.rfind(' ') + 1));
+        for (int i = 0; i < k; i++) {
+            std::getline(std::cin, line);
+            std::istringstream in(line);
+            string kind, name, eq, w;
+            in >> kind >> name;
+            Item it;
+            if (kind == "func") { string st; in >> st >> it.name; it.kind = 'f'; }
+            else { it.kind = kind == "global" ? 'g' : 'c'; it.name = name; }
+            in >> eq;
+            while (in >> w) if (w != "+") it.expr.push_back(w);
+            if (it.kind == 'c') constants[name] = std::stoll(it.expr[0]);
+            if (it.kind == 'f') funcs[name] = it;
+            tus[u].push_back(it);
+        }
+    }
+    std::getline(std::cin, line);              // main: calls...
+    std::istringstream mi(line);
+    string w;
+    mi >> w;
+    vector<string> main_calls;
+    while (mi >> w) main_calls.push_back(w);
+    for (auto &tu : tus)
+        for (Item &it : tu)
+            if (it.kind == 'g' || (it.kind == 'f' && !objects[it.name].built)) construct(it.name, it.expr);
+    out << "main\n";
+    for (const string &f : main_calls) call(f.substr(0, f.size() - 2));
+    for (size_t i = done.size(); i-- > 0;) out << "destroy " << done[i] << '\n';
+    std::cout << out.str();
+}
+=== mutants
+[["    if (!objects[it.name].built) construct(it.name, it.expr);", "    construct(it.name, it.expr);"], ["        else if (constants.count(t)) sum += constants[t];\n", ""], ["    for (size_t i = done.size(); i-- > 0;) out << \"destroy \" << done[i] << '\\n';", "    for (size_t i = 0; i < done.size(); i++) out << \"destroy \" << done[i] << '\\n';"], ["        if (isdigit((unsigned char)t[0]) || t[0] == '-') sum += std::stoll(t);", "        if (isdigit((unsigned char)t[0])) sum += 1;"]]
+=== hints
+Keep one table of objects (globals and function statics) with "constructed?" and "value". Reading an unconstructed global just returns the stored zero.
+---
+Constructing is recursive: evaluating one initializer may call a function whose static is constructed right then, inside. Record an object in the destruction list only when its constructor *finishes*, that is after its whole expression has been evaluated.
+---
+The order of translation units is the link order. Nothing else orders initialization across files, which is exactly why real programs break when the link line changes.
+=== editorial
+The simulation is short once the three rules of the chapter are applied literally:
+
+- **Order before main**: units in link order, globals in each unit in declaration order (GCC puts one initializer function per unit into `.init_array`, and ld keeps them in link order).
+- **Function-local statics**: constructed on the first call, which can happen in the middle of another initializer, before `main`, or only in `main`.
+- **Destruction**: each object registers its destructor (with `__cxa_atexit`) when its construction completes, and `exit` runs them in reverse. So a static constructed during the initialization of global `x` is destroyed *after* `x`.
+
+```
+construct(name, expr): v = eval(expr); value[name] = v; print init; finished.append(name)
+eval: numbers; constants; globals read their current value (maybe 0); F() constructs S if needed
+```
+
+The sample shows the "static initialization order fiasco" from the chapter in numbers: whether `banner` sees `prefix` as 6 or as 0 depends only on which unit the linker puts first. Function-local statics are the cure, because they are built on demand. All expected outputs come from real `g++` programs.
+=== gen
+function program(o) {
+  const G = Array.from({ length: o.globals }, (_, i) => `g${i}`), C = Array.from({ length: o.consts }, (_, i) => `c${i}`), F = Array.from({ length: o.funcs }, (_, i) => `f${i}`);
+  const term = (fromFunc) => {
+    const k = r.int(0, 9);
+    if (k < 2) return String(r.int(1, 9));
+    if (k < 3 && C.length) return r.pick(C);
+    if (k < 6 && F.length) { const lo = fromFunc === undefined ? 0 : fromFunc + 1; if (lo < F.length) return `${F[r.int(lo, F.length - 1)]}()`; }
+    return G.length ? r.pick(G) : '1';
+  };
+  const expr = (fromFunc) => Array.from({ length: r.int(1, 3) }, () => term(fromFunc)).join(' + ');
+  const items = [...G.map(g => `global ${g} = ${expr()}`), ...C.map(c => `const ${c} = ${r.int(1, 50)}`), ...F.map((f, i) => `func ${f} static s${i} = ${expr(i)}`)];
+  // shuffle items into translation units
+  for (let i = items.length - 1; i > 0; i--) { const j = r.int(0, i); [items[i], items[j]] = [items[j], items[i]]; }
+  const tus = Array.from({ length: o.tus }, () => []);
+  for (const it of items) r.pick(tus).push(it);
+  const calls = Array.from({ length: r.int(0, 3) }, () => F.length ? `${r.pick(F)}()` : null).filter(Boolean);
+  return `${tus.length}\n${tus.map((tu, i) => `TU t${i} ${tu.length}\n${tu.map(x => x + '\n').join('')}`).join('')}main ${calls.join(' ')}\n`;
+}
+const tests = [
+`2
+TU log 1
+global prefix = 6
+TU config 3
+global banner = prefix + 1
+const limit = 40
+func get_level static level = limit + banner
+main get_level()
+`,
+`1
+TU only 1
+global x = 1
+main
+`,
+`2
+TU a 2
+global first = second + 1
+global self = self + 5
+TU b 2
+global second = 10
+func f0 static s0 = first + second
+main f0() f0()
+`,
+`3
+TU c 1
+func f0 static s0 = 1 + f1()
+TU a 1
+global x = f0() + f1()
+TU b 2
+func f1 static s1 = x + 100
+global y = x + f0()
+main
+`,
+];
+for (let i = 0; i < 12; i++) tests.push(program({ globals: r.int(1, 6), consts: r.int(0, 3), funcs: r.int(0, 4), tus: r.int(1, 4) }));
+for (let i = 0; i < 4; i++) tests.push(program({ globals: 60, consts: 10, funcs: 30, tus: 12 }));
+tests.push(program({ globals: 3000, consts: 300, funcs: 2000, tus: 200 }));
+return tests;

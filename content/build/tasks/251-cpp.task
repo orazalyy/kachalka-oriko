@@ -1,0 +1,1708 @@
+=== meta
+{"id": "cpp", "title": "A preprocessor of your own", "kg": 25, "ch": "03", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Write a small but real C preprocessor: macro definitions that change as the file goes on, conditional compilation with full `#if` expressions, function-like and variadic macros. This problem combines "What #if sees" and "Macro expansion engine"; their rules apply unchanged.
+
+**Input.** A source file. A line whose first non-space character is `#` is a directive (spaces may follow the `#`):
+
+- `#define NAME body`, `#define NAME(params) body`, where the last parameter may be `...` (then the body may use `__VA_ARGS__`);
+- `#undef NAME`;
+- `#if EXPR`, `#ifdef NAME`, `#ifndef NAME`, `#elif EXPR`, `#else`, `#endif`, properly nested.
+
+All other lines are text. Tokens: identifiers, numbers (a digit followed by letters, digits and `.`), string literals, and the operators `## << >> <= >= == != && ||` and single punctuation characters.
+
+**Rules.**
+
+- Directives in a group that is skipped are ignored, except for tracking the nesting. In an `#if ... #elif ... #else` chain only the first true branch is kept.
+- `#if` and `#elif`: replace `defined NAME` / `defined ( NAME )` by `1` or `0`, then expand macros (function-like ones too), then evaluate exactly as in "What #if sees" (identifiers left become `0`). The tests never divide by zero or shift by more than 63 there.
+- Text is expanded exactly as in "Macro expansion engine", using the macros defined at that point of the file. A call may span several text lines, but never a directive.
+- For a variadic macro, the arguments after the named ones, together with the commas between them as written, become `__VA_ARGS__`; there may be no extra arguments at all. `#__VA_ARGS__` keeps the spacing of how they were written.
+- A redefinition replaces the old definition.
+
+**Output.** Every token of the preprocessed text, one per line.
+
+All answers were compared token by token with `gcc -E`.
+
+Limits: the file is at most 1 MB, at most 1000 macros, output at most `10^6` tokens, conditionals nested at most 100 deep.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Read the file line by line; handle directives, expand the text, print one token per line.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    // Read the file line by line; handle directives, expand the text, print one token per line.
+
+    return 0;
+}
+=== solution cpp
+#include <cstdint>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Val { uint64_t v; bool uns; };
+
+struct Tok {
+    string s;
+    bool painted = false;     // can never be expanded again
+    bool space = false;       // whitespace before it in the source (for #)
+};
+using Toks = vector<Tok>;
+
+struct Macro {
+    bool func = false, variadic = false;
+    vector<string> params;
+    Toks body;
+};
+static std::map<string, Macro> macros;
+
+static bool ident(const string &s) { return !s.empty() && (isalpha((unsigned char)s[0]) || s[0] == '_'); }
+
+static Toks lex(const string &line) {
+    Toks t;
+    bool ws = false;
+    for (size_t i = 0; i < line.size();) {
+        char c = line[i];
+        if (c == ' ') { i++; ws = true; continue; }
+        size_t j = i + 1;
+        if (isalnum((unsigned char)c) || c == '_') {
+            while (j < line.size() && (isalnum((unsigned char)line[j]) || line[j] == '_' || line[j] == '.')) j++;
+        } else if (c == '"') {
+            while (line[j] != '"') j += line[j] == '\\' ? 2 : 1;
+            j++;
+        } else {
+            static const char *two[] = {"##", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||"};
+            for (const char *op : two) if (line.compare(i, 2, op) == 0) { j = i + 2; break; }
+        }
+        t.push_back({line.substr(i, j - i), false, ws});
+        ws = false;
+        i = j;
+    }
+    return t;
+}
+
+// The token source: a stack of expansion contexts over the line's tokens.
+struct Ctx { string macro; Toks toks; size_t pos = 0; };
+
+struct Expander {
+    vector<Ctx> st;
+    std::multiset<string> disabled;
+
+    bool next(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos++];
+        return true;
+    }
+    // Look at the next token without consuming it; contexts that end are popped (as GCC does).
+    bool peek(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos];
+        return true;
+    }
+    void push(const string &m, Toks t) {
+        if (!m.empty()) disabled.insert(m);
+        st.push_back({m, std::move(t), 0});
+    }
+    Toks run() {
+        Toks out;
+        Tok t;
+        while (next(t)) {
+            if (t.painted || !ident(t.s) || !macros.count(t.s)) { out.push_back(t); continue; }
+            if (disabled.count(t.s)) { t.painted = true; out.push_back(t); continue; }
+            const Macro &m = macros[t.s];
+            if (!m.func) { push(t.s, substitute(m, {})); continue; }
+            Tok la;
+            if (!peek(la) || la.s != "(") { out.push_back(t); continue; }
+            next(la);
+            vector<Toks> args(1);
+            Toks seps;                     // the commas between arguments, as written
+            int depth = 0;
+            for (Tok a; next(a);) {
+                if (a.s == "(") depth++;
+                else if (a.s == ")") { if (depth == 0) break; depth--; }
+                else if (a.s == "," && depth == 0) { args.emplace_back(); seps.push_back(a); continue; }
+                args.back().push_back(a);
+            }
+            if (m.params.empty() && args.size() == 1 && args[0].empty()) args.clear();
+            if (m.variadic && args.size() > m.params.size()) {          // the extra arguments, commas included, form __VA_ARGS__
+                Toks &va = args[m.params.size() - 1];
+                for (size_t k = m.params.size(); k < args.size(); k++) { va.push_back(seps[k - 1]); va.insert(va.end(), args[k].begin(), args[k].end()); }
+                args.resize(m.params.size());
+            }
+            if (args.size() < m.params.size()) args.resize(m.params.size());   // e.g. no variadic arguments at all
+            push(t.s, substitute(m, args));
+        }
+        return out;
+    }
+    Toks expand_arg(const Toks &a) {
+        Expander e;
+        e.disabled = disabled;
+        e.push("", a);
+        return e.run();
+    }
+    Toks substitute(const Macro &m, const vector<Toks> &args);
+};
+
+static string stringize(const Toks &a) {
+    string r = "\"";
+    for (size_t i = 0; i < a.size(); i++) {
+        if (i && a[i].space) r += ' ';
+        for (char c : a[i].s) { if (c == '"' || c == '\\') r += '\\'; r += c; }
+    }
+    return r + "\"";
+}
+
+Toks Expander::substitute(const Macro &m, const vector<Toks> &args) {
+    auto param = [&](const string &s) -> int {
+        for (size_t i = 0; i < m.params.size(); i++) if (m.params[i] == s) return (int)i;
+        return -1;
+    };
+    static const string PASTE = "\x02", PM = "\x01";    // a paste operator and a placemarker
+    const Toks &b = m.body;
+    Toks seq;
+    for (size_t i = 0; i < b.size(); i++) {
+        if (b[i].s == "##") { seq.push_back({PASTE}); continue; }
+        if (m.func && b[i].s == "#" && i + 1 < b.size() && param(b[i + 1].s) >= 0) {
+            seq.push_back({stringize(args[param(b[i + 1].s)]), false, b[i].space});
+            i++;
+            continue;
+        }
+        int k = m.func ? param(b[i].s) : -1;
+        if (k < 0) { seq.push_back(b[i]); continue; }
+        bool raw = (i > 0 && b[i - 1].s == "##") || (i + 1 < b.size() && b[i + 1].s == "##");
+        if (raw) {
+            if (args[k].empty()) seq.push_back({PM});
+            else { size_t at = seq.size(); seq.insert(seq.end(), args[k].begin(), args[k].end()); seq[at].space = b[i].space; }
+        } else {
+            Toks e = expand_arg(args[k]);
+            if (!e.empty()) e[0].space = b[i].space;   // the argument takes the spacing of the parameter
+            seq.insert(seq.end(), e.begin(), e.end());
+        }
+    }
+    Toks res;
+    for (size_t i = 0; i < seq.size(); i++) {
+        if (seq[i].s != PASTE) { res.push_back(seq[i]); continue; }
+        Tok lhs = res.back(), rhs = seq[++i];
+        res.pop_back();
+        if (lhs.s == PM) res.push_back(rhs);
+        else if (rhs.s == PM) res.push_back(lhs);
+        else res.push_back({lhs.s + rhs.s, false, lhs.space});
+    }
+    Toks out;
+    for (const Tok &t : res) if (t.s != PM) out.push_back(t);
+    return out;
+}
+
+struct Parser {
+    vector<string> t;
+    size_t p = 0;
+    bool err = false;
+
+    const string &peek() { static const string end; return p < t.size() ? t[p] : end; }
+    bool take(const char *s) { if (peek() == s) { p++; return true; } return false; }
+    void fail(bool live) { if (live) err = true; }
+
+    static Val num(const string &x) {
+        size_t i = 0;
+        uint64_t v = 0;
+        bool hex = x.size() > 1 && x[0] == '0' && (x[1] == 'x' || x[1] == 'X'), big = false;
+        if (hex) {
+            for (i = 2; i < x.size() && isxdigit((unsigned char)x[i]); i++) {
+                if (v >> 60) big = true;
+                v = v * 16 + (isdigit((unsigned char)x[i]) ? x[i] - '0' : (tolower(x[i]) - 'a' + 10));
+            }
+        } else if (x[0] == '0') {
+            for (i = 1; i < x.size() && x[i] >= '0' && x[i] <= '7'; i++) { if (v >> 61) big = true; v = v * 8 + (x[i] - '0'); }
+        } else {
+            for (; i < x.size() && isdigit((unsigned char)x[i]); i++) {
+                if (v > (UINT64_MAX - (x[i] - '0')) / 10) big = true;
+                v = v * 10 + (x[i] - '0');
+            }
+        }
+        (void)big;
+        bool uns = false;
+        for (; i < x.size(); i++) if (x[i] == 'u' || x[i] == 'U') uns = true;
+        if (v > (uint64_t)INT64_MAX) uns = true;
+        return {v, uns};
+    }
+
+    Val primary(bool live) {
+        string x = peek();
+        p++;
+        if (x == "(") { Val v = cond(live); take(")"); return v; }
+        if (isdigit((unsigned char)x[0])) return num(x);
+        return {0, false};                                   // any identifier left is 0
+    }
+    Val unary(bool live) {
+        if (take("-")) { Val v = unary(live); return {0 - v.v, v.uns}; }
+        if (take("+")) return unary(live);
+        if (take("~")) { Val v = unary(live); return {~v.v, v.uns}; }
+        if (take("!")) { Val v = unary(live); return {(uint64_t)(v.v == 0), false}; }
+        return primary(live);
+    }
+    static bool lt(Val a, Val b, bool uns) { return uns ? a.v < b.v : (int64_t)a.v < (int64_t)b.v; }
+
+    Val binary(int level, bool live) {
+        static const vector<vector<string>> ops = {
+            {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"}};
+        if (level == (int)ops.size()) return unary(live);
+        Val a = binary(level + 1, live);
+        for (;;) {
+            string op;
+            for (const string &o : ops[level]) if (peek() == o) op = o;
+            if (op.empty()) return a;
+            p++;
+            if (op == "||") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && !l);
+                a = {(uint64_t)(l || b.v != 0), false};
+                continue;
+            }
+            if (op == "&&") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && l);
+                a = {(uint64_t)(l && b.v != 0), false};
+                continue;
+            }
+            Val b = binary(level + 1, live);
+            if (op == "<<" || op == ">>") {
+                bool bad = b.uns ? b.v > 63 : ((int64_t)b.v < 0 || (int64_t)b.v > 63);
+                if (bad) { fail(live); a = {0, a.uns}; continue; }
+                if (op == "<<") a = {a.v << b.v, a.uns};
+                else a = {a.uns ? a.v >> b.v : (uint64_t)((int64_t)a.v >> b.v), a.uns};
+                continue;
+            }
+            bool uns = a.uns || b.uns;
+            if (op == "==") a = {(uint64_t)(a.v == b.v), false};
+            else if (op == "!=") a = {(uint64_t)(a.v != b.v), false};
+            else if (op == "<") a = {(uint64_t)lt(a, b, uns), false};
+            else if (op == ">") a = {(uint64_t)lt(b, a, uns), false};
+            else if (op == "<=") a = {(uint64_t)!lt(b, a, uns), false};
+            else if (op == ">=") a = {(uint64_t)!lt(a, b, uns), false};
+            else if (op == "|") a = {a.v | b.v, uns};
+            else if (op == "^") a = {a.v ^ b.v, uns};
+            else if (op == "&") a = {a.v & b.v, uns};
+            else if (op == "+") a = {a.v + b.v, uns};
+            else if (op == "-") a = {a.v - b.v, uns};
+            else if (op == "*") a = {a.v * b.v, uns};
+            else {
+                if (b.v == 0) { fail(live); a = {0, uns}; continue; }
+                if (!uns && a.v == (uint64_t)INT64_MIN && (int64_t)b.v == -1) { a = {op == "/" ? a.v : 0, false}; continue; }   // wraps
+                if (uns) a = {op == "/" ? a.v / b.v : a.v % b.v, true};
+                else a = {(uint64_t)(op == "/" ? (int64_t)a.v / (int64_t)b.v : (int64_t)a.v % (int64_t)b.v), false};
+            }
+        }
+    }
+    Val cond(bool live) {
+        Val c = binary(0, live);
+        if (!take("?")) return c;
+        bool yes = c.v != 0;
+        Val a = cond(live && yes);
+        take(":");
+        Val b = cond(live && !yes);
+        Val r = yes ? a : b;
+        r.uns = a.uns || b.uns;
+        return r;
+    }
+};
+
+
+static void define(const string &rest) {
+    size_t sp = rest.find_first_of(" (");
+    string name = rest.substr(0, sp);
+    Macro m;
+    string tail = sp == string::npos ? "" : rest.substr(sp);
+    if (!tail.empty() && tail[0] == '(') {
+        m.func = true;
+        size_t close = tail.find(')');
+        std::istringstream ps(tail.substr(1, close - 1));
+        for (string p; std::getline(ps, p, ',');) {
+            size_t a = p.find_first_not_of(' '), z = p.find_last_not_of(' ');
+            if (a == string::npos) continue;
+            p = p.substr(a, z - a + 1);
+            if (p == "...") { m.variadic = true; m.params.push_back("__VA_ARGS__"); }
+            else m.params.push_back(p);
+        }
+        tail = tail.substr(close + 1);
+    }
+    m.body = lex(tail);
+    macros[name] = m;
+}
+
+static bool eval_if(const Toks &raw) {
+    Toks pre;
+    for (size_t k = 0; k < raw.size(); k++) {
+        if (raw[k].s == "defined") {
+            string name;
+            if (raw[k + 1].s == "(") { name = raw[k + 2].s; k += 3; }
+            else { name = raw[k + 1].s; k += 1; }
+            pre.push_back({macros.count(name) ? "1" : "0"});
+        } else pre.push_back(raw[k]);
+    }
+    Expander e;
+    e.push("", pre);
+    Parser ps;
+    for (const Tok &t : e.run()) ps.t.push_back(t.s);
+    return ps.cond(true).v != 0;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    vector<string> lines;
+    for (string l; std::getline(std::cin, l);) lines.push_back(l);
+    struct Cond { bool active, parent, taken; };
+    vector<Cond> st;
+    auto live = [&] { return st.empty() || st.back().active; };
+    std::ostringstream out;
+    Toks pending;
+    auto flush = [&] {
+        Expander e;
+        e.push("", pending);
+        for (const Tok &t : e.run()) out << t.s << '\n';
+        pending.clear();
+    };
+    for (const string &line : lines) {
+        size_t a = line.find_first_not_of(' ');
+        if (a == string::npos || line[a] != '#') { if (live()) { Toks t = lex(line); pending.insert(pending.end(), t.begin(), t.end()); } continue; }
+        flush();
+        std::istringstream in(line.substr(a + 1));
+        string d;
+        in >> d;
+        string rest;
+        std::getline(in, rest);
+        size_t b = rest.find_first_not_of(' ');
+        rest = b == string::npos ? "" : rest.substr(b);
+        if (d == "if" || d == "ifdef" || d == "ifndef") {
+            bool par = live(), c = false;
+            if (par) {
+                if (d == "if") c = eval_if(lex(rest));
+                else c = macros.count(rest.substr(0, rest.find(' '))) == (d == "ifdef" ? 1u : 0u);
+            }
+            st.push_back({par && c, par, par && c});
+        } else if (d == "elif") {
+            Cond &c = st.back();
+            bool v = c.parent && !c.taken && eval_if(lex(rest));
+            c.active = v;
+            c.taken = c.taken || v;
+        } else if (d == "else") {
+            Cond &c = st.back();
+            c.active = c.parent && !c.taken;
+            c.taken = true;
+        } else if (d == "endif") st.pop_back();
+        else if (!live()) continue;
+        else if (d == "define") define(rest);
+        else if (d == "undef") macros.erase(rest.substr(0, rest.find(' ')));
+    }
+    flush();
+    std::cout << out.str();
+}
+=== wrong WA cpp
+#include <cstdint>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Val { uint64_t v; bool uns; };
+
+struct Tok {
+    string s;
+    bool painted = false;     // can never be expanded again
+    bool space = false;       // whitespace before it in the source (for #)
+};
+using Toks = vector<Tok>;
+
+struct Macro {
+    bool func = false, variadic = false;
+    vector<string> params;
+    Toks body;
+};
+static std::map<string, Macro> macros;
+
+static bool ident(const string &s) { return !s.empty() && (isalpha((unsigned char)s[0]) || s[0] == '_'); }
+
+static Toks lex(const string &line) {
+    Toks t;
+    bool ws = false;
+    for (size_t i = 0; i < line.size();) {
+        char c = line[i];
+        if (c == ' ') { i++; ws = true; continue; }
+        size_t j = i + 1;
+        if (isalnum((unsigned char)c) || c == '_') {
+            while (j < line.size() && (isalnum((unsigned char)line[j]) || line[j] == '_' || line[j] == '.')) j++;
+        } else if (c == '"') {
+            while (line[j] != '"') j += line[j] == '\\' ? 2 : 1;
+            j++;
+        } else {
+            static const char *two[] = {"##", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||"};
+            for (const char *op : two) if (line.compare(i, 2, op) == 0) { j = i + 2; break; }
+        }
+        t.push_back({line.substr(i, j - i), false, ws});
+        ws = false;
+        i = j;
+    }
+    return t;
+}
+
+// The token source: a stack of expansion contexts over the line's tokens.
+struct Ctx { string macro; Toks toks; size_t pos = 0; };
+
+struct Expander {
+    vector<Ctx> st;
+    std::multiset<string> disabled;
+
+    bool next(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos++];
+        return true;
+    }
+    // Look at the next token without consuming it; contexts that end are popped (as GCC does).
+    bool peek(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos];
+        return true;
+    }
+    void push(const string &m, Toks t) {
+        if (!m.empty()) disabled.insert(m);
+        st.push_back({m, std::move(t), 0});
+    }
+    Toks run() {
+        Toks out;
+        Tok t;
+        while (next(t)) {
+            if (t.painted || !ident(t.s) || !macros.count(t.s)) { out.push_back(t); continue; }
+            if (disabled.count(t.s)) { t.painted = true; out.push_back(t); continue; }
+            const Macro &m = macros[t.s];
+            if (!m.func) { push(t.s, substitute(m, {})); continue; }
+            Tok la;
+            if (!peek(la) || la.s != "(") { out.push_back(t); continue; }
+            next(la);
+            vector<Toks> args(1);
+            Toks seps;                     // the commas between arguments, as written
+            int depth = 0;
+            for (Tok a; next(a);) {
+                if (a.s == "(") depth++;
+                else if (a.s == ")") { if (depth == 0) break; depth--; }
+                else if (a.s == "," && depth == 0) { args.emplace_back(); seps.push_back(a); continue; }
+                args.back().push_back(a);
+            }
+            if (m.params.empty() && args.size() == 1 && args[0].empty()) args.clear();
+            if (m.variadic && args.size() > m.params.size()) {          // the extra arguments, commas included, form __VA_ARGS__
+                Toks &va = args[m.params.size() - 1];
+                for (size_t k = m.params.size(); k < args.size(); k++) { va.push_back(seps[k - 1]); va.insert(va.end(), args[k].begin(), args[k].end()); }
+                args.resize(m.params.size());
+            }
+            if (args.size() < m.params.size()) args.resize(m.params.size());   // e.g. no variadic arguments at all
+            push(t.s, substitute(m, args));
+        }
+        return out;
+    }
+    Toks expand_arg(const Toks &a) {
+        Expander e;
+        e.disabled = disabled;
+        e.push("", a);
+        return e.run();
+    }
+    Toks substitute(const Macro &m, const vector<Toks> &args);
+};
+
+static string stringize(const Toks &a) {
+    string r = "\"";
+    for (size_t i = 0; i < a.size(); i++) {
+        if (i && a[i].space) r += ' ';
+        for (char c : a[i].s) { if (c == '"' || c == '\\') r += '\\'; r += c; }
+    }
+    return r + "\"";
+}
+
+Toks Expander::substitute(const Macro &m, const vector<Toks> &args) {
+    auto param = [&](const string &s) -> int {
+        for (size_t i = 0; i < m.params.size(); i++) if (m.params[i] == s) return (int)i;
+        return -1;
+    };
+    static const string PASTE = "\x02", PM = "\x01";    // a paste operator and a placemarker
+    const Toks &b = m.body;
+    Toks seq;
+    for (size_t i = 0; i < b.size(); i++) {
+        if (b[i].s == "##") { seq.push_back({PASTE}); continue; }
+        if (m.func && b[i].s == "#" && i + 1 < b.size() && param(b[i + 1].s) >= 0) {
+            seq.push_back({stringize(args[param(b[i + 1].s)]), false, b[i].space});
+            i++;
+            continue;
+        }
+        int k = m.func ? param(b[i].s) : -1;
+        if (k < 0) { seq.push_back(b[i]); continue; }
+        bool raw = (i > 0 && b[i - 1].s == "##") || (i + 1 < b.size() && b[i + 1].s == "##");
+        if (raw) {
+            if (args[k].empty()) seq.push_back({PM});
+            else { size_t at = seq.size(); seq.insert(seq.end(), args[k].begin(), args[k].end()); seq[at].space = b[i].space; }
+        } else {
+            Toks e = expand_arg(args[k]);
+            if (!e.empty()) e[0].space = b[i].space;   // the argument takes the spacing of the parameter
+            seq.insert(seq.end(), e.begin(), e.end());
+        }
+    }
+    Toks res;
+    for (size_t i = 0; i < seq.size(); i++) {
+        if (seq[i].s != PASTE) { res.push_back(seq[i]); continue; }
+        Tok lhs = res.back(), rhs = seq[++i];
+        res.pop_back();
+        if (lhs.s == PM) res.push_back(rhs);
+        else if (rhs.s == PM) res.push_back(lhs);
+        else res.push_back({lhs.s + rhs.s, false, lhs.space});
+    }
+    Toks out;
+    for (const Tok &t : res) if (t.s != PM) out.push_back(t);
+    return out;
+}
+
+struct Parser {
+    vector<string> t;
+    size_t p = 0;
+    bool err = false;
+
+    const string &peek() { static const string end; return p < t.size() ? t[p] : end; }
+    bool take(const char *s) { if (peek() == s) { p++; return true; } return false; }
+    void fail(bool live) { if (live) err = true; }
+
+    static Val num(const string &x) {
+        size_t i = 0;
+        uint64_t v = 0;
+        bool hex = x.size() > 1 && x[0] == '0' && (x[1] == 'x' || x[1] == 'X'), big = false;
+        if (hex) {
+            for (i = 2; i < x.size() && isxdigit((unsigned char)x[i]); i++) {
+                if (v >> 60) big = true;
+                v = v * 16 + (isdigit((unsigned char)x[i]) ? x[i] - '0' : (tolower(x[i]) - 'a' + 10));
+            }
+        } else if (x[0] == '0') {
+            for (i = 1; i < x.size() && x[i] >= '0' && x[i] <= '7'; i++) { if (v >> 61) big = true; v = v * 8 + (x[i] - '0'); }
+        } else {
+            for (; i < x.size() && isdigit((unsigned char)x[i]); i++) {
+                if (v > (UINT64_MAX - (x[i] - '0')) / 10) big = true;
+                v = v * 10 + (x[i] - '0');
+            }
+        }
+        (void)big;
+        bool uns = false;
+        for (; i < x.size(); i++) if (x[i] == 'u' || x[i] == 'U') uns = true;
+        if (v > (uint64_t)INT64_MAX) uns = true;
+        return {v, uns};
+    }
+
+    Val primary(bool live) {
+        string x = peek();
+        p++;
+        if (x == "(") { Val v = cond(live); take(")"); return v; }
+        if (isdigit((unsigned char)x[0])) return num(x);
+        return {0, false};                                   // any identifier left is 0
+    }
+    Val unary(bool live) {
+        if (take("-")) { Val v = unary(live); return {0 - v.v, v.uns}; }
+        if (take("+")) return unary(live);
+        if (take("~")) { Val v = unary(live); return {~v.v, v.uns}; }
+        if (take("!")) { Val v = unary(live); return {(uint64_t)(v.v == 0), false}; }
+        return primary(live);
+    }
+    static bool lt(Val a, Val b, bool uns) { return uns ? a.v < b.v : (int64_t)a.v < (int64_t)b.v; }
+
+    Val binary(int level, bool live) {
+        static const vector<vector<string>> ops = {
+            {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"}};
+        if (level == (int)ops.size()) return unary(live);
+        Val a = binary(level + 1, live);
+        for (;;) {
+            string op;
+            for (const string &o : ops[level]) if (peek() == o) op = o;
+            if (op.empty()) return a;
+            p++;
+            if (op == "||") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && !l);
+                a = {(uint64_t)(l || b.v != 0), false};
+                continue;
+            }
+            if (op == "&&") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && l);
+                a = {(uint64_t)(l && b.v != 0), false};
+                continue;
+            }
+            Val b = binary(level + 1, live);
+            if (op == "<<" || op == ">>") {
+                bool bad = b.uns ? b.v > 63 : ((int64_t)b.v < 0 || (int64_t)b.v > 63);
+                if (bad) { fail(live); a = {0, a.uns}; continue; }
+                if (op == "<<") a = {a.v << b.v, a.uns};
+                else a = {a.uns ? a.v >> b.v : (uint64_t)((int64_t)a.v >> b.v), a.uns};
+                continue;
+            }
+            bool uns = a.uns || b.uns;
+            if (op == "==") a = {(uint64_t)(a.v == b.v), false};
+            else if (op == "!=") a = {(uint64_t)(a.v != b.v), false};
+            else if (op == "<") a = {(uint64_t)lt(a, b, uns), false};
+            else if (op == ">") a = {(uint64_t)lt(b, a, uns), false};
+            else if (op == "<=") a = {(uint64_t)!lt(b, a, uns), false};
+            else if (op == ">=") a = {(uint64_t)!lt(a, b, uns), false};
+            else if (op == "|") a = {a.v | b.v, uns};
+            else if (op == "^") a = {a.v ^ b.v, uns};
+            else if (op == "&") a = {a.v & b.v, uns};
+            else if (op == "+") a = {a.v + b.v, uns};
+            else if (op == "-") a = {a.v - b.v, uns};
+            else if (op == "*") a = {a.v * b.v, uns};
+            else {
+                if (b.v == 0) { fail(live); a = {0, uns}; continue; }
+                if (!uns && a.v == (uint64_t)INT64_MIN && (int64_t)b.v == -1) { a = {op == "/" ? a.v : 0, false}; continue; }   // wraps
+                if (uns) a = {op == "/" ? a.v / b.v : a.v % b.v, true};
+                else a = {(uint64_t)(op == "/" ? (int64_t)a.v / (int64_t)b.v : (int64_t)a.v % (int64_t)b.v), false};
+            }
+        }
+    }
+    Val cond(bool live) {
+        Val c = binary(0, live);
+        if (!take("?")) return c;
+        bool yes = c.v != 0;
+        Val a = cond(live && yes);
+        take(":");
+        Val b = cond(live && !yes);
+        Val r = yes ? a : b;
+        r.uns = a.uns || b.uns;
+        return r;
+    }
+};
+
+
+static void define(const string &rest) {
+    size_t sp = rest.find_first_of(" (");
+    string name = rest.substr(0, sp);
+    Macro m;
+    string tail = sp == string::npos ? "" : rest.substr(sp);
+    if (!tail.empty() && tail[0] == '(') {
+        m.func = true;
+        size_t close = tail.find(')');
+        std::istringstream ps(tail.substr(1, close - 1));
+        for (string p; std::getline(ps, p, ',');) {
+            size_t a = p.find_first_not_of(' '), z = p.find_last_not_of(' ');
+            if (a == string::npos) continue;
+            p = p.substr(a, z - a + 1);
+            if (p == "...") { m.variadic = true; m.params.push_back("__VA_ARGS__"); }
+            else m.params.push_back(p);
+        }
+        tail = tail.substr(close + 1);
+    }
+    m.body = lex(tail);
+    macros[name] = m;
+}
+
+static bool eval_if(const Toks &raw) {
+    Toks pre;
+    for (size_t k = 0; k < raw.size(); k++) {
+        if (raw[k].s == "defined") {
+            string name;
+            if (raw[k + 1].s == "(") { name = raw[k + 2].s; k += 3; }
+            else { name = raw[k + 1].s; k += 1; }
+            pre.push_back({macros.count(name) ? "1" : "0"});
+        } else pre.push_back(raw[k]);
+    }
+    Expander e;
+    e.push("", pre);
+    Parser ps;
+    for (const Tok &t : e.run()) ps.t.push_back(t.s);
+    return ps.cond(true).v != 0;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    vector<string> lines;
+    for (string l; std::getline(std::cin, l);) lines.push_back(l);
+    struct Cond { bool active, parent, taken; };
+    vector<Cond> st;
+    auto live = [&] { return st.empty() || st.back().active; };
+    std::ostringstream out;
+    Toks pending;
+    auto flush = [&] {
+        Expander e;
+        e.push("", pending);
+        for (const Tok &t : e.run()) out << t.s << '\n';
+        pending.clear();
+    };
+    for (const string &line : lines) {
+        size_t a = line.find_first_not_of(' ');
+        if (a == string::npos || line[a] != '#') { if (live()) { Toks t = lex(line); pending.insert(pending.end(), t.begin(), t.end()); } continue; }
+        flush();
+        std::istringstream in(line.substr(a + 1));
+        string d;
+        in >> d;
+        string rest;
+        std::getline(in, rest);
+        size_t b = rest.find_first_not_of(' ');
+        rest = b == string::npos ? "" : rest.substr(b);
+        if (d == "if" || d == "ifdef" || d == "ifndef") {
+            bool par = live(), c = false;
+            if (par) {
+                if (d == "if") c = eval_if(lex(rest));
+                else c = macros.count(rest.substr(0, rest.find(' '))) == (d == "ifdef" ? 1u : 0u);
+            }
+            st.push_back({par && c, par, par && c});
+        } else if (d == "elif") {
+            Cond &c = st.back();
+            bool v = c.parent && eval_if(lex(rest));
+            c.active = v;
+            c.taken = c.taken || v;
+        } else if (d == "else") {
+            Cond &c = st.back();
+            c.active = c.parent && !c.taken;
+            c.taken = true;
+        } else if (d == "endif") st.pop_back();
+        else if (!live()) continue;
+        else if (d == "define") define(rest);
+        else if (d == "undef") macros.erase(rest.substr(0, rest.find(' ')));
+    }
+    flush();
+    std::cout << out.str();
+}
+=== wrong WA cpp
+#include <cstdint>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Val { uint64_t v; bool uns; };
+
+struct Tok {
+    string s;
+    bool painted = false;     // can never be expanded again
+    bool space = false;       // whitespace before it in the source (for #)
+};
+using Toks = vector<Tok>;
+
+struct Macro {
+    bool func = false, variadic = false;
+    vector<string> params;
+    Toks body;
+};
+static std::map<string, Macro> macros;
+
+static bool ident(const string &s) { return !s.empty() && (isalpha((unsigned char)s[0]) || s[0] == '_'); }
+
+static Toks lex(const string &line) {
+    Toks t;
+    bool ws = false;
+    for (size_t i = 0; i < line.size();) {
+        char c = line[i];
+        if (c == ' ') { i++; ws = true; continue; }
+        size_t j = i + 1;
+        if (isalnum((unsigned char)c) || c == '_') {
+            while (j < line.size() && (isalnum((unsigned char)line[j]) || line[j] == '_' || line[j] == '.')) j++;
+        } else if (c == '"') {
+            while (line[j] != '"') j += line[j] == '\\' ? 2 : 1;
+            j++;
+        } else {
+            static const char *two[] = {"##", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||"};
+            for (const char *op : two) if (line.compare(i, 2, op) == 0) { j = i + 2; break; }
+        }
+        t.push_back({line.substr(i, j - i), false, ws});
+        ws = false;
+        i = j;
+    }
+    return t;
+}
+
+// The token source: a stack of expansion contexts over the line's tokens.
+struct Ctx { string macro; Toks toks; size_t pos = 0; };
+
+struct Expander {
+    vector<Ctx> st;
+    std::multiset<string> disabled;
+
+    bool next(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos++];
+        return true;
+    }
+    // Look at the next token without consuming it; contexts that end are popped (as GCC does).
+    bool peek(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos];
+        return true;
+    }
+    void push(const string &m, Toks t) {
+        if (!m.empty()) disabled.insert(m);
+        st.push_back({m, std::move(t), 0});
+    }
+    Toks run() {
+        Toks out;
+        Tok t;
+        while (next(t)) {
+            if (t.painted || !ident(t.s) || !macros.count(t.s)) { out.push_back(t); continue; }
+            if (disabled.count(t.s)) { t.painted = true; out.push_back(t); continue; }
+            const Macro &m = macros[t.s];
+            if (!m.func) { push(t.s, substitute(m, {})); continue; }
+            Tok la;
+            if (!peek(la) || la.s != "(") { out.push_back(t); continue; }
+            next(la);
+            vector<Toks> args(1);
+            Toks seps;                     // the commas between arguments, as written
+            int depth = 0;
+            for (Tok a; next(a);) {
+                if (a.s == "(") depth++;
+                else if (a.s == ")") { if (depth == 0) break; depth--; }
+                else if (a.s == "," && depth == 0) { args.emplace_back(); seps.push_back(a); continue; }
+                args.back().push_back(a);
+            }
+            if (m.params.empty() && args.size() == 1 && args[0].empty()) args.clear();
+            if (m.variadic && args.size() > m.params.size()) {          // the extra arguments, commas included, form __VA_ARGS__
+                Toks &va = args[m.params.size() - 1];
+                for (size_t k = m.params.size(); k < args.size(); k++) { va.push_back(seps[k - 1]); va.insert(va.end(), args[k].begin(), args[k].end()); }
+                args.resize(m.params.size());
+            }
+            if (args.size() < m.params.size()) args.resize(m.params.size());   // e.g. no variadic arguments at all
+            push(t.s, substitute(m, args));
+        }
+        return out;
+    }
+    Toks expand_arg(const Toks &a) {
+        Expander e;
+        e.disabled = disabled;
+        e.push("", a);
+        return e.run();
+    }
+    Toks substitute(const Macro &m, const vector<Toks> &args);
+};
+
+static string stringize(const Toks &a) {
+    string r = "\"";
+    for (size_t i = 0; i < a.size(); i++) {
+        if (i && a[i].space) r += ' ';
+        for (char c : a[i].s) { if (c == '"' || c == '\\') r += '\\'; r += c; }
+    }
+    return r + "\"";
+}
+
+Toks Expander::substitute(const Macro &m, const vector<Toks> &args) {
+    auto param = [&](const string &s) -> int {
+        for (size_t i = 0; i < m.params.size(); i++) if (m.params[i] == s) return (int)i;
+        return -1;
+    };
+    static const string PASTE = "\x02", PM = "\x01";    // a paste operator and a placemarker
+    const Toks &b = m.body;
+    Toks seq;
+    for (size_t i = 0; i < b.size(); i++) {
+        if (b[i].s == "##") { seq.push_back({PASTE}); continue; }
+        if (m.func && b[i].s == "#" && i + 1 < b.size() && param(b[i + 1].s) >= 0) {
+            seq.push_back({stringize(args[param(b[i + 1].s)]), false, b[i].space});
+            i++;
+            continue;
+        }
+        int k = m.func ? param(b[i].s) : -1;
+        if (k < 0) { seq.push_back(b[i]); continue; }
+        bool raw = (i > 0 && b[i - 1].s == "##") || (i + 1 < b.size() && b[i + 1].s == "##");
+        if (raw) {
+            if (args[k].empty()) seq.push_back({PM});
+            else { size_t at = seq.size(); seq.insert(seq.end(), args[k].begin(), args[k].end()); seq[at].space = b[i].space; }
+        } else {
+            Toks e = expand_arg(args[k]);
+            if (!e.empty()) e[0].space = b[i].space;   // the argument takes the spacing of the parameter
+            seq.insert(seq.end(), e.begin(), e.end());
+        }
+    }
+    Toks res;
+    for (size_t i = 0; i < seq.size(); i++) {
+        if (seq[i].s != PASTE) { res.push_back(seq[i]); continue; }
+        Tok lhs = res.back(), rhs = seq[++i];
+        res.pop_back();
+        if (lhs.s == PM) res.push_back(rhs);
+        else if (rhs.s == PM) res.push_back(lhs);
+        else res.push_back({lhs.s + rhs.s, false, lhs.space});
+    }
+    Toks out;
+    for (const Tok &t : res) if (t.s != PM) out.push_back(t);
+    return out;
+}
+
+struct Parser {
+    vector<string> t;
+    size_t p = 0;
+    bool err = false;
+
+    const string &peek() { static const string end; return p < t.size() ? t[p] : end; }
+    bool take(const char *s) { if (peek() == s) { p++; return true; } return false; }
+    void fail(bool live) { if (live) err = true; }
+
+    static Val num(const string &x) {
+        size_t i = 0;
+        uint64_t v = 0;
+        bool hex = x.size() > 1 && x[0] == '0' && (x[1] == 'x' || x[1] == 'X'), big = false;
+        if (hex) {
+            for (i = 2; i < x.size() && isxdigit((unsigned char)x[i]); i++) {
+                if (v >> 60) big = true;
+                v = v * 16 + (isdigit((unsigned char)x[i]) ? x[i] - '0' : (tolower(x[i]) - 'a' + 10));
+            }
+        } else if (x[0] == '0') {
+            for (i = 1; i < x.size() && x[i] >= '0' && x[i] <= '7'; i++) { if (v >> 61) big = true; v = v * 8 + (x[i] - '0'); }
+        } else {
+            for (; i < x.size() && isdigit((unsigned char)x[i]); i++) {
+                if (v > (UINT64_MAX - (x[i] - '0')) / 10) big = true;
+                v = v * 10 + (x[i] - '0');
+            }
+        }
+        (void)big;
+        bool uns = false;
+        for (; i < x.size(); i++) if (x[i] == 'u' || x[i] == 'U') uns = true;
+        if (v > (uint64_t)INT64_MAX) uns = true;
+        return {v, uns};
+    }
+
+    Val primary(bool live) {
+        string x = peek();
+        p++;
+        if (x == "(") { Val v = cond(live); take(")"); return v; }
+        if (isdigit((unsigned char)x[0])) return num(x);
+        return {0, false};                                   // any identifier left is 0
+    }
+    Val unary(bool live) {
+        if (take("-")) { Val v = unary(live); return {0 - v.v, v.uns}; }
+        if (take("+")) return unary(live);
+        if (take("~")) { Val v = unary(live); return {~v.v, v.uns}; }
+        if (take("!")) { Val v = unary(live); return {(uint64_t)(v.v == 0), false}; }
+        return primary(live);
+    }
+    static bool lt(Val a, Val b, bool uns) { return uns ? a.v < b.v : (int64_t)a.v < (int64_t)b.v; }
+
+    Val binary(int level, bool live) {
+        static const vector<vector<string>> ops = {
+            {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"}};
+        if (level == (int)ops.size()) return unary(live);
+        Val a = binary(level + 1, live);
+        for (;;) {
+            string op;
+            for (const string &o : ops[level]) if (peek() == o) op = o;
+            if (op.empty()) return a;
+            p++;
+            if (op == "||") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && !l);
+                a = {(uint64_t)(l || b.v != 0), false};
+                continue;
+            }
+            if (op == "&&") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && l);
+                a = {(uint64_t)(l && b.v != 0), false};
+                continue;
+            }
+            Val b = binary(level + 1, live);
+            if (op == "<<" || op == ">>") {
+                bool bad = b.uns ? b.v > 63 : ((int64_t)b.v < 0 || (int64_t)b.v > 63);
+                if (bad) { fail(live); a = {0, a.uns}; continue; }
+                if (op == "<<") a = {a.v << b.v, a.uns};
+                else a = {a.uns ? a.v >> b.v : (uint64_t)((int64_t)a.v >> b.v), a.uns};
+                continue;
+            }
+            bool uns = a.uns || b.uns;
+            if (op == "==") a = {(uint64_t)(a.v == b.v), false};
+            else if (op == "!=") a = {(uint64_t)(a.v != b.v), false};
+            else if (op == "<") a = {(uint64_t)lt(a, b, uns), false};
+            else if (op == ">") a = {(uint64_t)lt(b, a, uns), false};
+            else if (op == "<=") a = {(uint64_t)!lt(b, a, uns), false};
+            else if (op == ">=") a = {(uint64_t)!lt(a, b, uns), false};
+            else if (op == "|") a = {a.v | b.v, uns};
+            else if (op == "^") a = {a.v ^ b.v, uns};
+            else if (op == "&") a = {a.v & b.v, uns};
+            else if (op == "+") a = {a.v + b.v, uns};
+            else if (op == "-") a = {a.v - b.v, uns};
+            else if (op == "*") a = {a.v * b.v, uns};
+            else {
+                if (b.v == 0) { fail(live); a = {0, uns}; continue; }
+                if (!uns && a.v == (uint64_t)INT64_MIN && (int64_t)b.v == -1) { a = {op == "/" ? a.v : 0, false}; continue; }   // wraps
+                if (uns) a = {op == "/" ? a.v / b.v : a.v % b.v, true};
+                else a = {(uint64_t)(op == "/" ? (int64_t)a.v / (int64_t)b.v : (int64_t)a.v % (int64_t)b.v), false};
+            }
+        }
+    }
+    Val cond(bool live) {
+        Val c = binary(0, live);
+        if (!take("?")) return c;
+        bool yes = c.v != 0;
+        Val a = cond(live && yes);
+        take(":");
+        Val b = cond(live && !yes);
+        Val r = yes ? a : b;
+        r.uns = a.uns || b.uns;
+        return r;
+    }
+};
+
+
+static void define(const string &rest) {
+    size_t sp = rest.find_first_of(" (");
+    string name = rest.substr(0, sp);
+    Macro m;
+    string tail = sp == string::npos ? "" : rest.substr(sp);
+    if (!tail.empty() && tail[0] == '(') {
+        m.func = true;
+        size_t close = tail.find(')');
+        std::istringstream ps(tail.substr(1, close - 1));
+        for (string p; std::getline(ps, p, ',');) {
+            size_t a = p.find_first_not_of(' '), z = p.find_last_not_of(' ');
+            if (a == string::npos) continue;
+            p = p.substr(a, z - a + 1);
+            if (p == "...") { m.variadic = true; m.params.push_back("__VA_ARGS__"); }
+            else m.params.push_back(p);
+        }
+        tail = tail.substr(close + 1);
+    }
+    m.body = lex(tail);
+    macros[name] = m;
+}
+
+static bool eval_if(const Toks &raw) {
+    Toks pre;
+    for (size_t k = 0; k < raw.size(); k++) {
+        if (raw[k].s == "defined") {
+            string name;
+            if (raw[k + 1].s == "(") { name = raw[k + 2].s; k += 3; }
+            else { name = raw[k + 1].s; k += 1; }
+            pre.push_back({macros.count(name) ? "1" : "0"});
+        } else pre.push_back(raw[k]);
+    }
+    Expander e;
+    e.push("", pre);
+    Parser ps;
+    for (const Tok &t : e.run()) ps.t.push_back(t.s);
+    return ps.cond(true).v != 0;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    vector<string> lines;
+    for (string l; std::getline(std::cin, l);) lines.push_back(l);
+    struct Cond { bool active, parent, taken; };
+    vector<Cond> st;
+    auto live = [&] { return st.empty() || st.back().active; };
+    std::ostringstream out;
+    Toks pending;
+    auto flush = [&] {
+        Expander e;
+        e.push("", pending);
+        for (const Tok &t : e.run()) out << t.s << '\n';
+        pending.clear();
+    };
+    for (const string &line : lines) {
+        size_t a = line.find_first_not_of(' ');
+        if (a == string::npos || line[a] != '#') { if (live()) { Toks t = lex(line); pending.insert(pending.end(), t.begin(), t.end()); } continue; }
+        flush();
+        std::istringstream in(line.substr(a + 1));
+        string d;
+        in >> d;
+        string rest;
+        std::getline(in, rest);
+        size_t b = rest.find_first_not_of(' ');
+        rest = b == string::npos ? "" : rest.substr(b);
+        if (d == "if" || d == "ifdef" || d == "ifndef") {
+            bool par = live(), c = false;
+            if (par) {
+                if (d == "if") c = eval_if(lex(rest));
+                else c = macros.count(rest.substr(0, rest.find(' '))) == (d == "ifdef" ? 1u : 0u);
+            }
+            st.push_back({par && c, par, par && c});
+        } else if (d == "elif") {
+            Cond &c = st.back();
+            bool v = c.parent && !c.taken && eval_if(lex(rest));
+            c.active = v;
+            c.taken = c.taken || v;
+        } else if (d == "else") {
+            Cond &c = st.back();
+            c.active = c.parent && !c.taken;
+            c.taken = true;
+        } else if (d == "endif") st.pop_back();
+        else if (d == "define") define(rest);
+        else if (d == "undef") macros.erase(rest.substr(0, rest.find(' ')));
+    }
+    flush();
+    std::cout << out.str();
+}
+=== wrong WA cpp
+#include <cstdint>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Val { uint64_t v; bool uns; };
+
+struct Tok {
+    string s;
+    bool painted = false;     // can never be expanded again
+    bool space = false;       // whitespace before it in the source (for #)
+};
+using Toks = vector<Tok>;
+
+struct Macro {
+    bool func = false, variadic = false;
+    vector<string> params;
+    Toks body;
+};
+static std::map<string, Macro> macros;
+
+static bool ident(const string &s) { return !s.empty() && (isalpha((unsigned char)s[0]) || s[0] == '_'); }
+
+static Toks lex(const string &line) {
+    Toks t;
+    bool ws = false;
+    for (size_t i = 0; i < line.size();) {
+        char c = line[i];
+        if (c == ' ') { i++; ws = true; continue; }
+        size_t j = i + 1;
+        if (isalnum((unsigned char)c) || c == '_') {
+            while (j < line.size() && (isalnum((unsigned char)line[j]) || line[j] == '_' || line[j] == '.')) j++;
+        } else if (c == '"') {
+            while (line[j] != '"') j += line[j] == '\\' ? 2 : 1;
+            j++;
+        } else {
+            static const char *two[] = {"##", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||"};
+            for (const char *op : two) if (line.compare(i, 2, op) == 0) { j = i + 2; break; }
+        }
+        t.push_back({line.substr(i, j - i), false, ws});
+        ws = false;
+        i = j;
+    }
+    return t;
+}
+
+// The token source: a stack of expansion contexts over the line's tokens.
+struct Ctx { string macro; Toks toks; size_t pos = 0; };
+
+struct Expander {
+    vector<Ctx> st;
+    std::multiset<string> disabled;
+
+    bool next(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos++];
+        return true;
+    }
+    // Look at the next token without consuming it; contexts that end are popped (as GCC does).
+    bool peek(Tok &out) {
+        while (!st.empty() && st.back().pos == st.back().toks.size()) {
+            if (!st.back().macro.empty()) disabled.erase(disabled.find(st.back().macro));
+            st.pop_back();
+        }
+        if (st.empty()) return false;
+        out = st.back().toks[st.back().pos];
+        return true;
+    }
+    void push(const string &m, Toks t) {
+        if (!m.empty()) disabled.insert(m);
+        st.push_back({m, std::move(t), 0});
+    }
+    Toks run() {
+        Toks out;
+        Tok t;
+        while (next(t)) {
+            if (t.painted || !ident(t.s) || !macros.count(t.s)) { out.push_back(t); continue; }
+            if (disabled.count(t.s)) { t.painted = true; out.push_back(t); continue; }
+            const Macro &m = macros[t.s];
+            if (!m.func) { push(t.s, substitute(m, {})); continue; }
+            Tok la;
+            if (!peek(la) || la.s != "(") { out.push_back(t); continue; }
+            next(la);
+            vector<Toks> args(1);
+            Toks seps;                     // the commas between arguments, as written
+            int depth = 0;
+            for (Tok a; next(a);) {
+                if (a.s == "(") depth++;
+                else if (a.s == ")") { if (depth == 0) break; depth--; }
+                else if (a.s == "," && depth == 0) { args.emplace_back(); seps.push_back(a); continue; }
+                args.back().push_back(a);
+            }
+            if (m.params.empty() && args.size() == 1 && args[0].empty()) args.clear();
+            if (m.variadic && args.size() > m.params.size()) {          // the extra arguments, commas included, form __VA_ARGS__
+                Toks &va = args[m.params.size() - 1];
+                for (size_t k = m.params.size(); k < args.size(); k++) { va.insert(va.end(), args[k].begin(), args[k].end()); }
+                args.resize(m.params.size());
+            }
+            if (args.size() < m.params.size()) args.resize(m.params.size());   // e.g. no variadic arguments at all
+            push(t.s, substitute(m, args));
+        }
+        return out;
+    }
+    Toks expand_arg(const Toks &a) {
+        Expander e;
+        e.disabled = disabled;
+        e.push("", a);
+        return e.run();
+    }
+    Toks substitute(const Macro &m, const vector<Toks> &args);
+};
+
+static string stringize(const Toks &a) {
+    string r = "\"";
+    for (size_t i = 0; i < a.size(); i++) {
+        if (i && a[i].space) r += ' ';
+        for (char c : a[i].s) { if (c == '"' || c == '\\') r += '\\'; r += c; }
+    }
+    return r + "\"";
+}
+
+Toks Expander::substitute(const Macro &m, const vector<Toks> &args) {
+    auto param = [&](const string &s) -> int {
+        for (size_t i = 0; i < m.params.size(); i++) if (m.params[i] == s) return (int)i;
+        return -1;
+    };
+    static const string PASTE = "\x02", PM = "\x01";    // a paste operator and a placemarker
+    const Toks &b = m.body;
+    Toks seq;
+    for (size_t i = 0; i < b.size(); i++) {
+        if (b[i].s == "##") { seq.push_back({PASTE}); continue; }
+        if (m.func && b[i].s == "#" && i + 1 < b.size() && param(b[i + 1].s) >= 0) {
+            seq.push_back({stringize(args[param(b[i + 1].s)]), false, b[i].space});
+            i++;
+            continue;
+        }
+        int k = m.func ? param(b[i].s) : -1;
+        if (k < 0) { seq.push_back(b[i]); continue; }
+        bool raw = (i > 0 && b[i - 1].s == "##") || (i + 1 < b.size() && b[i + 1].s == "##");
+        if (raw) {
+            if (args[k].empty()) seq.push_back({PM});
+            else { size_t at = seq.size(); seq.insert(seq.end(), args[k].begin(), args[k].end()); seq[at].space = b[i].space; }
+        } else {
+            Toks e = expand_arg(args[k]);
+            if (!e.empty()) e[0].space = b[i].space;   // the argument takes the spacing of the parameter
+            seq.insert(seq.end(), e.begin(), e.end());
+        }
+    }
+    Toks res;
+    for (size_t i = 0; i < seq.size(); i++) {
+        if (seq[i].s != PASTE) { res.push_back(seq[i]); continue; }
+        Tok lhs = res.back(), rhs = seq[++i];
+        res.pop_back();
+        if (lhs.s == PM) res.push_back(rhs);
+        else if (rhs.s == PM) res.push_back(lhs);
+        else res.push_back({lhs.s + rhs.s, false, lhs.space});
+    }
+    Toks out;
+    for (const Tok &t : res) if (t.s != PM) out.push_back(t);
+    return out;
+}
+
+struct Parser {
+    vector<string> t;
+    size_t p = 0;
+    bool err = false;
+
+    const string &peek() { static const string end; return p < t.size() ? t[p] : end; }
+    bool take(const char *s) { if (peek() == s) { p++; return true; } return false; }
+    void fail(bool live) { if (live) err = true; }
+
+    static Val num(const string &x) {
+        size_t i = 0;
+        uint64_t v = 0;
+        bool hex = x.size() > 1 && x[0] == '0' && (x[1] == 'x' || x[1] == 'X'), big = false;
+        if (hex) {
+            for (i = 2; i < x.size() && isxdigit((unsigned char)x[i]); i++) {
+                if (v >> 60) big = true;
+                v = v * 16 + (isdigit((unsigned char)x[i]) ? x[i] - '0' : (tolower(x[i]) - 'a' + 10));
+            }
+        } else if (x[0] == '0') {
+            for (i = 1; i < x.size() && x[i] >= '0' && x[i] <= '7'; i++) { if (v >> 61) big = true; v = v * 8 + (x[i] - '0'); }
+        } else {
+            for (; i < x.size() && isdigit((unsigned char)x[i]); i++) {
+                if (v > (UINT64_MAX - (x[i] - '0')) / 10) big = true;
+                v = v * 10 + (x[i] - '0');
+            }
+        }
+        (void)big;
+        bool uns = false;
+        for (; i < x.size(); i++) if (x[i] == 'u' || x[i] == 'U') uns = true;
+        if (v > (uint64_t)INT64_MAX) uns = true;
+        return {v, uns};
+    }
+
+    Val primary(bool live) {
+        string x = peek();
+        p++;
+        if (x == "(") { Val v = cond(live); take(")"); return v; }
+        if (isdigit((unsigned char)x[0])) return num(x);
+        return {0, false};                                   // any identifier left is 0
+    }
+    Val unary(bool live) {
+        if (take("-")) { Val v = unary(live); return {0 - v.v, v.uns}; }
+        if (take("+")) return unary(live);
+        if (take("~")) { Val v = unary(live); return {~v.v, v.uns}; }
+        if (take("!")) { Val v = unary(live); return {(uint64_t)(v.v == 0), false}; }
+        return primary(live);
+    }
+    static bool lt(Val a, Val b, bool uns) { return uns ? a.v < b.v : (int64_t)a.v < (int64_t)b.v; }
+
+    Val binary(int level, bool live) {
+        static const vector<vector<string>> ops = {
+            {"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"}};
+        if (level == (int)ops.size()) return unary(live);
+        Val a = binary(level + 1, live);
+        for (;;) {
+            string op;
+            for (const string &o : ops[level]) if (peek() == o) op = o;
+            if (op.empty()) return a;
+            p++;
+            if (op == "||") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && !l);
+                a = {(uint64_t)(l || b.v != 0), false};
+                continue;
+            }
+            if (op == "&&") {
+                bool l = a.v != 0;
+                Val b = binary(level + 1, live && l);
+                a = {(uint64_t)(l && b.v != 0), false};
+                continue;
+            }
+            Val b = binary(level + 1, live);
+            if (op == "<<" || op == ">>") {
+                bool bad = b.uns ? b.v > 63 : ((int64_t)b.v < 0 || (int64_t)b.v > 63);
+                if (bad) { fail(live); a = {0, a.uns}; continue; }
+                if (op == "<<") a = {a.v << b.v, a.uns};
+                else a = {a.uns ? a.v >> b.v : (uint64_t)((int64_t)a.v >> b.v), a.uns};
+                continue;
+            }
+            bool uns = a.uns || b.uns;
+            if (op == "==") a = {(uint64_t)(a.v == b.v), false};
+            else if (op == "!=") a = {(uint64_t)(a.v != b.v), false};
+            else if (op == "<") a = {(uint64_t)lt(a, b, uns), false};
+            else if (op == ">") a = {(uint64_t)lt(b, a, uns), false};
+            else if (op == "<=") a = {(uint64_t)!lt(b, a, uns), false};
+            else if (op == ">=") a = {(uint64_t)!lt(a, b, uns), false};
+            else if (op == "|") a = {a.v | b.v, uns};
+            else if (op == "^") a = {a.v ^ b.v, uns};
+            else if (op == "&") a = {a.v & b.v, uns};
+            else if (op == "+") a = {a.v + b.v, uns};
+            else if (op == "-") a = {a.v - b.v, uns};
+            else if (op == "*") a = {a.v * b.v, uns};
+            else {
+                if (b.v == 0) { fail(live); a = {0, uns}; continue; }
+                if (!uns && a.v == (uint64_t)INT64_MIN && (int64_t)b.v == -1) { a = {op == "/" ? a.v : 0, false}; continue; }   // wraps
+                if (uns) a = {op == "/" ? a.v / b.v : a.v % b.v, true};
+                else a = {(uint64_t)(op == "/" ? (int64_t)a.v / (int64_t)b.v : (int64_t)a.v % (int64_t)b.v), false};
+            }
+        }
+    }
+    Val cond(bool live) {
+        Val c = binary(0, live);
+        if (!take("?")) return c;
+        bool yes = c.v != 0;
+        Val a = cond(live && yes);
+        take(":");
+        Val b = cond(live && !yes);
+        Val r = yes ? a : b;
+        r.uns = a.uns || b.uns;
+        return r;
+    }
+};
+
+
+static void define(const string &rest) {
+    size_t sp = rest.find_first_of(" (");
+    string name = rest.substr(0, sp);
+    Macro m;
+    string tail = sp == string::npos ? "" : rest.substr(sp);
+    if (!tail.empty() && tail[0] == '(') {
+        m.func = true;
+        size_t close = tail.find(')');
+        std::istringstream ps(tail.substr(1, close - 1));
+        for (string p; std::getline(ps, p, ',');) {
+            size_t a = p.find_first_not_of(' '), z = p.find_last_not_of(' ');
+            if (a == string::npos) continue;
+            p = p.substr(a, z - a + 1);
+            if (p == "...") { m.variadic = true; m.params.push_back("__VA_ARGS__"); }
+            else m.params.push_back(p);
+        }
+        tail = tail.substr(close + 1);
+    }
+    m.body = lex(tail);
+    macros[name] = m;
+}
+
+static bool eval_if(const Toks &raw) {
+    Toks pre;
+    for (size_t k = 0; k < raw.size(); k++) {
+        if (raw[k].s == "defined") {
+            string name;
+            if (raw[k + 1].s == "(") { name = raw[k + 2].s; k += 3; }
+            else { name = raw[k + 1].s; k += 1; }
+            pre.push_back({macros.count(name) ? "1" : "0"});
+        } else pre.push_back(raw[k]);
+    }
+    Expander e;
+    e.push("", pre);
+    Parser ps;
+    for (const Tok &t : e.run()) ps.t.push_back(t.s);
+    return ps.cond(true).v != 0;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    vector<string> lines;
+    for (string l; std::getline(std::cin, l);) lines.push_back(l);
+    struct Cond { bool active, parent, taken; };
+    vector<Cond> st;
+    auto live = [&] { return st.empty() || st.back().active; };
+    std::ostringstream out;
+    Toks pending;
+    auto flush = [&] {
+        Expander e;
+        e.push("", pending);
+        for (const Tok &t : e.run()) out << t.s << '\n';
+        pending.clear();
+    };
+    for (const string &line : lines) {
+        size_t a = line.find_first_not_of(' ');
+        if (a == string::npos || line[a] != '#') { if (live()) { Toks t = lex(line); pending.insert(pending.end(), t.begin(), t.end()); } continue; }
+        flush();
+        std::istringstream in(line.substr(a + 1));
+        string d;
+        in >> d;
+        string rest;
+        std::getline(in, rest);
+        size_t b = rest.find_first_not_of(' ');
+        rest = b == string::npos ? "" : rest.substr(b);
+        if (d == "if" || d == "ifdef" || d == "ifndef") {
+            bool par = live(), c = false;
+            if (par) {
+                if (d == "if") c = eval_if(lex(rest));
+                else c = macros.count(rest.substr(0, rest.find(' '))) == (d == "ifdef" ? 1u : 0u);
+            }
+            st.push_back({par && c, par, par && c});
+        } else if (d == "elif") {
+            Cond &c = st.back();
+            bool v = c.parent && !c.taken && eval_if(lex(rest));
+            c.active = v;
+            c.taken = c.taken || v;
+        } else if (d == "else") {
+            Cond &c = st.back();
+            c.active = c.parent && !c.taken;
+            c.taken = true;
+        } else if (d == "endif") st.pop_back();
+        else if (!live()) continue;
+        else if (d == "define") define(rest);
+        else if (d == "undef") macros.erase(rest.substr(0, rest.find(' ')));
+    }
+    flush();
+    std::cout << out.str();
+}
+=== mutants
+[["            pre.push_back({macros.count(name) ? \"1\" : \"0\"});", "            pre.push_back({\"1\"});"], ["            c.active = c.parent && !c.taken;", "            c.active = !c.taken;"], ["        flush();\n        std::istringstream in(line.substr(a + 1));", "        std::istringstream in(line.substr(a + 1));"], ["        else if (d == \"undef\") macros.erase(rest.substr(0, rest.find(' ')));", "        else if (d == \"undef\") {}"], ["else c = macros.count(rest.substr(0, rest.find(' '))) == (d == \"ifdef\" ? 1u : 0u);", "else c = macros.count(rest.substr(0, rest.find(' '))) == 1u;"]]
+=== hints
+Collect consecutive text lines into one token stream and expand it only when a directive (or the end of file) arrives. That lets calls span lines, and it guarantees that text is expanded with the macros defined before the next directive, not after it.
+---
+For conditionals keep, per level, three flags: is this group active, was the enclosing group active, has some branch of this chain already been taken. `#elif` and `#else` need all three.
+---
+Reuse your `#if` evaluator, but feed it tokens that went through macro expansion (after `defined` was replaced): `#if SQ(2) == 4` must call the function-like macro.
+=== editorial
+The solution is the two earlier problems glued together with a driver loop:
+
+```
+pending = []
+for each line:
+  if text: if active, append its tokens to pending
+  else:
+    expand(pending), print, pending = []
+    handle the directive (define, undef, the conditional stack)
+expand(pending), print
+```
+
+Conditionals use `{active, parent_active, taken}`: `#if` pushes `{p && c, p, p && c}`, `#elif` sets `active = parent && !taken && c` and updates `taken`, `#else` sets `active = parent && !taken`. Directives in inactive groups are skipped, so `#define` inside `#if 0` defines nothing.
+
+`#if` replaces `defined` first, expands with the full expander (function-like macros included), and evaluates with the signed/unsigned rules from "What #if sees". Variadic macros are a small extension of argument collection: keep the separating commas so that `__VA_ARGS__` and `#__VA_ARGS__` reproduce them with their original spacing.
+
+Every test was compared with `gcc -E` token by token.
+=== gen
+const WORDS = ['x', 'y', 'tmp', 'id', 'v'];
+function file(o) {
+  const L = [];
+  const objs = new Map(), funcs = new Map();   // name -> {params, paste:Set, variadic}
+  const numExpr = (d, noDef = false) => {
+    const k = r.int(0, 9);
+    if (d <= 0 || k < 3) return String(r.int(0, 20));
+    if (k < 4 && objs.size) return r.pick([...objs.keys()]);
+    if (k < 5 && !noDef) return r.int(0, 1) ? `defined(${r.pick(['A', 'B', 'N', 'LEVEL', 'nope'])})` : `defined ${r.pick(['A', 'N', 'nope'])}`;
+    if (k < 6 && funcs.has('SQ')) return `SQ(${numExpr(d - 1, true)})`;   // `defined` inside a macro argument is undefined behavior
+    if (k < 7) return `!${numExpr(d - 1, noDef)}`;
+    if (k < 8) return `(${numExpr(d - 1, noDef)} ? ${numExpr(d - 1, noDef)} : ${numExpr(d - 1, noDef)})`;
+    return `(${numExpr(d - 1, noDef)} ${r.pick(['+', '-', '*', '<', '>', '==', '!=', '&&', '||', '<<', '&', '|'])} ${numExpr(d - 1, noDef)})`.replace(/<< (\d+)\)$/, (m, n) => `<< ${+n % 10})`);
+  };
+  const simple = () => r.int(0, 3) ? r.pick([...WORDS, String(r.int(0, 9))]) : '';
+  const call = (name, depth) => {
+    const f = funcs.get(name);
+    const args = f.params.map((p, k) => f.paste.has(k) ? simple() : textExpr(depth - 1));
+    if (f.variadic) for (let k = r.int(0, 3); k > 0; k--) args.push(textExpr(depth - 1));
+    return `${name}(${args.join(r.pick([', ', ',', ' , ']))})`;
+  };
+  const textExpr = (d) => {
+    const k = r.int(0, 9);
+    if (d <= 0 || k < 4) return r.int(0, 2) ? r.pick(WORDS) : String(r.int(0, 99));
+    if (k < 5 && objs.size) return r.pick([...objs.keys()]);
+    if (k < 8 && funcs.size) return call(r.pick([...funcs.keys()]), d);
+    return `( ${textExpr(d - 1)} + ${textExpr(d - 1)} )`;
+  };
+  const define = () => {
+    const kind = r.int(0, 9);
+    if (kind < 3) { const n = r.pick(['A', 'B', 'N', 'LEVEL', 'SIZE']); const body = r.int(0, 1) ? String(r.int(0, 50)) : numExprSafe(); objs.set(n, body); L.push(`#define ${n} ${body}`); return; }
+    if (kind < 4) { funcs.set('SQ', { params: ['x'], paste: new Set() }); L.push('#define SQ(x) ((x) * (x))'); return; }
+    if (kind < 6) { funcs.set('CAT', { params: ['a', 'b'], paste: new Set([0, 1]) }); L.push('#define CAT(a, b) a ## b'); return; }
+    if (kind < 8) { funcs.set('LOG', { params: ['fmt'], paste: new Set(), variadic: true }); L.push(r.pick(['#define LOG(fmt, ...) printf(fmt, __VA_ARGS__)', '#define LOG(fmt, ...) log_ ## fmt(__VA_ARGS__)'])); if (L.at(-1).includes('##')) funcs.get('LOG').paste.add(0); return; }
+    funcs.set('SHOW', { params: [], paste: new Set(), variadic: true }); L.push('#define SHOW(...) #__VA_ARGS__ __VA_ARGS__');
+  };
+  const numExprSafe = () => { const e = (d) => d <= 0 || r.int(0, 2) === 0 ? String(r.int(0, 20)) : `(${e(d - 1)} ${r.pick(['+', '-', '*', '<', '==', '&&', '||'])} ${e(d - 1)})`; return e(2); };   // bodies used in #if hold numbers only
+  const text = () => {
+    const parts = Array.from({ length: r.int(1, 4) }, () => textExpr(3));
+    let t = parts.join(' ') + ' ;';
+    if (r.int(0, 3) === 0) { const cut = t.indexOf(', '); if (cut > 0) t = t.slice(0, cut + 1) + '\n    ' + t.slice(cut + 2); }   // a call spanning two lines
+    L.push(t);
+  };
+  const block = (depth) => {
+    for (let n = r.int(1, o.width); n > 0; n--) {
+      const k = r.int(0, 9);
+      if (k < 3) define();
+      else if (k < 4 && (objs.size || funcs.size)) { const all = [...objs.keys(), ...funcs.keys()]; const x = r.pick(all); objs.delete(x); funcs.delete(x); L.push(`#undef ${x}`); }
+      else if (k < 6 && depth < 3) {
+        const head = r.int(0, 2);
+        L.push(head === 0 ? `#if ${numExpr(3)}` : head === 1 ? `#ifdef ${r.pick(['A', 'N', 'SQ', 'nope'])}` : `#ifndef ${r.pick(['A', 'LOG', 'nope'])}`);
+        // definitions inside conditionals would make the generator's view diverge, so blocks inside only print
+        textBlock();
+        if (r.int(0, 1)) { L.push(`#elif ${numExpr(2)}`); textBlock(); }
+        if (r.int(0, 1)) { L.push('#else'); textBlock(); }
+        L.push('#endif');
+      } else text();
+    }
+  };
+  const textBlock = () => { for (let n = r.int(1, 2); n > 0; n--) text(); };
+  block(0);
+  return L.join('\n') + '\n';
+}
+const tests = [
+`#define VERSION 3
+#define LOG(fmt, ...) printf(fmt, __VA_ARGS__)
+#define SQ(x) ((x) * (x))
+#if VERSION >= 2 && defined(LOG)
+LOG("v", SQ(VERSION),
+    2);
+#elif VERSION == 1
+old ;
+#else
+other ;
+#endif
+#undef VERSION
+#ifdef VERSION
+gone ;
+#endif
+#define CAT(a, b) a ## b
+#if SQ(2) == 4
+CAT(x, 1) ;
+#endif
+#define SHOW(...) #__VA_ARGS__
+SHOW(a, b,c) ;
+`,
+`just ;
+`,
+`#if 0
+#if 1
+#define HIDDEN 1
+#endif
+#elif 1
+#define SEEN 2
+#else
+#define NOT 3
+#endif
+SEEN HIDDEN NOT ;
+#if defined SEEN && !defined HIDDEN
+#  define BOTH SEEN + 1
+#endif
+BOTH ;
+`,
+];
+tests.push(`#if 0
+#  if 1
+skipped_a ;
+#  else
+skipped_b ;
+#  endif
+#  define INSIDE 1
+#elif 0
+no ;
+#else
+#  ifndef INSIDE
+yes INSIDE ;
+#  else
+wrong ;
+#  endif
+#endif
+#ifdef INSIDE
+bad ;
+#elif defined INSIDE || 1
+good ;
+#else
+bad2 ;
+#endif
+`);
+for (let i = 0; i < 10; i++) tests.push(file({ width: r.int(3, 10) }));
+for (let i = 0; i < 4; i++) tests.push(file({ width: 400 }));
+tests.push(file({ width: 8000 }));
+return tests;

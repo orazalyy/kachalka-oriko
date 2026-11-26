@@ -1,0 +1,776 @@
+=== meta
+{"id": "abidiff", "title": "Did the ABI break?", "kg": 25, "ch": "14", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+A C library ships a new version of its public header. Programs compiled against the old header keep running with the new library. List everything in the new version that breaks those programs at the binary level.
+
+**Input.** Two blocks, `version 1` ... `end` and `version 2` ... `end`. Each line inside is one declaration:
+
+- `enum NAME { A, B = 5, C };`: enumerators without a value continue from the previous value plus one (the first is 0);
+- `struct NAME { TYPE member; TYPE member[N]; ... };`: a complete struct, or `struct NAME;`: an opaque one;
+- `func RET NAME(TYPE p1, TYPE p2);` or `func RET NAME(void);`: a function.
+
+A `TYPE` is one of `char short int long float double` (`long long`, `unsigned char`, `unsigned`, `unsigned long` also occur), `enum E`, `struct S` (a complete struct defined earlier in the block), or any of these followed by `*`. Parameter names are irrelevant. Layout follows x86-64 Linux: sizes and alignments 1, 2, 4, 8 for `char`, `short`, `int`/`float`/`unsigned`/enums, `long`/`long long`/`double`/pointers; a struct places members in order at multiples of their alignment, its alignment is the largest member alignment and its size is rounded up to it; an array has its element's alignment.
+
+**Breaks**, judged against version 1:
+
+- `removed function F`; `changed signature of F` if the return type or the parameter types differ;
+- for every struct **complete in version 1**: `removed struct S`, or `struct S became opaque`, or else `size of struct S changed from A to B`, `alignment of struct S changed from A to B`, and for each of its members `member S.m removed`, `member S.m changed type` (type or array length), `member S.m moved from A to B` (offset);
+- for every enumerator of version 1: `enumerator X removed` or `enumerator X changed from A to B`.
+
+Additions (new functions, new structs, new enumerators that move nothing) do not break anything, and an opaque struct may change freely.
+
+**Output.** All breaks sorted alphabetically, one per line, or `compatible`.
+
+All layouts in the tests were checked with `sizeof`, `_Alignof` and `offsetof` compiled by GCC.
+
+Limits: up to 1000 structs with up to 50 members, `10^4` functions, lines up to 4000 characters.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Read both versions, compute struct layouts, print every ABI break.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    // Read both versions, compute struct layouts, print every ABI break.
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Member { string name, type; long long count; };      // count: array length, 0 if not an array
+struct Struct { bool complete = false; vector<Member> members; };
+struct Version {
+    std::map<string, Struct> structs;
+    std::map<string, std::map<string, long long>> enums;      // enum -> enumerator -> value
+    std::map<string, string> funcs;                           // name -> normalized signature
+};
+
+static string norm(string t) {                                // collapse spaces, "T *" -> "T*"
+    string r;
+    std::istringstream in(t);
+    for (string w; in >> w;) r += (r.empty() || w[0] == '*' ? "" : " ") + w;
+    return r;
+}
+
+struct Layout { long long size, align; std::map<string, long long> offset; };
+
+static Layout layout(const Version &v, const string &name, std::map<string, Layout> &memo);
+static void type_size(const Version &v, const string &t, long long &size, long long &align, std::map<string, Layout> &memo) {
+    if (t.find('*') != string::npos) { size = align = 8; return; }
+    if (t.rfind("struct ", 0) == 0) { Layout l = layout(v, t.substr(7), memo); size = l.size; align = l.align; return; }
+    if (t.rfind("enum ", 0) == 0) { size = align = 4; return; }
+    static const std::map<string, int> prim = {
+        {"char", 1}, {"signed char", 1}, {"unsigned char", 1}, {"short", 2}, {"unsigned short", 2},
+        {"int", 4}, {"unsigned", 4}, {"unsigned int", 4}, {"float", 4},
+        {"long", 8}, {"unsigned long", 8}, {"long long", 8}, {"unsigned long long", 8}, {"double", 8}};
+    size = align = prim.at(t);
+}
+static Layout layout(const Version &v, const string &name, std::map<string, Layout> &memo) {
+    auto it = memo.find(name);
+    if (it != memo.end()) return it->second;
+    Layout l{0, 1, {}};
+    for (const Member &m : v.structs.at(name).members) {
+        long long s, a;
+        type_size(v, m.type, s, a, memo);
+        if (m.count) s *= m.count;
+        l.size = (l.size + a - 1) / a * a;
+        l.offset[m.name] = l.size;
+        l.size += s;
+        if (a > l.align) l.align = a;
+    }
+    l.size = (l.size + l.align - 1) / l.align * l.align;
+    return memo[name] = l;
+}
+
+static Version read_version() {
+    Version v;
+    string line;
+    while (std::getline(std::cin, line)) {
+        if (line.rfind("end", 0) == 0) break;
+        if (line.rfind("struct ", 0) == 0) {
+            size_t brace = line.find('{');
+            string name = norm(line.substr(7, brace == string::npos ? line.find(';') - 7 : brace - 7));
+            Struct &s = v.structs[name];
+            if (brace == string::npos) continue;              // "struct X;" stays opaque unless defined
+            s.complete = true;
+            string body = line.substr(brace + 1, line.rfind('}') - brace - 1);
+            std::istringstream in(body);
+            for (string decl; std::getline(in, decl, ';');) {
+                decl = norm(decl);
+                if (decl.empty()) continue;
+                long long count = 0;
+                size_t lb = decl.find('[');
+                if (lb != string::npos) { count = std::stoll(decl.substr(lb + 1)); decl = norm(decl.substr(0, lb)); }
+                size_t sp = decl.find_last_of(" *");
+                s.members.push_back({decl.substr(sp + 1), norm(decl.substr(0, sp + 1)), count});
+            }
+        } else if (line.rfind("enum ", 0) == 0) {
+            size_t brace = line.find('{');
+            string name = norm(line.substr(5, brace - 5));
+            auto &e = v.enums[name];
+            string body = line.substr(brace + 1, line.rfind('}') - brace - 1);
+            std::istringstream in(body);
+            long long next = 0;
+            for (string item; std::getline(in, item, ',');) {
+                item = norm(item);
+                if (item.empty()) continue;
+                size_t eq = item.find('=');
+                string n = norm(item.substr(0, eq));
+                if (eq != string::npos) next = std::stoll(item.substr(eq + 1));
+                e[n] = next++;
+            }
+        } else if (line.rfind("func ", 0) == 0) {
+            string decl = line.substr(5);
+            size_t lp = decl.find('(');
+            string head = norm(decl.substr(0, lp));
+            size_t sp = head.find_last_of(" *");
+            string name = head.substr(sp + 1), ret = norm(head.substr(0, sp + 1));
+            string params = decl.substr(lp + 1, decl.rfind(')') - lp - 1), sig = ret + "(";
+            std::istringstream in(params);
+            bool first = true;
+            for (string p; std::getline(in, p, ',');) {
+                p = norm(p);
+                size_t q = p.find_last_of(" *");
+                string type = p == "void" ? "void" : norm(p.substr(0, q + 1));   // drop the parameter name
+                sig += (first ? "" : ",") + type;
+                first = false;
+            }
+            v.funcs[name] = sig + ")";
+        }
+    }
+    return v;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    Version a = read_version();
+    std::getline(std::cin, line);
+    Version b = read_version();
+    std::set<string> breaks;
+    for (auto &[name, sig] : a.funcs) {
+        auto it = b.funcs.find(name);
+        if (it == b.funcs.end()) breaks.insert("removed function " + name);
+        else if (it->second != sig) breaks.insert("changed signature of " + name);
+    }
+    std::map<string, Layout> ma, mb;
+    for (auto &[name, s] : a.structs) {
+        if (!s.complete) continue;
+        auto it = b.structs.find(name);
+        if (it == b.structs.end()) { breaks.insert("removed struct " + name); continue; }
+        if (!it->second.complete) { breaks.insert("struct " + name + " became opaque"); continue; }
+        Layout la = layout(a, name, ma), lb = layout(b, name, mb);
+        if (la.size != lb.size) breaks.insert("size of struct " + name + " changed from " + std::to_string(la.size) + " to " + std::to_string(lb.size));
+        if (la.align != lb.align) breaks.insert("alignment of struct " + name + " changed from " + std::to_string(la.align) + " to " + std::to_string(lb.align));
+        for (const Member &m : s.members) {
+            const Member *n = nullptr;
+            for (const Member &x : it->second.members) if (x.name == m.name) n = &x;
+            if (!n) { breaks.insert("member " + name + "." + m.name + " removed"); continue; }
+            if (n->type != m.type || n->count != m.count) breaks.insert("member " + name + "." + m.name + " changed type");
+            if (la.offset[m.name] != lb.offset[m.name])
+                breaks.insert("member " + name + "." + m.name + " moved from " + std::to_string(la.offset[m.name]) + " to " + std::to_string(lb.offset[m.name]));
+        }
+    }
+    for (auto &[name, e] : a.enums) {
+        auto it = b.enums.find(name);
+        for (auto &[n, val] : e) {
+            if (it == b.enums.end() || !it->second.count(n)) breaks.insert("enumerator " + n + " removed");
+            else if (it->second.at(n) != val) breaks.insert("enumerator " + n + " changed from " + std::to_string(val) + " to " + std::to_string(it->second.at(n)));
+        }
+    }
+    if (breaks.empty()) std::cout << "compatible\n";
+    for (const string &x : breaks) std::cout << x << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Member { string name, type; long long count; };      // count: array length, 0 if not an array
+struct Struct { bool complete = false; vector<Member> members; };
+struct Version {
+    std::map<string, Struct> structs;
+    std::map<string, std::map<string, long long>> enums;      // enum -> enumerator -> value
+    std::map<string, string> funcs;                           // name -> normalized signature
+};
+
+static string norm(string t) {                                // collapse spaces, "T *" -> "T*"
+    string r;
+    std::istringstream in(t);
+    for (string w; in >> w;) r += (r.empty() || w[0] == '*' ? "" : " ") + w;
+    return r;
+}
+
+struct Layout { long long size, align; std::map<string, long long> offset; };
+
+static Layout layout(const Version &v, const string &name, std::map<string, Layout> &memo);
+static void type_size(const Version &v, const string &t, long long &size, long long &align, std::map<string, Layout> &memo) {
+    if (t.find('*') != string::npos) { size = align = 8; return; }
+    if (t.rfind("struct ", 0) == 0) { Layout l = layout(v, t.substr(7), memo); size = l.size; align = l.align; return; }
+    if (t.rfind("enum ", 0) == 0) { size = align = 4; return; }
+    static const std::map<string, int> prim = {
+        {"char", 1}, {"signed char", 1}, {"unsigned char", 1}, {"short", 2}, {"unsigned short", 2},
+        {"int", 4}, {"unsigned", 4}, {"unsigned int", 4}, {"float", 4},
+        {"long", 8}, {"unsigned long", 8}, {"long long", 8}, {"unsigned long long", 8}, {"double", 8}};
+    size = align = prim.at(t);
+}
+static Layout layout(const Version &v, const string &name, std::map<string, Layout> &memo) {
+    auto it = memo.find(name);
+    if (it != memo.end()) return it->second;
+    Layout l{0, 1, {}};
+    for (const Member &m : v.structs.at(name).members) {
+        long long s, a;
+        type_size(v, m.type, s, a, memo);
+        if (m.count) s *= m.count;
+        l.size = (l.size + a - 1) / a * a;
+        l.offset[m.name] = l.size;
+        l.size += s;
+        if (a > l.align) l.align = a;
+    }
+    l.size = (l.size + l.align - 1) / l.align * l.align;
+    return memo[name] = l;
+}
+
+static Version read_version() {
+    Version v;
+    string line;
+    while (std::getline(std::cin, line)) {
+        if (line.rfind("end", 0) == 0) break;
+        if (line.rfind("struct ", 0) == 0) {
+            size_t brace = line.find('{');
+            string name = norm(line.substr(7, brace == string::npos ? line.find(';') - 7 : brace - 7));
+            Struct &s = v.structs[name];
+            if (brace == string::npos) continue;              // "struct X;" stays opaque unless defined
+            s.complete = true;
+            string body = line.substr(brace + 1, line.rfind('}') - brace - 1);
+            std::istringstream in(body);
+            for (string decl; std::getline(in, decl, ';');) {
+                decl = norm(decl);
+                if (decl.empty()) continue;
+                long long count = 0;
+                size_t lb = decl.find('[');
+                if (lb != string::npos) { count = std::stoll(decl.substr(lb + 1)); decl = norm(decl.substr(0, lb)); }
+                size_t sp = decl.find_last_of(" *");
+                s.members.push_back({decl.substr(sp + 1), norm(decl.substr(0, sp + 1)), count});
+            }
+        } else if (line.rfind("enum ", 0) == 0) {
+            size_t brace = line.find('{');
+            string name = norm(line.substr(5, brace - 5));
+            auto &e = v.enums[name];
+            string body = line.substr(brace + 1, line.rfind('}') - brace - 1);
+            std::istringstream in(body);
+            long long next = 0;
+            for (string item; std::getline(in, item, ',');) {
+                item = norm(item);
+                if (item.empty()) continue;
+                size_t eq = item.find('=');
+                string n = norm(item.substr(0, eq));
+                if (eq != string::npos) next = std::stoll(item.substr(eq + 1));
+                e[n] = next++;
+            }
+        } else if (line.rfind("func ", 0) == 0) {
+            string decl = line.substr(5);
+            size_t lp = decl.find('(');
+            string head = norm(decl.substr(0, lp));
+            size_t sp = head.find_last_of(" *");
+            string name = head.substr(sp + 1), ret = norm(head.substr(0, sp + 1));
+            string params = decl.substr(lp + 1, decl.rfind(')') - lp - 1), sig = ret + "(";
+            std::istringstream in(params);
+            bool first = true;
+            for (string p; std::getline(in, p, ',');) {
+                p = norm(p);
+                size_t q = p.find_last_of(" *");
+                string type = p == "void" ? "void" : norm(p.substr(0, q + 1));   // drop the parameter name
+                sig += (first ? "" : ",") + type;
+                first = false;
+            }
+            v.funcs[name] = sig + ")";
+        }
+    }
+    return v;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    Version a = read_version();
+    std::getline(std::cin, line);
+    Version b = read_version();
+    std::set<string> breaks;
+    for (auto &[name, sig] : a.funcs) {
+        auto it = b.funcs.find(name);
+        if (it == b.funcs.end()) breaks.insert("removed function " + name);
+        else if (it->second != sig) breaks.insert("changed signature of " + name);
+    }
+    std::map<string, Layout> ma, mb;
+    for (auto &[name, s] : a.structs) {
+        if (!s.complete) continue;
+        auto it = b.structs.find(name);
+        if (it == b.structs.end()) { breaks.insert("removed struct " + name); continue; }
+        if (!it->second.complete) { breaks.insert("struct " + name + " became opaque"); continue; }
+        Layout la = layout(a, name, ma), lb = layout(b, name, mb);
+        if (la.align != lb.align) breaks.insert("alignment of struct " + name + " changed from " + std::to_string(la.align) + " to " + std::to_string(lb.align));
+        for (const Member &m : s.members) {
+            const Member *n = nullptr;
+            for (const Member &x : it->second.members) if (x.name == m.name) n = &x;
+            if (!n) { breaks.insert("member " + name + "." + m.name + " removed"); continue; }
+            if (n->type != m.type || n->count != m.count) breaks.insert("member " + name + "." + m.name + " changed type");
+            if (la.offset[m.name] != lb.offset[m.name])
+                breaks.insert("member " + name + "." + m.name + " moved from " + std::to_string(la.offset[m.name]) + " to " + std::to_string(lb.offset[m.name]));
+        }
+    }
+    for (auto &[name, e] : a.enums) {
+        auto it = b.enums.find(name);
+        for (auto &[n, val] : e) {
+            if (it == b.enums.end() || !it->second.count(n)) breaks.insert("enumerator " + n + " removed");
+            else if (it->second.at(n) != val) breaks.insert("enumerator " + n + " changed from " + std::to_string(val) + " to " + std::to_string(it->second.at(n)));
+        }
+    }
+    if (breaks.empty()) std::cout << "compatible\n";
+    for (const string &x : breaks) std::cout << x << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Member { string name, type; long long count; };      // count: array length, 0 if not an array
+struct Struct { bool complete = false; vector<Member> members; };
+struct Version {
+    std::map<string, Struct> structs;
+    std::map<string, std::map<string, long long>> enums;      // enum -> enumerator -> value
+    std::map<string, string> funcs;                           // name -> normalized signature
+};
+
+static string norm(string t) {                                // collapse spaces, "T *" -> "T*"
+    string r;
+    std::istringstream in(t);
+    for (string w; in >> w;) r += (r.empty() || w[0] == '*' ? "" : " ") + w;
+    return r;
+}
+
+struct Layout { long long size, align; std::map<string, long long> offset; };
+
+static Layout layout(const Version &v, const string &name, std::map<string, Layout> &memo);
+static void type_size(const Version &v, const string &t, long long &size, long long &align, std::map<string, Layout> &memo) {
+    if (t.find('*') != string::npos) { size = align = 8; return; }
+    if (t.rfind("struct ", 0) == 0) { Layout l = layout(v, t.substr(7), memo); size = l.size; align = l.align; return; }
+    if (t.rfind("enum ", 0) == 0) { size = align = 4; return; }
+    static const std::map<string, int> prim = {
+        {"char", 1}, {"signed char", 1}, {"unsigned char", 1}, {"short", 2}, {"unsigned short", 2},
+        {"int", 4}, {"unsigned", 4}, {"unsigned int", 4}, {"float", 4},
+        {"long", 8}, {"unsigned long", 8}, {"long long", 8}, {"unsigned long long", 8}, {"double", 8}};
+    size = align = prim.at(t);
+}
+static Layout layout(const Version &v, const string &name, std::map<string, Layout> &memo) {
+    auto it = memo.find(name);
+    if (it != memo.end()) return it->second;
+    Layout l{0, 1, {}};
+    for (const Member &m : v.structs.at(name).members) {
+        long long s, a;
+        type_size(v, m.type, s, a, memo);
+        if (m.count) s *= m.count;
+        l.size = (l.size + a - 1) / a * a;
+        l.offset[m.name] = l.size;
+        l.size += s;
+        if (a > l.align) l.align = a;
+    }
+    l.size = (l.size + l.align - 1) / l.align * l.align;
+    return memo[name] = l;
+}
+
+static Version read_version() {
+    Version v;
+    string line;
+    while (std::getline(std::cin, line)) {
+        if (line.rfind("end", 0) == 0) break;
+        if (line.rfind("struct ", 0) == 0) {
+            size_t brace = line.find('{');
+            string name = norm(line.substr(7, brace == string::npos ? line.find(';') - 7 : brace - 7));
+            Struct &s = v.structs[name];
+            if (brace == string::npos) continue;              // "struct X;" stays opaque unless defined
+            s.complete = true;
+            string body = line.substr(brace + 1, line.rfind('}') - brace - 1);
+            std::istringstream in(body);
+            for (string decl; std::getline(in, decl, ';');) {
+                decl = norm(decl);
+                if (decl.empty()) continue;
+                long long count = 0;
+                size_t lb = decl.find('[');
+                if (lb != string::npos) { count = std::stoll(decl.substr(lb + 1)); decl = norm(decl.substr(0, lb)); }
+                size_t sp = decl.find_last_of(" *");
+                s.members.push_back({decl.substr(sp + 1), norm(decl.substr(0, sp + 1)), count});
+            }
+        } else if (line.rfind("enum ", 0) == 0) {
+            size_t brace = line.find('{');
+            string name = norm(line.substr(5, brace - 5));
+            auto &e = v.enums[name];
+            string body = line.substr(brace + 1, line.rfind('}') - brace - 1);
+            std::istringstream in(body);
+            long long next = 0;
+            for (string item; std::getline(in, item, ',');) {
+                item = norm(item);
+                if (item.empty()) continue;
+                size_t eq = item.find('=');
+                string n = norm(item.substr(0, eq));
+                if (eq != string::npos) next = std::stoll(item.substr(eq + 1));
+                e[n] = next++;
+            }
+        } else if (line.rfind("func ", 0) == 0) {
+            string decl = line.substr(5);
+            size_t lp = decl.find('(');
+            string head = norm(decl.substr(0, lp));
+            size_t sp = head.find_last_of(" *");
+            string name = head.substr(sp + 1), ret = norm(head.substr(0, sp + 1));
+            string params = decl.substr(lp + 1, decl.rfind(')') - lp - 1), sig = ret + "(";
+            std::istringstream in(params);
+            bool first = true;
+            for (string p; std::getline(in, p, ',');) {
+                p = norm(p);
+                size_t q = p.find_last_of(" *");
+                string type = p == "void" ? "void" : norm(p.substr(0, q + 1));   // drop the parameter name
+                sig += (first ? "" : ",") + type;
+                first = false;
+            }
+            v.funcs[name] = sig + ")";
+        }
+    }
+    return v;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    Version a = read_version();
+    std::getline(std::cin, line);
+    Version b = read_version();
+    std::set<string> breaks;
+    for (auto &[name, sig] : a.funcs) {
+        auto it = b.funcs.find(name);
+        if (it == b.funcs.end()) breaks.insert("removed function " + name);
+        else if (it->second != sig) breaks.insert("changed signature of " + name);
+    }
+    std::map<string, Layout> ma, mb;
+    for (auto &[name, s] : a.structs) {
+        auto it = b.structs.find(name);
+        if (it == b.structs.end()) { breaks.insert("removed struct " + name); continue; }
+        if (!it->second.complete) { breaks.insert("struct " + name + " became opaque"); continue; }
+        Layout la = layout(a, name, ma), lb = layout(b, name, mb);
+        if (la.size != lb.size) breaks.insert("size of struct " + name + " changed from " + std::to_string(la.size) + " to " + std::to_string(lb.size));
+        if (la.align != lb.align) breaks.insert("alignment of struct " + name + " changed from " + std::to_string(la.align) + " to " + std::to_string(lb.align));
+        for (const Member &m : s.members) {
+            const Member *n = nullptr;
+            for (const Member &x : it->second.members) if (x.name == m.name) n = &x;
+            if (!n) { breaks.insert("member " + name + "." + m.name + " removed"); continue; }
+            if (n->type != m.type || n->count != m.count) breaks.insert("member " + name + "." + m.name + " changed type");
+            if (la.offset[m.name] != lb.offset[m.name])
+                breaks.insert("member " + name + "." + m.name + " moved from " + std::to_string(la.offset[m.name]) + " to " + std::to_string(lb.offset[m.name]));
+        }
+    }
+    for (auto &[name, e] : a.enums) {
+        auto it = b.enums.find(name);
+        for (auto &[n, val] : e) {
+            if (it == b.enums.end() || !it->second.count(n)) breaks.insert("enumerator " + n + " removed");
+            else if (it->second.at(n) != val) breaks.insert("enumerator " + n + " changed from " + std::to_string(val) + " to " + std::to_string(it->second.at(n)));
+        }
+    }
+    if (breaks.empty()) std::cout << "compatible\n";
+    for (const string &x : breaks) std::cout << x << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Member { string name, type; long long count; };      // count: array length, 0 if not an array
+struct Struct { bool complete = false; vector<Member> members; };
+struct Version {
+    std::map<string, Struct> structs;
+    std::map<string, std::map<string, long long>> enums;      // enum -> enumerator -> value
+    std::map<string, string> funcs;                           // name -> normalized signature
+};
+
+static string norm(string t) {                                // collapse spaces, "T *" -> "T*"
+    string r;
+    std::istringstream in(t);
+    for (string w; in >> w;) r += (r.empty() || w[0] == '*' ? "" : " ") + w;
+    return r;
+}
+
+struct Layout { long long size, align; std::map<string, long long> offset; };
+
+static Layout layout(const Version &v, const string &name, std::map<string, Layout> &memo);
+static void type_size(const Version &v, const string &t, long long &size, long long &align, std::map<string, Layout> &memo) {
+    if (t.find('*') != string::npos) { size = align = 8; return; }
+    if (t.rfind("struct ", 0) == 0) { Layout l = layout(v, t.substr(7), memo); size = l.size; align = l.align; return; }
+    if (t.rfind("enum ", 0) == 0) { size = align = 4; return; }
+    static const std::map<string, int> prim = {
+        {"char", 1}, {"signed char", 1}, {"unsigned char", 1}, {"short", 2}, {"unsigned short", 2},
+        {"int", 4}, {"unsigned", 4}, {"unsigned int", 4}, {"float", 4},
+        {"long", 8}, {"unsigned long", 8}, {"long long", 8}, {"unsigned long long", 8}, {"double", 8}};
+    size = align = prim.at(t);
+}
+static Layout layout(const Version &v, const string &name, std::map<string, Layout> &memo) {
+    auto it = memo.find(name);
+    if (it != memo.end()) return it->second;
+    Layout l{0, 1, {}};
+    for (const Member &m : v.structs.at(name).members) {
+        long long s, a;
+        type_size(v, m.type, s, a, memo);
+        if (m.count) s *= m.count;
+        l.size = (l.size + a - 1) / a * a;
+        l.offset[m.name] = l.size;
+        l.size += s;
+        if (a > l.align) l.align = a;
+    }
+    l.size = (l.size + l.align - 1) / l.align * l.align;
+    return memo[name] = l;
+}
+
+static Version read_version() {
+    Version v;
+    string line;
+    while (std::getline(std::cin, line)) {
+        if (line.rfind("end", 0) == 0) break;
+        if (line.rfind("struct ", 0) == 0) {
+            size_t brace = line.find('{');
+            string name = norm(line.substr(7, brace == string::npos ? line.find(';') - 7 : brace - 7));
+            Struct &s = v.structs[name];
+            if (brace == string::npos) continue;              // "struct X;" stays opaque unless defined
+            s.complete = true;
+            string body = line.substr(brace + 1, line.rfind('}') - brace - 1);
+            std::istringstream in(body);
+            for (string decl; std::getline(in, decl, ';');) {
+                decl = norm(decl);
+                if (decl.empty()) continue;
+                long long count = 0;
+                size_t lb = decl.find('[');
+                if (lb != string::npos) { count = std::stoll(decl.substr(lb + 1)); decl = norm(decl.substr(0, lb)); }
+                size_t sp = decl.find_last_of(" *");
+                s.members.push_back({decl.substr(sp + 1), norm(decl.substr(0, sp + 1)), count});
+            }
+        } else if (line.rfind("enum ", 0) == 0) {
+            size_t brace = line.find('{');
+            string name = norm(line.substr(5, brace - 5));
+            auto &e = v.enums[name];
+            string body = line.substr(brace + 1, line.rfind('}') - brace - 1);
+            std::istringstream in(body);
+            long long next = 0;
+            for (string item; std::getline(in, item, ',');) {
+                item = norm(item);
+                if (item.empty()) continue;
+                size_t eq = item.find('=');
+                string n = norm(item.substr(0, eq));
+                e[n] = next++;
+            }
+        } else if (line.rfind("func ", 0) == 0) {
+            string decl = line.substr(5);
+            size_t lp = decl.find('(');
+            string head = norm(decl.substr(0, lp));
+            size_t sp = head.find_last_of(" *");
+            string name = head.substr(sp + 1), ret = norm(head.substr(0, sp + 1));
+            string params = decl.substr(lp + 1, decl.rfind(')') - lp - 1), sig = ret + "(";
+            std::istringstream in(params);
+            bool first = true;
+            for (string p; std::getline(in, p, ',');) {
+                p = norm(p);
+                size_t q = p.find_last_of(" *");
+                string type = p == "void" ? "void" : norm(p.substr(0, q + 1));   // drop the parameter name
+                sig += (first ? "" : ",") + type;
+                first = false;
+            }
+            v.funcs[name] = sig + ")";
+        }
+    }
+    return v;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    Version a = read_version();
+    std::getline(std::cin, line);
+    Version b = read_version();
+    std::set<string> breaks;
+    for (auto &[name, sig] : a.funcs) {
+        auto it = b.funcs.find(name);
+        if (it == b.funcs.end()) breaks.insert("removed function " + name);
+        else if (it->second != sig) breaks.insert("changed signature of " + name);
+    }
+    std::map<string, Layout> ma, mb;
+    for (auto &[name, s] : a.structs) {
+        if (!s.complete) continue;
+        auto it = b.structs.find(name);
+        if (it == b.structs.end()) { breaks.insert("removed struct " + name); continue; }
+        if (!it->second.complete) { breaks.insert("struct " + name + " became opaque"); continue; }
+        Layout la = layout(a, name, ma), lb = layout(b, name, mb);
+        if (la.size != lb.size) breaks.insert("size of struct " + name + " changed from " + std::to_string(la.size) + " to " + std::to_string(lb.size));
+        if (la.align != lb.align) breaks.insert("alignment of struct " + name + " changed from " + std::to_string(la.align) + " to " + std::to_string(lb.align));
+        for (const Member &m : s.members) {
+            const Member *n = nullptr;
+            for (const Member &x : it->second.members) if (x.name == m.name) n = &x;
+            if (!n) { breaks.insert("member " + name + "." + m.name + " removed"); continue; }
+            if (n->type != m.type || n->count != m.count) breaks.insert("member " + name + "." + m.name + " changed type");
+            if (la.offset[m.name] != lb.offset[m.name])
+                breaks.insert("member " + name + "." + m.name + " moved from " + std::to_string(la.offset[m.name]) + " to " + std::to_string(lb.offset[m.name]));
+        }
+    }
+    for (auto &[name, e] : a.enums) {
+        auto it = b.enums.find(name);
+        for (auto &[n, val] : e) {
+            if (it == b.enums.end() || !it->second.count(n)) breaks.insert("enumerator " + n + " removed");
+            else if (it->second.at(n) != val) breaks.insert("enumerator " + n + " changed from " + std::to_string(val) + " to " + std::to_string(it->second.at(n)));
+        }
+    }
+    if (breaks.empty()) std::cout << "compatible\n";
+    for (const string &x : breaks) std::cout << x << '\n';
+}
+=== mutants
+[["    l.size = (l.size + l.align - 1) / l.align * l.align;\n", ""], ["        l.size = (l.size + a - 1) / a * a;\n", ""], ["        if (m.count) s *= m.count;\n", ""], ["            if (n->type != m.type || n->count != m.count) breaks.insert", "            if (n->type != m.type) breaks.insert"], ["        if (la.align != lb.align) breaks.insert", "        if (false) breaks.insert"]]
+=== hints
+Parse both versions into maps (structs, enums, functions), then compute layouts separately for each version with memoization: a struct's layout needs the layouts of the structs it contains by value.
+---
+Compare a signature as a normalized string of types only: drop parameter names, collapse spaces, write `struct S *` as `struct S*`.
+---
+Enumerator values are what old binaries have baked in. Inserting a new enumerator in the middle shifts every implicit value after it, which is exactly the classic break the problem checks.
+=== editorial
+This is a tiny `abidiff`. Parsing is line-based; the real work is the layout from the Structures topic, done twice:
+
+```
+layout(S): off = 0, align = 1
+  for member m: (size, a) = size of its type (times the array length)
+                off = align_up(off, a); offset[m] = off; off += size; align = max(align, a)
+  size = align_up(off, align)
+```
+
+Then the comparison rules from the chapter on ABI:
+
+- a function's symbol must still exist with the same parameter and return types, because callers were compiled against them;
+- a complete struct may be allocated, embedded or indexed by users, so its size, alignment and every member offset and type are part of the ABI, while an opaque struct (only `struct S;`) can change at will: this is exactly why stable C libraries use opaque handles;
+- enumerator values are compile-time constants in the users' code.
+
+The traps: appending a member is still a break (the size grows); reordering two members moves both; a member whose offset stays the same can still change type; a struct embedded by value propagates changes to the outer struct; and an enumerator inserted in the middle changes all implicit values after it. The layouts in every test were checked with GCC.
+=== gen
+const PRIM = ['char', 'short', 'int', 'long', 'long long', 'double', 'float', 'unsigned char', 'unsigned', 'unsigned long'];
+function base(o) {
+  const v = { structs: [], enums: [], funcs: [] };
+  const sn = Array.from({ length: o.structs }, (_, i) => `s${i}`);
+  sn.forEach((name, i) => {
+    if (r.int(0, 5) === 0) { v.structs.push({ name, opaque: true }); return; }
+    const members = [];
+    for (let k = r.int(1, o.members); k > 0; k--) {
+      const roll = r.int(0, 9);
+      let type = r.pick(PRIM);
+      if (roll < 2 && i > 0) { const prev = v.structs.slice(0, i).filter(s => !s.opaque); if (prev.length) type = `struct ${r.pick(prev).name}`; }
+      else if (roll < 3) type = `struct ${r.pick(sn)} *`;
+      else if (roll < 4) type = 'enum e0';
+      members.push({ name: `f${members.length}`, type, count: r.int(0, 5) === 0 ? r.int(1, 6) : 0 });
+    }
+    v.structs.push({ name, members });
+  });
+  v.enums.push({ name: 'e0', items: Array.from({ length: r.int(1, 5) }, (_, k) => ({ name: `E${k}`, value: r.int(0, 2) === 0 ? r.int(0, 50) : null })) });
+  for (let k = 0; k < o.funcs; k++) v.funcs.push({ name: `fn${k}`, ret: r.pick(['void', 'int', 'long', `struct ${r.pick(sn)} *`]), params: Array.from({ length: r.int(0, 3) }, () => r.pick([...PRIM, `struct ${r.pick(sn)} *`, 'enum e0'])) });
+  return v;
+}
+const clone = x => JSON.parse(JSON.stringify(x));
+function mutate(v, n) {
+  const w = clone(v);
+  for (let k = 0; k < n; k++) {
+    const roll = r.int(0, 11), s = r.pick(w.structs), full = w.structs.filter(x => !x.opaque);
+    if (roll === 0 && full.length) { const t = r.pick(full); t.members.push({ name: `f${t.members.length}n`, type: r.pick(PRIM), count: 0 }); }        // append a member
+    else if (roll === 1 && full.length) { const t = r.pick(full); if (t.members.length > 1) t.members.splice(r.int(0, t.members.length - 1), 1); }
+    else if (roll === 2 && full.length) { const t = r.pick(full); if (t.members.length > 1) { const i = r.int(0, t.members.length - 2); [t.members[i], t.members[i + 1]] = [t.members[i + 1], t.members[i]]; } }
+    else if (roll === 3 && full.length) { const t = r.pick(full); const m = r.pick(t.members); if (!m.type.startsWith('struct ') || m.type.endsWith('*')) m.type = r.pick(PRIM); }
+    else if (roll === 4 && full.length) { const t = r.pick(full); const m = r.pick(t.members); m.count = m.count ? m.count + 1 : 0; }
+    else if (roll === 5) { if (!s.opaque && !w.structs.some(x => (x.members || []).some(m => m.type === `struct ${s.name}`))) { delete s.members; s.opaque = true; } }
+    else if (roll === 6 && w.funcs.length) w.funcs.splice(r.int(0, w.funcs.length - 1), 1);
+    else if (roll === 7 && w.funcs.length) { const f = r.pick(w.funcs); f.params.push('int'); }
+    else if (roll === 8) w.funcs.push({ name: `added${k}`, ret: 'int', params: ['int'] });
+    else if (roll === 9) { const e = w.enums[0]; e.items.splice(r.int(0, e.items.length), 0, { name: `N${k}`, value: null }); }
+    else if (roll === 10) { const e = w.enums[0]; const it = r.pick(e.items); it.value = r.int(0, 60); }
+    // roll 11: a no-op, so some tests stay compatible
+  }
+  return w;
+}
+const text = (v, ver) => {
+  const L = [`version ${ver}`];
+  for (const e of v.enums) L.push(`enum ${e.name} { ${e.items.map(it => it.value === null ? it.name : `${it.name} = ${it.value}`).join(', ')} };`);
+  for (const s of v.structs) L.push(s.opaque ? `struct ${s.name};` : `struct ${s.name} { ${s.members.map(m => `${m.type} ${m.name}${m.count ? `[${m.count}]` : ''};`).join(' ')} };`);
+  for (const f of v.funcs) L.push(`func ${f.ret} ${f.name}(${f.params.length ? f.params.map((p, i) => `${p} a${i}`).join(', ') : 'void'});`);
+  L.push('end');
+  return L.join('\n') + '\n';
+};
+const tests = [
+`version 1
+struct inner { short a; char b; };
+struct session { int id; long timeout; char tag[4]; struct inner in; };
+struct handle;
+enum mode { READ, WRITE, APPEND = 8 };
+func int session_open(struct session *s, int flags);
+func void handle_close(struct handle *h);
+func long session_size(struct session *s);
+end
+version 2
+struct inner { short a; char b; char c; };
+struct session { int id; char tag[4]; long timeout; struct inner in; int extra; };
+struct handle { int fd; };
+enum mode { READ, APPEND = 8, WRITE };
+func int session_open(struct session *s, int flags, int mode);
+func void handle_close(struct handle *h);
+func long session_size2(struct session *s);
+end
+`,
+`version 1
+struct handle;
+func int ok(void);
+end
+version 2
+struct handle { long everything_changed; };
+func int ok(void);
+func int brand_new(int x);
+end
+`,
+];
+for (let i = 0; i < 12; i++) { const v = base({ structs: r.int(1, 5), members: 5, funcs: r.int(0, 4) }); tests.push(text(v, 1) + text(mutate(v, r.int(0, 3)), 2)); }
+for (let i = 0; i < 4; i++) { const v = base({ structs: 200, members: 12, funcs: 300 }); tests.push(text(v, 1) + text(mutate(v, 40), 2)); }
+return tests;

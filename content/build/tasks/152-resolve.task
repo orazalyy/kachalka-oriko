@@ -1,0 +1,534 @@
+=== meta
+{"id": "resolve", "title": "Archives in order", "kg": 15, "ch": "07", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Simulate how GNU `ld` resolves symbols when it links object files and static archives given on the command line.
+
+**Input.** The command line, item by item, until the end of input:
+
+    obj NAME            lib NAME
+    <symbol lines>      member NAME
+    end                 <symbol lines>
+                        end
+                        member NAME ... end
+                        endlib
+
+Symbol lines describe one object file: `def S` (a strong global definition), `weak S` (a weak definition), `ref S` (a reference), `weakref S` (a weak reference). A symbol appears at most once per object. The first item is `main.o`, which defines `main`. The same archive may appear several times on the command line (with the same contents).
+
+**Model.** The linker keeps a state for every symbol: none, weakly undefined, undefined, weakly defined, defined. Adding an object file to the link applies its lines in this order:
+
+1. each `def S`: if `S` is already defined, record a *multiple definition* of `S`; `S` becomes defined;
+2. each `weak S`: `S` becomes weakly defined unless it is defined;
+3. each `ref S`: `S` becomes undefined if it was none or weakly undefined;
+4. each `weakref S`: `S` becomes weakly undefined if it was none.
+
+Items are processed left to right. An `obj` is always added. For a `lib`, the linker builds the archive's **index**: for each member in order, its `def` symbols then its `weak` symbols. It walks the index; whenever an entry's member has not been taken from this occurrence of the archive yet and the entry's symbol is currently **undefined** (not weakly undefined, not weakly defined), it prints the extraction, adds that member, and continues with the next entry. When a whole walk takes nothing, the archive is finished and never looked at again (unless it appears again later).
+
+**Output.** Each extraction as `extract LIB(MEMBER)` in order. Then `multiple definition of S` for every such symbol, then `undefined reference to S` for every symbol that is undefined at the end, each list sorted by name, each name once. If there are no errors, print `ok` after the extractions.
+
+The model is GNU ld's behavior: every test was linked for real with `gcc`, `ar` and a map file, and the answers match.
+
+Limits: up to 1000 items, 50 members per archive, 30 symbol lines per object, `10^5` lines in total.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Read the items, then link them left to right.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    // Read the items, then link them left to right.
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Obj {
+    string name;
+    vector<string> def, weak, ref, weakref;
+};
+struct Item { bool lib; Obj obj; string lib_name; vector<Obj> members; };
+
+enum State { NONE, UNDEF_WEAK, UNDEF, DEF_WEAK, DEF };
+static std::map<string, State> table;
+static std::set<string> multiple;
+
+static void add(const Obj &o) {
+    for (const string &s : o.def) {
+        if (table[s] == DEF) multiple.insert(s);
+        table[s] = DEF;
+    }
+    for (const string &s : o.weak)
+        if (table[s] != DEF) table[s] = DEF_WEAK;
+    for (const string &s : o.ref)
+        if (table[s] == NONE || table[s] == UNDEF_WEAK) table[s] = UNDEF;
+    for (const string &s : o.weakref)
+        if (table[s] == NONE) table[s] = UNDEF_WEAK;
+}
+
+static Obj read_obj(const string &name) {
+    Obj o;
+    o.name = name;
+    for (string kind, sym; std::cin >> kind && kind != "end";) {
+        std::cin >> sym;
+        if (kind == "def") o.def.push_back(sym);
+        else if (kind == "weak") o.weak.push_back(sym);
+        else if (kind == "ref") o.ref.push_back(sym);
+        else o.weakref.push_back(sym);
+    }
+    return o;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    vector<Item> items;
+    for (string kind, name; std::cin >> kind >> name;) {
+        Item it;
+        if (kind == "obj") { it.lib = false; it.obj = read_obj(name); }
+        else {
+            it.lib = true;
+            it.lib_name = name;
+            for (string w, m; std::cin >> w && w == "member";) { std::cin >> m; it.members.push_back(read_obj(m)); }
+        }
+        items.push_back(it);
+    }
+    for (Item &it : items) {
+        if (!it.lib) { add(it.obj); continue; }
+        // The archive's symbol index: every global definition, member by member.
+        vector<std::pair<string, size_t>> index;
+        for (size_t m = 0; m < it.members.size(); m++) {
+            for (const string &s : it.members[m].def) index.push_back({s, m});
+            for (const string &s : it.members[m].weak) index.push_back({s, m});
+        }
+        vector<bool> taken(it.members.size());
+        for (bool again = true; again;) {
+            again = false;
+            for (auto &[sym, m] : index) {
+                if (taken[m] || table[sym] != UNDEF) continue;
+                taken[m] = again = true;
+                std::cout << "extract " << it.lib_name << '(' << it.members[m].name << ")\n";
+                add(it.members[m]);
+            }
+        }
+    }
+    std::set<string> undefined;
+    for (auto &[s, st] : table) if (st == UNDEF) undefined.insert(s);
+    for (const string &s : multiple) std::cout << "multiple definition of " << s << '\n';
+    for (const string &s : undefined) std::cout << "undefined reference to " << s << '\n';
+    if (multiple.empty() && undefined.empty()) std::cout << "ok\n";
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Obj {
+    string name;
+    vector<string> def, weak, ref, weakref;
+};
+struct Item { bool lib; Obj obj; string lib_name; vector<Obj> members; };
+
+enum State { NONE, UNDEF_WEAK, UNDEF, DEF_WEAK, DEF };
+static std::map<string, State> table;
+static std::set<string> multiple;
+
+static void add(const Obj &o) {
+    for (const string &s : o.def) {
+        if (table[s] == DEF) multiple.insert(s);
+        table[s] = DEF;
+    }
+    for (const string &s : o.weak)
+        if (table[s] != DEF) table[s] = DEF_WEAK;
+    for (const string &s : o.ref)
+        if (table[s] == NONE || table[s] == UNDEF_WEAK) table[s] = UNDEF;
+    for (const string &s : o.weakref)
+        if (table[s] == NONE) table[s] = UNDEF_WEAK;
+}
+
+static Obj read_obj(const string &name) {
+    Obj o;
+    o.name = name;
+    for (string kind, sym; std::cin >> kind && kind != "end";) {
+        std::cin >> sym;
+        if (kind == "def") o.def.push_back(sym);
+        else if (kind == "weak") o.weak.push_back(sym);
+        else if (kind == "ref") o.ref.push_back(sym);
+        else o.weakref.push_back(sym);
+    }
+    return o;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    vector<Item> items;
+    for (string kind, name; std::cin >> kind >> name;) {
+        Item it;
+        if (kind == "obj") { it.lib = false; it.obj = read_obj(name); }
+        else {
+            it.lib = true;
+            it.lib_name = name;
+            for (string w, m; std::cin >> w && w == "member";) { std::cin >> m; it.members.push_back(read_obj(m)); }
+        }
+        items.push_back(it);
+    }
+    for (Item &it : items) {
+        if (!it.lib) { add(it.obj); continue; }
+        // The archive's symbol index: every global definition, member by member.
+        vector<std::pair<string, size_t>> index;
+        for (size_t m = 0; m < it.members.size(); m++) {
+            for (const string &s : it.members[m].def) index.push_back({s, m});
+            for (const string &s : it.members[m].weak) index.push_back({s, m});
+        }
+        vector<bool> taken(it.members.size());
+        for (int pass = 0; pass < 1; pass++) {
+            bool again = false;
+            for (auto &[sym, m] : index) {
+                if (taken[m] || table[sym] != UNDEF) continue;
+                taken[m] = again = true;
+                std::cout << "extract " << it.lib_name << '(' << it.members[m].name << ")\n";
+                add(it.members[m]);
+            }
+        }
+    }
+    std::set<string> undefined;
+    for (auto &[s, st] : table) if (st == UNDEF) undefined.insert(s);
+    for (const string &s : multiple) std::cout << "multiple definition of " << s << '\n';
+    for (const string &s : undefined) std::cout << "undefined reference to " << s << '\n';
+    if (multiple.empty() && undefined.empty()) std::cout << "ok\n";
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Obj {
+    string name;
+    vector<string> def, weak, ref, weakref;
+};
+struct Item { bool lib; Obj obj; string lib_name; vector<Obj> members; };
+
+enum State { NONE, UNDEF_WEAK, UNDEF, DEF_WEAK, DEF };
+static std::map<string, State> table;
+static std::set<string> multiple;
+
+static void add(const Obj &o) {
+    for (const string &s : o.def) {
+        if (table[s] == DEF) multiple.insert(s);
+        table[s] = DEF;
+    }
+    for (const string &s : o.weak)
+        if (table[s] != DEF) table[s] = DEF_WEAK;
+    for (const string &s : o.ref)
+        if (table[s] == NONE || table[s] == UNDEF_WEAK) table[s] = UNDEF;
+    for (const string &s : o.weakref)
+        if (table[s] == NONE) table[s] = UNDEF_WEAK;
+}
+
+static Obj read_obj(const string &name) {
+    Obj o;
+    o.name = name;
+    for (string kind, sym; std::cin >> kind && kind != "end";) {
+        std::cin >> sym;
+        if (kind == "def") o.def.push_back(sym);
+        else if (kind == "weak") o.weak.push_back(sym);
+        else if (kind == "ref") o.ref.push_back(sym);
+        else o.weakref.push_back(sym);
+    }
+    return o;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    vector<Item> items;
+    for (string kind, name; std::cin >> kind >> name;) {
+        Item it;
+        if (kind == "obj") { it.lib = false; it.obj = read_obj(name); }
+        else {
+            it.lib = true;
+            it.lib_name = name;
+            for (string w, m; std::cin >> w && w == "member";) { std::cin >> m; it.members.push_back(read_obj(m)); }
+        }
+        items.push_back(it);
+    }
+    for (Item &it : items) {
+        if (!it.lib) { add(it.obj); continue; }
+        // The archive's symbol index: every global definition, member by member.
+        vector<std::pair<string, size_t>> index;
+        for (size_t m = 0; m < it.members.size(); m++) {
+            for (const string &s : it.members[m].def) index.push_back({s, m});
+            for (const string &s : it.members[m].weak) index.push_back({s, m});
+        }
+        vector<bool> taken(it.members.size());
+        for (bool again = true; again;) {
+            again = false;
+            for (auto &[sym, m] : index) {
+                if (taken[m] || (table[sym] != UNDEF && table[sym] != UNDEF_WEAK)) continue;
+                taken[m] = again = true;
+                std::cout << "extract " << it.lib_name << '(' << it.members[m].name << ")\n";
+                add(it.members[m]);
+            }
+        }
+    }
+    std::set<string> undefined;
+    for (auto &[s, st] : table) if (st == UNDEF) undefined.insert(s);
+    for (const string &s : multiple) std::cout << "multiple definition of " << s << '\n';
+    for (const string &s : undefined) std::cout << "undefined reference to " << s << '\n';
+    if (multiple.empty() && undefined.empty()) std::cout << "ok\n";
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Obj {
+    string name;
+    vector<string> def, weak, ref, weakref;
+};
+struct Item { bool lib; Obj obj; string lib_name; vector<Obj> members; };
+
+enum State { NONE, UNDEF_WEAK, UNDEF, DEF_WEAK, DEF };
+static std::map<string, State> table;
+static std::set<string> multiple;
+
+static void add(const Obj &o) {
+    for (const string &s : o.def) {
+        if (table[s] == DEF) multiple.insert(s);
+        table[s] = DEF;
+    }
+    for (const string &s : o.weak)
+        if (table[s] != DEF) table[s] = DEF_WEAK;
+    for (const string &s : o.ref)
+        if (table[s] == NONE || table[s] == UNDEF_WEAK) table[s] = UNDEF;
+    for (const string &s : o.weakref)
+        if (table[s] == NONE) table[s] = UNDEF_WEAK;
+}
+
+static Obj read_obj(const string &name) {
+    Obj o;
+    o.name = name;
+    for (string kind, sym; std::cin >> kind && kind != "end";) {
+        std::cin >> sym;
+        if (kind == "def") o.def.push_back(sym);
+        else if (kind == "weak") o.weak.push_back(sym);
+        else if (kind == "ref") o.ref.push_back(sym);
+        else o.weakref.push_back(sym);
+    }
+    return o;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    vector<Item> items;
+    for (string kind, name; std::cin >> kind >> name;) {
+        Item it;
+        if (kind == "obj") { it.lib = false; it.obj = read_obj(name); }
+        else {
+            it.lib = true;
+            it.lib_name = name;
+            for (string w, m; std::cin >> w && w == "member";) { std::cin >> m; it.members.push_back(read_obj(m)); }
+        }
+        items.push_back(it);
+    }
+    for (Item &it : items) {
+        if (!it.lib) { add(it.obj); continue; }
+        // The archive's symbol index: every global definition, member by member.
+        vector<std::pair<string, size_t>> index;
+        for (size_t m = 0; m < it.members.size(); m++) {
+            for (const string &s : it.members[m].def) index.push_back({s, m});
+            for (const string &s : it.members[m].weak) index.push_back({s, m});
+        }
+        vector<bool> taken(it.members.size());
+        for (bool again = true; again;) {
+            again = false;
+            for (auto &[sym, m] : index) {
+                if (taken[m] || (table[sym] != UNDEF && table[sym] != DEF_WEAK)) continue;
+                taken[m] = again = true;
+                std::cout << "extract " << it.lib_name << '(' << it.members[m].name << ")\n";
+                add(it.members[m]);
+            }
+        }
+    }
+    std::set<string> undefined;
+    for (auto &[s, st] : table) if (st == UNDEF) undefined.insert(s);
+    for (const string &s : multiple) std::cout << "multiple definition of " << s << '\n';
+    for (const string &s : undefined) std::cout << "undefined reference to " << s << '\n';
+    if (multiple.empty() && undefined.empty()) std::cout << "ok\n";
+}
+=== mutants
+[["        if (table[s] != DEF) table[s] = DEF_WEAK;", "        table[s] = DEF_WEAK;"], ["        if (table[s] == NONE || table[s] == UNDEF_WEAK) table[s] = UNDEF;", "        if (table[s] == NONE) table[s] = UNDEF;"], ["        if (table[s] == DEF) multiple.insert(s);", "        if (table[s] == DEF || table[s] == DEF_WEAK) multiple.insert(s);"], ["            for (const string &s : it.members[m].weak) index.push_back({s, m});\n", ""], ["        vector<bool> taken(it.members.size());", "        static vector<bool> taken(1000);"]]
+=== hints
+One map from symbol to state is enough. Write a function "add this object" that applies the four kinds of lines in the given order; objects and extracted members both use it.
+---
+An archive is not searched once: after a member is taken, its own references may need other members of the same archive, including ones earlier in the index. Repeat full walks until one walk takes nothing.
+---
+Two classic surprises are built into the rules: a weak definition already in the link stops the linker from looking in archives for a strong one, and a weak reference never pulls a member out of an archive.
+=== editorial
+The algorithm is exactly the one from the chapter on static linking:
+
+```
+for item in command line:
+    if object: add(item)
+    else:
+        index = [(s, m) for m in members for s in defs(m) + weaks(m)]
+        repeat:
+            took = false
+            for (s, m) in index:
+                if not taken[m] and state[s] == UNDEF:
+                    print extract; add(m); taken[m] = took = true
+        until not took
+```
+
+`add` must respect the state machine: a strong definition after a strong definition is a multiple definition; a weak definition never replaces a strong one; a strong reference turns a weak reference into a real one; a weak reference alone is satisfied by nothing at all.
+
+Because an archive is forgotten after its walks, a library that comes before its users contributes nothing: that is the "put libraries last" rule. Listing an archive twice gives it a second chance, which is the classic workaround for circular dependencies. The answers come from real links with `gcc`, `ar` and `-Wl,-Map`, which prints the same extraction order.
+=== gen
+function objText(name, o) {
+  return `${name}\n${o.def.map(s => `def ${s}\n`).join('')}${o.weak.map(s => `weak ${s}\n`).join('')}${o.ref.map(s => `ref ${s}\n`).join('')}${o.weakref.map(s => `weakref ${s}\n`).join('')}end\n`;
+}
+function randObj(syms, o, isMain) {
+  const used = new Set(), pick = () => { for (let t = 0; t < 20; t++) { const s = r.pick(syms); if (!used.has(s)) { used.add(s); return s; } } return null; };
+  const x = { def: isMain ? ['main'] : [], weak: [], ref: [], weakref: [] };
+  const n = r.int(1, o.per);
+  for (let i = 0; i < n; i++) {
+    const s = pick(); if (!s) break;
+    const k = r.int(0, 99);
+    if (k < 35) x.def.push(s); else if (k < 45) x.weak.push(s); else if (k < 90) x.ref.push(s); else x.weakref.push(s);
+  }
+  return x;
+}
+function program(o) {
+  const syms = Array.from({ length: o.syms }, (_, i) => `s${i}`);
+  const parts = [`obj main.o\n` + objText('', randObj(syms, o, true)).slice(1)];
+  const libs = [];
+  for (let i = 0; i < o.items; i++) {
+    if (r.int(0, 99) < o.libp) {
+      const name = `lib${String.fromCharCode(97 + libs.length % 26)}${libs.length >= 26 ? libs.length : ''}.a`;
+      const members = Array.from({ length: r.int(1, o.members) }, (_, k) => `member ${name.slice(3, -2)}${k}.o\n` + objText('', randObj(syms, o, false)).slice(1));
+      const text = `lib ${name}\n${members.join('')}endlib\n`;
+      libs.push(text); parts.push(text);
+      if (r.int(0, 9) === 0) parts.push(r.pick(libs));   // the same archive twice on the command line
+    } else parts.push(`obj x${i}.o\n` + objText('', randObj(syms, o, false)).slice(1));
+  }
+  return parts.join('');
+}
+const tests = [
+`obj main.o
+def main
+ref cube
+end
+lib libsq.a
+member sq.o
+def sq
+end
+endlib
+lib libcube.a
+member cube.o
+def cube
+ref sq
+end
+member unused.o
+def unused
+end
+endlib
+`,
+`obj main.o
+def main
+end
+`,
+`obj main.o
+def main
+ref cube
+end
+lib libcube.a
+member cube.o
+def cube
+ref sq
+end
+endlib
+lib libsq.a
+member sq.o
+def sq
+end
+endlib
+lib libsq.a
+member sq.o
+def sq
+end
+endlib
+`,
+`obj main.o
+def main
+weak hook
+weakref plugin
+ref helper
+end
+lib libx.a
+member hook.o
+def hook
+end
+member plugin.o
+def plugin
+end
+member helper.o
+def helper
+ref hook
+end
+endlib
+obj extra.o
+def helper
+end
+`,
+`obj main.o
+def main
+ref b
+end
+lib liba.a
+member a1.o
+def a
+ref b2
+end
+member a2.o
+def b
+ref a
+end
+member a3.o
+def b2
+def b
+end
+endlib
+`,
+];
+for (let i = 0; i < 10; i++) tests.push(program({ syms: r.int(3, 10), items: r.int(1, 5), libp: 60, members: 4, per: 4 }));
+for (let i = 0; i < 4; i++) tests.push(program({ syms: 60, items: 25, libp: 70, members: 12, per: 8 }));
+tests.push(program({ syms: 3000, items: 300, libp: 80, members: 40, per: 20 }));
+return tests;

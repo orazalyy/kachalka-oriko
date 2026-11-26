@@ -1,0 +1,945 @@
+=== meta
+{"id": "mangle", "title": "Itanium mangler", "kg": 10, "ch": "08", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Produce the symbol names that GCC gives to C++ functions on Linux (Itanium C++ ABI), for a subset of the language.
+
+**Input.** A line with `Q`, then `Q` function declarations, one per line, such as
+
+    int gym::sub::g(const gym::plate&, gym::plate const&, gym::sub::bar*)
+
+The return type comes first and is **ignored**. The function name may be qualified with namespaces. Each parameter type is:
+
+- a builtin type: `void` (only as the whole list `(void)`), `bool`, `char`, `signed char`, `unsigned char`, `short`, `unsigned short`, `int`, `unsigned`, `long`, `unsigned long`, `long long`, `unsigned long long`, `float`, `double`, `long double`, possibly spelled with extra words in any C++-valid order (`short int`, `unsigned int`, `long unsigned int`);
+- or a class name, fully qualified from the global namespace (`plate`, `gym::plate`, `io::sub::bar`); every name before the last is a namespace;
+- optionally `const` before or after that base type;
+- followed by any number of `*`, each optionally followed by `const`;
+- optionally ending with `&` or `&&`.
+
+**Encoding.** `_Z`, then the function name, then the parameter types (just `v` for an empty list or `(void)`).
+
+- A name `x` is `<length>x`. A qualified name is `N <components> E`, for example `N3gym1fE`.
+- Builtin types: `v b c a h s t i j l m x y f d e` in the order listed above.
+- `T*` is `P` + T, `T&` is `R` + T, `T&&` is `O` + T, `const T` is `K` + T. A `const` that applies to the whole parameter (`const int`, `int *const`) is dropped.
+- **Substitutions.** While encoding one declaration, keep a table of entities in the order their encoding is **completed**: every namespace prefix of a qualified name (`gym`, then `gym::sub`, for both the function name and class names), every class name, and every non-builtin type (`P...`, `R...`, `O...`, `K...`). The function's own name and builtin types are never added. When an entity already in the table is needed again, write `S_` for entry 0, `S0_` for entry 1, `S1_` for entry 2, ..., `S9_`, `SA_` ... `SZ_`, `S10_`... (the index minus one in base 36 with digits `0-9A-Z`). For a qualified name, use the longest prefix already in the table and continue after it: `gym::plate` after `gym` is in the table is `NS_5plateE`.
+
+Examples:
+
+    void f(int*, int*)                         _Z1fPiS_
+    void gym::f(gym::plate)                    _ZN3gym1fENS_5plateE
+    void h(const char*, const char*, char)     _Z1hPKcS0_c
+
+**Output.** One mangled name per line. All names were checked against `g++` and `nm`.
+
+Limits: `Q <= 5000`, at most 100 parameters per declaration, lines up to 4000 characters.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // For each declaration, print its Itanium-mangled name.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    // For each declaration, print its Itanium-mangled name.
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A type: a builtin code, or a class (qualified name), with const and an outer pointer/reference.
+struct Type {
+    enum Kind { BUILTIN, CLASS, PTR, LREF, RREF } kind;
+    bool is_const = false;
+    string code;                 // BUILTIN
+    vector<string> qname;        // CLASS: namespaces..., name
+    Type *inner = nullptr;       // PTR, LREF, RREF
+};
+
+static vector<string> tok;
+static size_t p;
+static vector<Type *> pool;
+
+static Type *make() { pool.push_back(new Type{}); return pool.back(); }
+
+static void lex(const string &s) {
+    tok.clear();
+    for (size_t i = 0; i < s.size();) {
+        char c = s[i];
+        if (c == ' ') { i++; continue; }
+        if (isalnum((unsigned char)c) || c == '_') {
+            size_t j = i;
+            while (j < s.size() && (isalnum((unsigned char)s[j]) || s[j] == '_')) j++;
+            tok.push_back(s.substr(i, j - i)), i = j;
+        } else if (s.compare(i, 2, "::") == 0 || s.compare(i, 2, "&&") == 0) tok.push_back(s.substr(i, 2)), i += 2;
+        else tok.push_back(string(1, c)), i++;
+    }
+}
+
+static const std::map<string, string> BUILTIN = {
+    {"void", "v"}, {"bool", "b"}, {"char", "c"}, {"signed char", "a"}, {"unsigned char", "h"},
+    {"short", "s"}, {"unsigned short", "t"}, {"int", "i"}, {"unsigned", "j"}, {"long", "l"},
+    {"unsigned long", "m"}, {"long long", "x"}, {"unsigned long long", "y"}, {"float", "f"},
+    {"double", "d"}, {"long double", "e"}};
+static bool is_word(const string &w) {
+    return w == "signed" || w == "unsigned" || w == "char" || w == "short" || w == "int" || w == "long" ||
+           w == "bool" || w == "void" || w == "float" || w == "double";
+}
+
+// type := const? base const? ( '*' const? | '&' | '&&' )*
+static Type *parse_type() {
+    bool c = false;
+    if (tok[p] == "const") c = true, p++;
+    Type *t = make();
+    if (is_word(tok[p])) {
+        vector<string> w;
+        while (p < tok.size() && is_word(tok[p])) w.push_back(tok[p++]);
+        // Normalize: drop "int" after short/long/unsigned and a leading "signed" except for char.
+        string key;
+        bool uns = false, sgn = false;
+        int longs = 0;
+        string base;
+        for (const string &x : w) {
+            if (x == "unsigned") uns = true;
+            else if (x == "signed") sgn = true;
+            else if (x == "long") longs++;
+            else if (x == "int") { if (base.empty()) base = "int"; }
+            else base = x;
+        }
+        if (base == "char") key = uns ? "unsigned char" : sgn ? "signed char" : "char";
+        else if (base == "double") key = longs ? "long double" : "double";
+        else if (base == "short") key = uns ? "unsigned short" : "short";
+        else if (longs == 2) key = uns ? "unsigned long long" : "long long";
+        else if (longs == 1) key = uns ? "unsigned long" : "long";
+        else if (base == "int" || base.empty()) key = uns ? "unsigned" : "int";
+        else key = base;
+        t->kind = Type::BUILTIN;
+        t->code = BUILTIN.at(key);
+    } else {
+        t->kind = Type::CLASS;
+        t->qname.push_back(tok[p++]);
+        while (p < tok.size() && tok[p] == "::") p++, t->qname.push_back(tok[p++]);
+    }
+    if (p < tok.size() && tok[p] == "const") c = true, p++;
+    t->is_const = c;
+    for (;;) {
+        if (p >= tok.size()) break;
+        Type::Kind k;
+        if (tok[p] == "*") k = Type::PTR;
+        else if (tok[p] == "&") k = Type::LREF;
+        else if (tok[p] == "&&") k = Type::RREF;
+        else break;
+        p++;
+        Type *o = make();
+        o->kind = k;
+        o->inner = t;
+        if (k == Type::PTR && p < tok.size() && tok[p] == "const") o->is_const = true, p++;
+        t = o;
+    }
+    return t;
+}
+
+// Substitution table: keys are canonical strings of components.
+static vector<string> subs;
+static int find_sub(const string &key) {
+    for (size_t i = 0; i < subs.size(); i++) if (subs[i] == key) return (int)i;
+    return -1;
+}
+static string sub_code(int i) {
+    if (i == 0) return "S_";
+    string s;
+    for (int n = i - 1;; n /= 36) {
+        int d = n % 36;
+        s = (char)(d < 10 ? '0' + d : 'A' + d - 10) + s;
+        if (n < 36) break;
+    }
+    return "S" + s + "_";
+}
+static string src(const string &x) { return std::to_string(x.size()) + x; }
+
+// Mangle a nested prefix list (namespaces/classes), adding every prefix to the table.
+// Returns the encoding of all components; 'full' says whether the last component is a class (substitutable).
+static string prefix(const vector<string> &parts, size_t count, bool last_is_entity) {
+    string out, key;
+    size_t start = 0;
+    // Longest prefix already in the table.
+    for (size_t k = count; k >= 1; k--) {
+        if (!last_is_entity && k == count) continue;
+        string kk;
+        for (size_t i = 0; i < k; i++) kk += "::" + parts[i];
+        int s = find_sub(kk);
+        if (s >= 0) { out = sub_code(s); start = k; key = kk; break; }
+    }
+    for (size_t i = start; i < count; i++) {
+        out += src(parts[i]);
+        key += "::" + parts[i];
+        if (i + 1 < count || last_is_entity) subs.push_back(key);
+    }
+    return out;
+}
+
+static string key_of(const Type *t) {
+    string k;
+    if (t->kind == Type::BUILTIN) k = t->code;
+    else if (t->kind == Type::CLASS) for (auto &x : t->qname) k += "::" + x;
+    else k = string(t->kind == Type::PTR ? "P(" : t->kind == Type::LREF ? "R(" : "O(") + key_of(t->inner) + ")";
+    return t->is_const ? "K(" + k + ")" : k;
+}
+
+static string mangle(const Type *t, bool top) {
+    if (top && t->is_const && t->kind != Type::LREF && t->kind != Type::RREF) {   // top-level const is dropped
+        Type copy = *t;
+        copy.is_const = false;
+        return mangle(&copy, false);
+    }
+    if (t->kind == Type::BUILTIN && !t->is_const) return t->code;
+    string key = key_of(t);
+    int s = find_sub(key);
+    if (s >= 0) return sub_code(s);
+    string out;
+    if (t->is_const) {
+        Type copy = *t;
+        copy.is_const = false;
+        out = "K" + mangle(&copy, false);
+    } else if (t->kind == Type::CLASS) {
+        if (t->qname.size() == 1) { out = src(t->qname[0]); subs.push_back(key); return out; }
+        return "N" + prefix(t->qname, t->qname.size(), true) + "E";
+    } else {
+        out = string(t->kind == Type::PTR ? "P" : t->kind == Type::LREF ? "R" : "O") + mangle(t->inner, false);
+    }
+    subs.push_back(key);
+    return out;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    int q = std::stoi(line);
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        lex(line);
+        p = 0;
+        subs.clear();
+        parse_type();             // the return type is not part of the mangled name
+        for (Type *t : pool) delete t;
+        pool.clear();
+        vector<string> name;
+        name.push_back(tok[p++]);
+        while (tok[p] == "::") p++, name.push_back(tok[p++]);
+        p++;                      // (
+        vector<Type *> params;
+        while (tok[p] != ")") {
+            params.push_back(parse_type());
+            if (tok[p] == ",") p++;
+        }
+        string out = "_Z";
+        if (name.size() == 1) out += src(name[0]);
+        else out += "N" + prefix(name, name.size(), false) + "E";
+        if (params.empty() || (params.size() == 1 && key_of(params[0]) == "v")) out += "v";
+        else for (Type *t : params) out += mangle(t, true);
+        std::cout << out << '\n';
+        for (Type *t : pool) delete t;
+        pool.clear();
+    }
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A type: a builtin code, or a class (qualified name), with const and an outer pointer/reference.
+struct Type {
+    enum Kind { BUILTIN, CLASS, PTR, LREF, RREF } kind;
+    bool is_const = false;
+    string code;                 // BUILTIN
+    vector<string> qname;        // CLASS: namespaces..., name
+    Type *inner = nullptr;       // PTR, LREF, RREF
+};
+
+static vector<string> tok;
+static size_t p;
+static vector<Type *> pool;
+
+static Type *make() { pool.push_back(new Type{}); return pool.back(); }
+
+static void lex(const string &s) {
+    tok.clear();
+    for (size_t i = 0; i < s.size();) {
+        char c = s[i];
+        if (c == ' ') { i++; continue; }
+        if (isalnum((unsigned char)c) || c == '_') {
+            size_t j = i;
+            while (j < s.size() && (isalnum((unsigned char)s[j]) || s[j] == '_')) j++;
+            tok.push_back(s.substr(i, j - i)), i = j;
+        } else if (s.compare(i, 2, "::") == 0 || s.compare(i, 2, "&&") == 0) tok.push_back(s.substr(i, 2)), i += 2;
+        else tok.push_back(string(1, c)), i++;
+    }
+}
+
+static const std::map<string, string> BUILTIN = {
+    {"void", "v"}, {"bool", "b"}, {"char", "c"}, {"signed char", "a"}, {"unsigned char", "h"},
+    {"short", "s"}, {"unsigned short", "t"}, {"int", "i"}, {"unsigned", "j"}, {"long", "l"},
+    {"unsigned long", "m"}, {"long long", "x"}, {"unsigned long long", "y"}, {"float", "f"},
+    {"double", "d"}, {"long double", "e"}};
+static bool is_word(const string &w) {
+    return w == "signed" || w == "unsigned" || w == "char" || w == "short" || w == "int" || w == "long" ||
+           w == "bool" || w == "void" || w == "float" || w == "double";
+}
+
+// type := const? base const? ( '*' const? | '&' | '&&' )*
+static Type *parse_type() {
+    bool c = false;
+    if (tok[p] == "const") c = true, p++;
+    Type *t = make();
+    if (is_word(tok[p])) {
+        vector<string> w;
+        while (p < tok.size() && is_word(tok[p])) w.push_back(tok[p++]);
+        // Normalize: drop "int" after short/long/unsigned and a leading "signed" except for char.
+        string key;
+        bool uns = false, sgn = false;
+        int longs = 0;
+        string base;
+        for (const string &x : w) {
+            if (x == "unsigned") uns = true;
+            else if (x == "signed") sgn = true;
+            else if (x == "long") longs++;
+            else if (x == "int") { if (base.empty()) base = "int"; }
+            else base = x;
+        }
+        if (base == "char") key = uns ? "unsigned char" : sgn ? "signed char" : "char";
+        else if (base == "double") key = longs ? "long double" : "double";
+        else if (base == "short") key = uns ? "unsigned short" : "short";
+        else if (longs == 2) key = uns ? "unsigned long long" : "long long";
+        else if (longs == 1) key = uns ? "unsigned long" : "long";
+        else if (base == "int" || base.empty()) key = uns ? "unsigned" : "int";
+        else key = base;
+        t->kind = Type::BUILTIN;
+        t->code = BUILTIN.at(key);
+    } else {
+        t->kind = Type::CLASS;
+        t->qname.push_back(tok[p++]);
+        while (p < tok.size() && tok[p] == "::") p++, t->qname.push_back(tok[p++]);
+    }
+    if (p < tok.size() && tok[p] == "const") c = true, p++;
+    t->is_const = c;
+    for (;;) {
+        if (p >= tok.size()) break;
+        Type::Kind k;
+        if (tok[p] == "*") k = Type::PTR;
+        else if (tok[p] == "&") k = Type::LREF;
+        else if (tok[p] == "&&") k = Type::RREF;
+        else break;
+        p++;
+        Type *o = make();
+        o->kind = k;
+        o->inner = t;
+        if (k == Type::PTR && p < tok.size() && tok[p] == "const") o->is_const = true, p++;
+        t = o;
+    }
+    return t;
+}
+
+// Substitution table: keys are canonical strings of components.
+static vector<string> subs;
+static int find_sub(const string &key) {
+    for (size_t i = 0; i < subs.size(); i++) if (subs[i] == key) return (int)i;
+    return -1;
+}
+static string sub_code(int i) {
+    if (i == 0) return "S_";
+    string s;
+    for (int n = i - 1;; n /= 36) {
+        int d = n % 36;
+        s = (char)(d < 10 ? '0' + d : 'A' + d - 10) + s;
+        if (n < 36) break;
+    }
+    return "S" + s + "_";
+}
+static string src(const string &x) { return std::to_string(x.size()) + x; }
+
+// Mangle a nested prefix list (namespaces/classes), adding every prefix to the table.
+// Returns the encoding of all components; 'full' says whether the last component is a class (substitutable).
+static string prefix(const vector<string> &parts, size_t count, bool last_is_entity) {
+    string out, key;
+    size_t start = 0;
+    // Longest prefix already in the table.
+    for (size_t k = count; k >= 1; k--) {
+        if (!last_is_entity && k == count) continue;
+        string kk;
+        for (size_t i = 0; i < k; i++) kk += "::" + parts[i];
+        int s = find_sub(kk);
+        if (s >= 0) { out = sub_code(s); start = k; key = kk; break; }
+    }
+    for (size_t i = start; i < count; i++) {
+        out += src(parts[i]);
+        key += "::" + parts[i];
+        if (i + 1 < count || last_is_entity) subs.push_back(key);
+    }
+    return out;
+}
+
+static string key_of(const Type *t) {
+    string k;
+    if (t->kind == Type::BUILTIN) k = t->code;
+    else if (t->kind == Type::CLASS) for (auto &x : t->qname) k += "::" + x;
+    else k = string(t->kind == Type::PTR ? "P(" : t->kind == Type::LREF ? "R(" : "O(") + key_of(t->inner) + ")";
+    return t->is_const ? "K(" + k + ")" : k;
+}
+
+static string mangle(const Type *t, bool top) {
+    if (top && t->is_const && t->kind != Type::LREF && t->kind != Type::RREF) {   // top-level const is dropped
+        Type copy = *t;
+        copy.is_const = false;
+        return mangle(&copy, false);
+    }
+    if (t->kind == Type::BUILTIN && !t->is_const) return t->code;
+    string key = key_of(t);
+    int s = -1;
+    string out;
+    if (t->is_const) {
+        Type copy = *t;
+        copy.is_const = false;
+        out = "K" + mangle(&copy, false);
+    } else if (t->kind == Type::CLASS) {
+        if (t->qname.size() == 1) { out = src(t->qname[0]); subs.push_back(key); return out; }
+        return "N" + prefix(t->qname, t->qname.size(), true) + "E";
+    } else {
+        out = string(t->kind == Type::PTR ? "P" : t->kind == Type::LREF ? "R" : "O") + mangle(t->inner, false);
+    }
+    subs.push_back(key);
+    return out;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    int q = std::stoi(line);
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        lex(line);
+        p = 0;
+        subs.clear();
+        parse_type();             // the return type is not part of the mangled name
+        for (Type *t : pool) delete t;
+        pool.clear();
+        vector<string> name;
+        name.push_back(tok[p++]);
+        while (tok[p] == "::") p++, name.push_back(tok[p++]);
+        p++;                      // (
+        vector<Type *> params;
+        while (tok[p] != ")") {
+            params.push_back(parse_type());
+            if (tok[p] == ",") p++;
+        }
+        string out = "_Z";
+        if (name.size() == 1) out += src(name[0]);
+        else out += "N" + prefix(name, name.size(), false) + "E";
+        if (params.empty() || (params.size() == 1 && key_of(params[0]) == "v")) out += "v";
+        else for (Type *t : params) out += mangle(t, true);
+        std::cout << out << '\n';
+        for (Type *t : pool) delete t;
+        pool.clear();
+    }
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A type: a builtin code, or a class (qualified name), with const and an outer pointer/reference.
+struct Type {
+    enum Kind { BUILTIN, CLASS, PTR, LREF, RREF } kind;
+    bool is_const = false;
+    string code;                 // BUILTIN
+    vector<string> qname;        // CLASS: namespaces..., name
+    Type *inner = nullptr;       // PTR, LREF, RREF
+};
+
+static vector<string> tok;
+static size_t p;
+static vector<Type *> pool;
+
+static Type *make() { pool.push_back(new Type{}); return pool.back(); }
+
+static void lex(const string &s) {
+    tok.clear();
+    for (size_t i = 0; i < s.size();) {
+        char c = s[i];
+        if (c == ' ') { i++; continue; }
+        if (isalnum((unsigned char)c) || c == '_') {
+            size_t j = i;
+            while (j < s.size() && (isalnum((unsigned char)s[j]) || s[j] == '_')) j++;
+            tok.push_back(s.substr(i, j - i)), i = j;
+        } else if (s.compare(i, 2, "::") == 0 || s.compare(i, 2, "&&") == 0) tok.push_back(s.substr(i, 2)), i += 2;
+        else tok.push_back(string(1, c)), i++;
+    }
+}
+
+static const std::map<string, string> BUILTIN = {
+    {"void", "v"}, {"bool", "b"}, {"char", "c"}, {"signed char", "a"}, {"unsigned char", "h"},
+    {"short", "s"}, {"unsigned short", "t"}, {"int", "i"}, {"unsigned", "j"}, {"long", "l"},
+    {"unsigned long", "m"}, {"long long", "x"}, {"unsigned long long", "y"}, {"float", "f"},
+    {"double", "d"}, {"long double", "e"}};
+static bool is_word(const string &w) {
+    return w == "signed" || w == "unsigned" || w == "char" || w == "short" || w == "int" || w == "long" ||
+           w == "bool" || w == "void" || w == "float" || w == "double";
+}
+
+// type := const? base const? ( '*' const? | '&' | '&&' )*
+static Type *parse_type() {
+    bool c = false;
+    if (tok[p] == "const") c = true, p++;
+    Type *t = make();
+    if (is_word(tok[p])) {
+        vector<string> w;
+        while (p < tok.size() && is_word(tok[p])) w.push_back(tok[p++]);
+        // Normalize: drop "int" after short/long/unsigned and a leading "signed" except for char.
+        string key;
+        bool uns = false, sgn = false;
+        int longs = 0;
+        string base;
+        for (const string &x : w) {
+            if (x == "unsigned") uns = true;
+            else if (x == "signed") sgn = true;
+            else if (x == "long") longs++;
+            else if (x == "int") { if (base.empty()) base = "int"; }
+            else base = x;
+        }
+        if (base == "char") key = uns ? "unsigned char" : sgn ? "signed char" : "char";
+        else if (base == "double") key = longs ? "long double" : "double";
+        else if (base == "short") key = uns ? "unsigned short" : "short";
+        else if (longs == 2) key = uns ? "unsigned long long" : "long long";
+        else if (longs == 1) key = uns ? "unsigned long" : "long";
+        else if (base == "int" || base.empty()) key = uns ? "unsigned" : "int";
+        else key = base;
+        t->kind = Type::BUILTIN;
+        t->code = BUILTIN.at(key);
+    } else {
+        t->kind = Type::CLASS;
+        t->qname.push_back(tok[p++]);
+        while (p < tok.size() && tok[p] == "::") p++, t->qname.push_back(tok[p++]);
+    }
+    if (p < tok.size() && tok[p] == "const") c = true, p++;
+    t->is_const = c;
+    for (;;) {
+        if (p >= tok.size()) break;
+        Type::Kind k;
+        if (tok[p] == "*") k = Type::PTR;
+        else if (tok[p] == "&") k = Type::LREF;
+        else if (tok[p] == "&&") k = Type::RREF;
+        else break;
+        p++;
+        Type *o = make();
+        o->kind = k;
+        o->inner = t;
+        if (k == Type::PTR && p < tok.size() && tok[p] == "const") o->is_const = true, p++;
+        t = o;
+    }
+    return t;
+}
+
+// Substitution table: keys are canonical strings of components.
+static vector<string> subs;
+static int find_sub(const string &key) {
+    for (size_t i = 0; i < subs.size(); i++) if (subs[i] == key) return (int)i;
+    return -1;
+}
+static string sub_code(int i) {
+    if (i == 0) return "S_";
+    string s;
+    for (int n = i - 1;; n /= 36) {
+        int d = n % 36;
+        s = (char)(d < 10 ? '0' + d : 'A' + d - 10) + s;
+        if (n < 36) break;
+    }
+    return "S" + s + "_";
+}
+static string src(const string &x) { return std::to_string(x.size()) + x; }
+
+// Mangle a nested prefix list (namespaces/classes), adding every prefix to the table.
+// Returns the encoding of all components; 'full' says whether the last component is a class (substitutable).
+static string prefix(const vector<string> &parts, size_t count, bool last_is_entity) {
+    string out, key;
+    size_t start = 0;
+    // Longest prefix already in the table.
+    for (size_t k = count; k >= 1; k--) {
+        if (!last_is_entity && k == count) continue;
+        string kk;
+        for (size_t i = 0; i < k; i++) kk += "::" + parts[i];
+        int s = find_sub(kk);
+        if (s >= 0) { out = sub_code(s); start = k; key = kk; break; }
+    }
+    for (size_t i = start; i < count; i++) {
+        out += src(parts[i]);
+        key += "::" + parts[i];
+        if (i + 1 < count || last_is_entity) subs.push_back(key);
+    }
+    return out;
+}
+
+static string key_of(const Type *t) {
+    string k;
+    if (t->kind == Type::BUILTIN) k = t->code;
+    else if (t->kind == Type::CLASS) for (auto &x : t->qname) k += "::" + x;
+    else k = string(t->kind == Type::PTR ? "P(" : t->kind == Type::LREF ? "R(" : "O(") + key_of(t->inner) + ")";
+    return t->is_const ? "K(" + k + ")" : k;
+}
+
+static string mangle(const Type *t, bool top) {
+    if (false) {   // top-level const is dropped
+        Type copy = *t;
+        copy.is_const = false;
+        return mangle(&copy, false);
+    }
+    if (t->kind == Type::BUILTIN && !t->is_const) return t->code;
+    string key = key_of(t);
+    int s = find_sub(key);
+    if (s >= 0) return sub_code(s);
+    string out;
+    if (t->is_const) {
+        Type copy = *t;
+        copy.is_const = false;
+        out = "K" + mangle(&copy, false);
+    } else if (t->kind == Type::CLASS) {
+        if (t->qname.size() == 1) { out = src(t->qname[0]); subs.push_back(key); return out; }
+        return "N" + prefix(t->qname, t->qname.size(), true) + "E";
+    } else {
+        out = string(t->kind == Type::PTR ? "P" : t->kind == Type::LREF ? "R" : "O") + mangle(t->inner, false);
+    }
+    subs.push_back(key);
+    return out;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    int q = std::stoi(line);
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        lex(line);
+        p = 0;
+        subs.clear();
+        parse_type();             // the return type is not part of the mangled name
+        for (Type *t : pool) delete t;
+        pool.clear();
+        vector<string> name;
+        name.push_back(tok[p++]);
+        while (tok[p] == "::") p++, name.push_back(tok[p++]);
+        p++;                      // (
+        vector<Type *> params;
+        while (tok[p] != ")") {
+            params.push_back(parse_type());
+            if (tok[p] == ",") p++;
+        }
+        string out = "_Z";
+        if (name.size() == 1) out += src(name[0]);
+        else out += "N" + prefix(name, name.size(), false) + "E";
+        if (params.empty() || (params.size() == 1 && key_of(params[0]) == "v")) out += "v";
+        else for (Type *t : params) out += mangle(t, true);
+        std::cout << out << '\n';
+        for (Type *t : pool) delete t;
+        pool.clear();
+    }
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+// A type: a builtin code, or a class (qualified name), with const and an outer pointer/reference.
+struct Type {
+    enum Kind { BUILTIN, CLASS, PTR, LREF, RREF } kind;
+    bool is_const = false;
+    string code;                 // BUILTIN
+    vector<string> qname;        // CLASS: namespaces..., name
+    Type *inner = nullptr;       // PTR, LREF, RREF
+};
+
+static vector<string> tok;
+static size_t p;
+static vector<Type *> pool;
+
+static Type *make() { pool.push_back(new Type{}); return pool.back(); }
+
+static void lex(const string &s) {
+    tok.clear();
+    for (size_t i = 0; i < s.size();) {
+        char c = s[i];
+        if (c == ' ') { i++; continue; }
+        if (isalnum((unsigned char)c) || c == '_') {
+            size_t j = i;
+            while (j < s.size() && (isalnum((unsigned char)s[j]) || s[j] == '_')) j++;
+            tok.push_back(s.substr(i, j - i)), i = j;
+        } else if (s.compare(i, 2, "::") == 0 || s.compare(i, 2, "&&") == 0) tok.push_back(s.substr(i, 2)), i += 2;
+        else tok.push_back(string(1, c)), i++;
+    }
+}
+
+static const std::map<string, string> BUILTIN = {
+    {"void", "v"}, {"bool", "b"}, {"char", "c"}, {"signed char", "a"}, {"unsigned char", "h"},
+    {"short", "s"}, {"unsigned short", "t"}, {"int", "i"}, {"unsigned", "j"}, {"long", "l"},
+    {"unsigned long", "m"}, {"long long", "x"}, {"unsigned long long", "y"}, {"float", "f"},
+    {"double", "d"}, {"long double", "e"}};
+static bool is_word(const string &w) {
+    return w == "signed" || w == "unsigned" || w == "char" || w == "short" || w == "int" || w == "long" ||
+           w == "bool" || w == "void" || w == "float" || w == "double";
+}
+
+// type := const? base const? ( '*' const? | '&' | '&&' )*
+static Type *parse_type() {
+    bool c = false;
+    if (tok[p] == "const") c = true, p++;
+    Type *t = make();
+    if (is_word(tok[p])) {
+        vector<string> w;
+        while (p < tok.size() && is_word(tok[p])) w.push_back(tok[p++]);
+        // Normalize: drop "int" after short/long/unsigned and a leading "signed" except for char.
+        string key;
+        bool uns = false, sgn = false;
+        int longs = 0;
+        string base;
+        for (const string &x : w) {
+            if (x == "unsigned") uns = true;
+            else if (x == "signed") sgn = true;
+            else if (x == "long") longs++;
+            else if (x == "int") { if (base.empty()) base = "int"; }
+            else base = x;
+        }
+        if (base == "char") key = uns ? "unsigned char" : sgn ? "signed char" : "char";
+        else if (base == "double") key = longs ? "long double" : "double";
+        else if (base == "short") key = uns ? "unsigned short" : "short";
+        else if (longs == 2) key = uns ? "unsigned long long" : "long long";
+        else if (longs == 1) key = uns ? "unsigned long" : "long";
+        else if (base == "int" || base.empty()) key = uns ? "unsigned" : "int";
+        else key = base;
+        t->kind = Type::BUILTIN;
+        t->code = BUILTIN.at(key);
+    } else {
+        t->kind = Type::CLASS;
+        t->qname.push_back(tok[p++]);
+        while (p < tok.size() && tok[p] == "::") p++, t->qname.push_back(tok[p++]);
+    }
+    if (p < tok.size() && tok[p] == "const") c = true, p++;
+    t->is_const = c;
+    for (;;) {
+        if (p >= tok.size()) break;
+        Type::Kind k;
+        if (tok[p] == "*") k = Type::PTR;
+        else if (tok[p] == "&") k = Type::LREF;
+        else if (tok[p] == "&&") k = Type::RREF;
+        else break;
+        p++;
+        Type *o = make();
+        o->kind = k;
+        o->inner = t;
+        if (k == Type::PTR && p < tok.size() && tok[p] == "const") o->is_const = true, p++;
+        t = o;
+    }
+    return t;
+}
+
+// Substitution table: keys are canonical strings of components.
+static vector<string> subs;
+static int find_sub(const string &key) {
+    for (size_t i = 0; i < subs.size(); i++) if (subs[i] == key) return (int)i;
+    return -1;
+}
+static string sub_code(int i) {
+    if (i == 0) return "S_";
+    string s;
+    for (int n = i - 1;; n /= 36) {
+        int d = n % 36;
+        s = (char)(d < 10 ? '0' + d : 'A' + d - 10) + s;
+        if (n < 36) break;
+    }
+    return "S" + s + "_";
+}
+static string src(const string &x) { return std::to_string(x.size()) + x; }
+
+// Mangle a nested prefix list (namespaces/classes), adding every prefix to the table.
+// Returns the encoding of all components; 'full' says whether the last component is a class (substitutable).
+static string prefix(const vector<string> &parts, size_t count, bool last_is_entity) {
+    string out, key;
+    size_t start = 0;
+    // Longest prefix already in the table.
+    for (size_t k = count; k >= 1; k--) {
+        if (!last_is_entity && k == count) continue;
+        string kk;
+        for (size_t i = 0; i < k; i++) kk += "::" + parts[i];
+        int s = find_sub(kk);
+        if (s >= 0) { out = sub_code(s); start = k; key = kk; break; }
+    }
+    for (size_t i = start; i < count; i++) {
+        out += src(parts[i]);
+        key += "::" + parts[i];
+        if (i + 1 < count || last_is_entity) subs.push_back(key);
+    }
+    return out;
+}
+
+static string key_of(const Type *t) {
+    string k;
+    if (t->kind == Type::BUILTIN) k = t->code;
+    else if (t->kind == Type::CLASS) for (auto &x : t->qname) k += "::" + x;
+    else k = string(t->kind == Type::PTR ? "P(" : t->kind == Type::LREF ? "R(" : "O(") + key_of(t->inner) + ")";
+    return t->is_const ? "K(" + k + ")" : k;
+}
+
+static string mangle(const Type *t, bool top) {
+    if (top && t->is_const && t->kind != Type::LREF && t->kind != Type::RREF) {   // top-level const is dropped
+        Type copy = *t;
+        copy.is_const = false;
+        return mangle(&copy, false);
+    }
+    if (t->kind == Type::BUILTIN && !t->is_const) { if (find_sub(t->code) < 0) subs.push_back(t->code); return t->code; }
+    string key = key_of(t);
+    int s = find_sub(key);
+    if (s >= 0) return sub_code(s);
+    string out;
+    if (t->is_const) {
+        Type copy = *t;
+        copy.is_const = false;
+        out = "K" + mangle(&copy, false);
+    } else if (t->kind == Type::CLASS) {
+        if (t->qname.size() == 1) { out = src(t->qname[0]); subs.push_back(key); return out; }
+        return "N" + prefix(t->qname, t->qname.size(), true) + "E";
+    } else {
+        out = string(t->kind == Type::PTR ? "P" : t->kind == Type::LREF ? "R" : "O") + mangle(t->inner, false);
+    }
+    subs.push_back(key);
+    return out;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    string line;
+    std::getline(std::cin, line);
+    int q = std::stoi(line);
+    for (int i = 0; i < q; i++) {
+        std::getline(std::cin, line);
+        lex(line);
+        p = 0;
+        subs.clear();
+        parse_type();             // the return type is not part of the mangled name
+        for (Type *t : pool) delete t;
+        pool.clear();
+        vector<string> name;
+        name.push_back(tok[p++]);
+        while (tok[p] == "::") p++, name.push_back(tok[p++]);
+        p++;                      // (
+        vector<Type *> params;
+        while (tok[p] != ")") {
+            params.push_back(parse_type());
+            if (tok[p] == ",") p++;
+        }
+        string out = "_Z";
+        if (name.size() == 1) out += src(name[0]);
+        else out += "N" + prefix(name, name.size(), false) + "E";
+        if (params.empty() || (params.size() == 1 && key_of(params[0]) == "v")) out += "v";
+        else for (Type *t : params) out += mangle(t, true);
+        std::cout << out << '\n';
+        for (Type *t : pool) delete t;
+        pool.clear();
+    }
+}
+=== mutants
+[["    if (i == 0) return \"S_\";", "    if (i == 0) return \"S0_\";"], ["s = (char)(d < 10 ? '0' + d : 'A' + d - 10) + s;", "s = (char)(d < 10 ? '0' + d : 'a' + d - 10) + s;"], ["        int s = find_sub(kk);\n        if (s >= 0) { out = sub_code(s); start = k; key = kk; break; }", "        int s = -1;\n        if (s >= 0) { out = sub_code(s); start = k; key = kk; break; }"], ["t->kind == Type::LREF ? \"R\" : \"O\") + mangle(t->inner, false);", "t->kind == Type::LREF ? \"R\" : \"R\") + mangle(t->inner, false);"], ["if (params.empty() || (params.size() == 1 && key_of(params[0]) == \"v\")) out += \"v\";", "if (params.size() == 1 && key_of(params[0]) == \"v\") out += \"v\";"], ["        if (i + 1 < count || last_is_entity) subs.push_back(key);", "        subs.push_back(key);"], ["        if (t->qname.size() == 1) { out = src(t->qname[0]); subs.push_back(key); return out; }", "        if (t->qname.size() == 1) { out = src(t->qname[0]); return out; }"]]
+=== hints
+Parse each parameter into a small tree: base (builtin or class) with a const flag, wrapped by pointer, reference or rvalue-reference nodes, each pointer possibly const. Then encode recursively from the outside in.
+---
+Give every substitutable entity a canonical key, such as `K(::gym::plate)` or `P(K(c))`. Before encoding an entity, look its key up in the table; after encoding it, append the key. The order of appends is the order in which encodings are *finished*: `const gym::plate&` adds `gym` (if new), `gym::plate`, `const gym::plate`, then the reference.
+---
+The function name's namespaces are added too, before any parameter: in `gym::f(gym::plate)` the table already has `gym` at index 0 when the parameter is encoded.
+=== editorial
+The structure is a small compiler: parse, then encode with a table.
+
+**Parsing.** Collect builtin words and normalize them (`long unsigned int` is `unsigned long`). A class name is a `::`-separated list. `const` may come before or after the base; each `*` may be followed by `const` (it qualifies that pointer); `&` or `&&` ends the type.
+
+**Encoding** `enc(T, top)`:
+
+- If `top` and `T` is const and not a reference, drop the const (it is not part of the function type).
+- A builtin without const is its letter, never substituted.
+- Otherwise look up `key(T)`; if found, emit `S..._`.
+- Otherwise build: `K` + `enc(T without const)`, or `P`/`R`/`O` + `enc(inner)`, or for a class `N` + prefix + `E` (an unqualified class is just `<len>name`). Then append `key(T)`.
+
+**Prefixes.** For `a::b::c`, find the longest of `a`, `a::b`, `a::b::c` in the table, emit its code, then emit the remaining components one by one, appending each new prefix. For the function name the last component is not appended.
+
+**Codes.** Index 0 is `S_`; index `i > 0` is `S` + base-36 of `i - 1` + `_`, digits `0-9A-Z`.
+
+Classic mistakes: substituting builtins (`f(int, int)` is `_Z1fii`), forgetting that the namespace of the function name is in the table, keeping top-level `const`, and the off-by-one in the code numbering. Every expected answer in the tests is the symbol `g++` actually produced.
+=== gen
+const NS = ['gym', 'core', 'io', 'sub', 'detail'], CLS = ['plate', 'bar', 'set', 'node', 'buffer'];
+const BUILTIN = ['int', 'char', 'double', 'bool', 'unsigned', 'unsigned int', 'long', 'unsigned long', 'long long', 'unsigned long long', 'short', 'unsigned short', 'signed char', 'unsigned char', 'float', 'long double', 'short int', 'long int', 'long unsigned int'];
+const qname = (maxNs, list) => { const n = r.int(0, maxNs); const parts = []; for (let i = 0; i < n; i++) parts.push(r.pick(NS)); parts.push(r.pick(list)); return parts.join('::'); };
+function type(o) {
+  let base = r.int(0, 9) < o.cls ? qname(o.depth, CLS) : r.pick(BUILTIN);
+  const c = r.int(0, 3) === 0;
+  let t = c ? (r.int(0, 1) ? `const ${base}` : `${base} const`) : base;
+  const k = r.int(0, 9);
+  if (k < 3) return t;
+  let ptrs = r.int(1, 2), s = t;
+  for (let i = 0; i < ptrs; i++) s += r.int(0, 4) ? '*' : ' *const';
+  if (k < 7) return s;
+  return (k < 8 ? t : s) + (r.int(0, 2) ? '&' : '&&');
+}
+function decl(o) {
+  const params = [];
+  const n = r.int(0, o.params);
+  const pool = [];
+  for (let i = 0; i < n; i++) params.push(pool.length && r.int(0, 2) === 0 ? r.pick(pool) : (t => (pool.push(t), t))(type(o)));
+  if (n && r.int(0, 9) === 0) params[0] = 'const ' + r.pick(['int', 'double', 'char']);
+  const name = (() => { const k = r.int(0, o.depth); const parts = []; for (let i = 0; i < k; i++) parts.push(r.pick(NS)); parts.push(r.pick(['f', 'run', 'size', 'push', 'g'])); return parts.join('::'); })();
+  return `${r.pick(['void', 'int', 'gym::plate', 'char *', 'const char *'])} ${name}(${n === 0 && r.int(0, 1) ? 'void' : params.join(', ')})`;
+}
+const many = (q, o) => { const L = Array.from({ length: q }, () => decl(o)); return `${L.length}\n${L.join('\n')}\n`; };
+const tests = [
+`6
+void f(int*, int*)
+void gym::f(gym::plate)
+int gym::sub::g(const gym::plate&, gym::plate const&, gym::sub::bar*)
+void h(const char*, const char*, char)
+void k()
+long long z(unsigned long long, long double, signed char, const int, int *const *)
+`,
+`1
+void f(void)
+`,
+`4
+void a(int, unsigned, long, unsigned long long)
+void io::b(io::node, io::node*, io::node const*, io::node const*&)
+void c(plate&&, plate*&, plate)
+void core::detail::d(core::detail::set, core::set, detail::set, set)
+`,
+];
+for (let i = 0; i < 6; i++) tests.push(many(r.int(5, 30), { params: 4, depth: 2, cls: 4 }));
+for (let i = 0; i < 3; i++) tests.push(many(500, { params: 6, depth: 3, cls: 6 }));
+tests.push(many(5000, { params: 8, depth: 4, cls: 6 }));
+tests.push(`1\nvoid many(${Array.from({ length: 60 }, (_, i) => `gym::plate${'*'.repeat(i % 5)}${i % 3 ? '&' : ''}`).join(', ')}, ${Array.from({ length: 40 }, (_, i) => `ns${i}::c${i}*`).join(', ')})\n`);
+return tests;

@@ -1,0 +1,428 @@
+=== meta
+{"id": "makeorder", "title": "Build order", "kg": 10, "ch": "12", "langs": ["c", "cpp"], "samples": 1, "tl": 2000}
+=== text
+Simulate a clean build with a Makefile: no target exists yet, every source file exists.
+
+**Input.** A line with `S`, then `S` source file names (they exist and have no rules). A line with `R`, then `R` rules of the form `target: dep dep ...` (possibly with no dependencies). The last line is the goal, a target that has a rule. Names consist of letters, digits, `.` and `_`. A dependency may be listed twice; the second mention is ignored. Each target has at most one rule.
+
+**Model.** Updating a target `t`:
+
+1. Mark `t` as *in progress*.
+2. For each dependency `d` of `t`, left to right:
+   - if `d` is in progress, there is a cycle: print `circular t <- d`, delete `d` from the dependency list of `t` for good, and go on;
+   - if `d` is a source, it is up to date;
+   - if `d` has no rule and is not a source, print `no rule to make d needed by t` and stop the whole build;
+   - otherwise update `d` (if it has already been built, nothing happens).
+3. Print `t` (its recipe runs) and mark it built.
+
+This is the textbook depth-first order that `make -j1` follows, and the two messages correspond to GNU make's `Circular t <- d dependency dropped.` and `No rule to make target 'd', needed by 't'.  Stop.`. (Real GNU make may interleave independent recipes slightly differently depending on how long they take.)
+
+**Output.** The lines printed by the model, one per line.
+
+Limits: `S <= 10^4`, `R <= 10^4`, at most `2 * 10^5` dependencies in total. Dependency chains can be up to `10^4` long, so take care with recursion depth.
+=== starter c
+#include <stdio.h>
+#include <string.h>
+
+int main(void) {
+    // Read sources, rules and the goal; print the build order.
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    // Read sources, rules and the goal; print the build order.
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Node {
+    bool rule = false, source = false;
+    vector<string> deps;
+    int state = 0;            // 2 once built
+    bool visiting = false;
+};
+static std::map<string, Node> g;
+static std::ostringstream out;
+
+// Returns false if the build must stop.
+static bool visit(const string &name, const string &parent) {
+    Node &n = g[name];
+    if (n.state == 2) return true;
+    if (!n.rule) {
+        if (n.source) return true;
+        out << "no rule to make " << name;
+        if (!parent.empty()) out << " needed by " << parent;
+        out << '\n';
+        return false;
+    }
+    n.visiting = true;
+    for (size_t i = 0; i < n.deps.size();) {
+        const string &d = n.deps[i];
+        if (g[d].visiting) {
+            out << "circular " << name << " <- " << d << '\n';
+            n.deps.erase(n.deps.begin() + i);
+            continue;
+        }
+        if (!visit(d, name)) return false;
+        i++;
+    }
+    n.visiting = false;
+    out << name << '\n';
+    n.state = 2;
+    return true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int s, r;
+    std::cin >> s;
+    for (int i = 0; i < s; i++) { string f; std::cin >> f; g[f].source = true; }
+    std::cin >> r;
+    string line;
+    std::getline(std::cin, line);
+    for (int i = 0; i < r; i++) {
+        std::getline(std::cin, line);
+        std::istringstream in(line);
+        string t, w;
+        in >> t;
+        t.pop_back();                     // "name:"
+        Node &n = g[t];
+        n.rule = true;
+        while (in >> w) {
+            bool dup = false;
+            for (auto &x : n.deps) dup |= x == w;
+            if (!dup) n.deps.push_back(w);
+        }
+    }
+    string goal;
+    std::cin >> goal;
+    visit(goal, "");
+    std::cout << out.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Node {
+    bool rule = false, source = false;
+    vector<string> deps;
+    int state = 0;            // 2 once built
+    bool visiting = false;
+};
+static std::map<string, Node> g;
+static std::ostringstream out;
+
+// Returns false if the build must stop.
+static bool visit(const string &name, const string &parent) {
+    Node &n = g[name];
+    if (n.state == 2) return true;
+    if (!n.rule) {
+        if (n.source) return true;
+        out << "no rule to make " << name;
+        if (!parent.empty()) out << " needed by " << parent;
+        out << '\n';
+        return false;
+    }
+    n.visiting = true;
+    out << name << '\n';
+    for (size_t i = 0; i < n.deps.size();) {
+        const string &d = n.deps[i];
+        if (g[d].visiting) {
+            out << "circular " << name << " <- " << d << '\n';
+            n.deps.erase(n.deps.begin() + i);
+            continue;
+        }
+        if (!visit(d, name)) return false;
+        i++;
+    }
+    n.visiting = false;
+    n.state = 2;
+    return true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int s, r;
+    std::cin >> s;
+    for (int i = 0; i < s; i++) { string f; std::cin >> f; g[f].source = true; }
+    std::cin >> r;
+    string line;
+    std::getline(std::cin, line);
+    for (int i = 0; i < r; i++) {
+        std::getline(std::cin, line);
+        std::istringstream in(line);
+        string t, w;
+        in >> t;
+        t.pop_back();                     // "name:"
+        Node &n = g[t];
+        n.rule = true;
+        while (in >> w) {
+            bool dup = false;
+            for (auto &x : n.deps) dup |= x == w;
+            if (!dup) n.deps.push_back(w);
+        }
+    }
+    string goal;
+    std::cin >> goal;
+    visit(goal, "");
+    std::cout << out.str();
+}
+=== wrong RE cpp
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Node {
+    bool rule = false, source = false;
+    vector<string> deps;
+    int state = 0;            // 2 once built
+    bool visiting = false;
+};
+static std::map<string, Node> g;
+static std::ostringstream out;
+
+// Returns false if the build must stop.
+static bool visit(const string &name, const string &parent) {
+    Node &n = g[name];
+    if (n.state == 2) return true;
+    if (!n.rule) {
+        if (n.source) return true;
+        out << "no rule to make " << name;
+        if (!parent.empty()) out << " needed by " << parent;
+        out << '\n';
+        return false;
+    }
+    n.visiting = true;
+    for (size_t i = 0; i < n.deps.size();) {
+        const string &d = n.deps[i];
+        if (false) {
+            out << "circular " << name << " <- " << d << '\n';
+            n.deps.erase(n.deps.begin() + i);
+            continue;
+        }
+        if (!visit(d, name)) return false;
+        i++;
+    }
+    n.visiting = false;
+    out << name << '\n';
+    n.state = 2;
+    return true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int s, r;
+    std::cin >> s;
+    for (int i = 0; i < s; i++) { string f; std::cin >> f; g[f].source = true; }
+    std::cin >> r;
+    string line;
+    std::getline(std::cin, line);
+    for (int i = 0; i < r; i++) {
+        std::getline(std::cin, line);
+        std::istringstream in(line);
+        string t, w;
+        in >> t;
+        t.pop_back();                     // "name:"
+        Node &n = g[t];
+        n.rule = true;
+        while (in >> w) {
+            bool dup = false;
+            for (auto &x : n.deps) dup |= x == w;
+            if (!dup) n.deps.push_back(w);
+        }
+    }
+    string goal;
+    std::cin >> goal;
+    visit(goal, "");
+    std::cout << out.str();
+}
+=== wrong WA cpp
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+
+struct Node {
+    bool rule = false, source = false;
+    vector<string> deps;
+    int state = 0;            // 2 once built
+    bool visiting = false;
+};
+static std::map<string, Node> g;
+static std::ostringstream out;
+
+// Returns false if the build must stop.
+static bool visit(const string &name, const string &parent) {
+    Node &n = g[name];
+    if (n.state == 2) return true;
+    if (!n.rule) {
+        if (n.source) return true;
+        out << "no rule to make " << name;
+        if (!parent.empty()) out << " needed by " << parent;
+        out << '\n';
+        return false;
+    }
+    n.visiting = true;
+    for (size_t i = 0; i < n.deps.size();) {
+        const string &d = n.deps[i];
+        if (g[d].visiting) {
+            out << "circular " << name << " <- " << d << '\n';
+            n.deps.erase(n.deps.begin() + i);
+            continue;
+        }
+        if (!visit(d, name)) return false;
+        i++;
+    }
+    n.visiting = false;
+    out << name << '\n';
+    n.state = 2;
+    return true;
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    int s, r;
+    std::cin >> s;
+    for (int i = 0; i < s; i++) { string f; std::cin >> f; g[f].source = true; }
+    std::cin >> r;
+    string line;
+    std::getline(std::cin, line);
+    for (int i = 0; i < r; i++) {
+        std::getline(std::cin, line);
+        std::istringstream in(line);
+        string t, w;
+        in >> t;
+        t.pop_back();                     // "name:"
+        Node &n = g[t];
+        n.rule = true;
+        while (in >> w) {
+            bool dup = false;
+            for (auto &x : n.deps) dup |= x == w;
+            if (!dup) n.deps.insert(n.deps.begin(), w);
+        }
+    }
+    string goal;
+    std::cin >> goal;
+    visit(goal, "");
+    std::cout << out.str();
+}
+=== mutants
+[["        if (n.source) return true;", "        return true;"], ["            out << \"circular \" << name << \" <- \" << d << '\\n';", "            out << \"circular \" << d << \" <- \" << name << '\\n';"], ["    n.visiting = false;\n", ""], ["        if (!visit(d, name)) return false;", "        visit(d, name);"]]
+=== hints
+Keep three states per name: untouched, in progress, built. A dependency that is in progress is exactly a cycle edge.
+---
+The recursion can be 10 000 levels deep. That is fine in C or C++ with a normal 8 MB stack if each frame is small; do not put big arrays in the recursive function.
+---
+After `no rule to make ...` nothing else is printed, not even targets whose dependencies were all fine. Propagate a "stop" result up the recursion.
+=== editorial
+A depth-first search with three colors:
+
+```
+visit(t):
+  if t is built: return
+  if t has no rule: if source return, else error and stop
+  t.in_progress = true
+  for each dep d (with the deletion rule for cycles): visit(d)
+  t.in_progress = false
+  print t; t.built = true
+```
+
+Deleting the edge on a cycle is what GNU make does: the dependency is "dropped" and the build continues as if it had never been written. A target that is built is never visited again, so every target is printed at most once and the whole run is linear in the size of the graph.
+
+Two traps: the error stops everything, so the recursion must return a status; and `in_progress` must be cleared after the children, or a target reached by two different paths (a diamond, not a cycle) is wrongly reported as circular.
+
+Why "the textbook order" and not GNU make's exact output: GNU make starts a recipe and goes on scanning other targets while it runs, so the printed order of independent targets depends on how long each recipe takes. The model here is the deterministic order `make` promises: every target after all of its dependencies.
+=== gen
+function graph(o) {
+  const T = Array.from({ length: o.targets }, (_, i) => `t${i}`), S = Array.from({ length: o.sources }, (_, i) => `s${i}.c`);
+  const rules = T.map((t, i) => {
+    const deps = [];
+    const k = i === 0 ? 2 * o.fan : r.int(i + 1 < T.length ? 1 : 0, o.fan);
+    for (let j = 0; j < k; j++) {
+      const roll = r.int(0, 99);
+      if (roll < o.back && i > 0) deps.push(T[r.int(0, i - 1)]);          // an edge back: may close a cycle
+      else if (roll < 60 && i + 1 < T.length) deps.push(T[r.int(i + 1, T.length - 1)]);
+      else if (roll >= 60 && roll < 60 + o.missing) deps.push(`m${r.int(0, 3)}.h`);
+      else if (S.length) deps.push(r.pick(S));
+    }
+    return `${t}: ${deps.join(' ')}`.trimEnd();
+  });
+  return `${S.length}\n${S.join('\n')}${S.length ? '\n' : ''}${rules.length}\n${rules.join('\n')}\n${T[0]}\n`;
+}
+const tests = [
+`1
+src.c
+5
+all: a b
+a: b c
+b: a d
+c:
+d: src.c
+all
+`,
+`0
+1
+all:
+all
+`,
+`0
+3
+all: x y
+x: z
+y:
+all
+`,
+`0
+4
+all: a
+a: b
+b: c
+c: a all
+all
+`,
+`2
+x.c
+y.c
+3
+app: main.o util.o main.o x.c
+main.o: x.c
+util.o: y.c x.c
+app
+`,
+];
+for (let i = 0; i < 8; i++) tests.push(graph({ targets: r.int(2, 8), sources: r.int(0, 3), fan: 3, back: r.int(0, 15), missing: r.int(0, 1) * 3 }));
+for (let i = 0; i < 4; i++) tests.push(graph({ targets: 60, sources: 10, fan: 4, back: 8, missing: 0 }));
+tests.push(graph({ targets: 2000, sources: 200, fan: 6, back: 2, missing: 0 }));
+// a long chain: 3000 passes
+tests.push(`0\n10000\n${Array.from({ length: 10000 }, (_, i) => `c${i}: ${i + 1 < 10000 ? `c${i + 1}` : ''}`.trimEnd()).join('\n')}\nc0\n`);
+return tests;
