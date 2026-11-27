@@ -59,6 +59,9 @@ details summary { cursor: pointer } details > * + * { margin-top: 10px } .answer
 #gem.wide { position: fixed; inset: max(24px, 4vh) max(16px, 6vw); z-index: 20; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ink) 35%, transparent); padding: 16px 20px; display: flex; flex-direction: column; gap: 10px }
 #gem.wide > * + * { margin-top: 0 } #gem.wide #ask { min-height: 90px } #gem.wide .answer { flex: 1; max-height: none; font-size: 15px } #gem.wide .answer.prose { max-width: 900px; width: 100%; margin: 0 auto }
 .gemhead { justify-content: space-between }
+.langs { float: right; display: flex; gap: 4px; margin: 0 0 8px 16px } .flag { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: none; font-size: 12px; color: var(--muted) } .flag svg { width: 24px; height: 16px; display: block; outline: 1px solid var(--line) } .flag[aria-pressed="true"] { border-color: var(--link); color: var(--ink); font-weight: bold; background: var(--sunken) } .flag[aria-pressed="false"] svg { opacity: .55 }
+.prose > .langs + * { margin-top: 0 } .trans { border: 1px solid var(--line); border-left: 4px solid var(--link); background: var(--sunken); padding: 8px 12px; font-size: 13px }
+.spin { display: inline-block; width: 10px; height: 10px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -1px; margin-right: 4px } @keyframes spin { to { transform: rotate(360deg) } }
 .next { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line); margin-top: 36px !important; padding-top: 16px }
 /* quiz */
 .dots { display: flex; flex-wrap: wrap; gap: 4px } .dots button { width: 34px; padding: 5px 0; background: none } .dots button.has { background: var(--sunken); border-color: var(--muted) } .dots button[aria-current] { outline: 2px solid var(--link) }

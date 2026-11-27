@@ -110,23 +110,53 @@ async function home() {
 }
 
 /* ---------- lecture ---------- */
+const FLAGS = {
+  en: '<svg viewBox="0 0 60 30" aria-hidden="true"><clipPath id="fu"><path d="M0 0v30h60V0z"/></clipPath><g clip-path="url(#fu)"><path d="M0 0v30h60V0z" fill="#012169"/><path d="M0 0l60 30m0-30L0 30" stroke="#fff" stroke-width="6"/><path d="M0 0l60 30m0-30L0 30" stroke="#C8102E" stroke-width="2"/><path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#C8102E" stroke-width="6"/></g></svg>',
+  ru: '<svg viewBox="0 0 9 6" aria-hidden="true"><path fill="#fff" d="M0 0h9v2H0z"/><path fill="#0039A6" d="M0 2h9v2H0z"/><path fill="#D52B1E" d="M0 4h9v2H0z"/></svg>',
+};
+let lang = 'en';
+try { lang = localStorage.getItem('lectureLang') === 'ru' ? 'ru' : 'en'; } catch { /* default English */ }
+const RU = {
+  head: (n, all, min) => `Глава ${n} из ${all}, примерно ${min} мин вместе с конспектом. Ожидаемый вывод в примерах размыт: сначала угадай, потом нажми на него или Run.`,
+  back: 'Назад', next: 'Далее', quiz: 'Перейти к квизу',
+};
 async function lecture(id, ch) {
   const t = await api(`topic?topic=${id}`);
   ch ||= (t.chapters.find(c => !c.done) || t.chapters[0]).id;
-  const c = await api(`chapter?topic=${id}&ch=${ch}`);
+  const c = await api(`chapter?topic=${id}&ch=${ch}&lang=${lang}`);
+  const ru = c.lang === 'ru', name = x => ru && x.titleRu || x.title, missing = lang === 'ru' && !ru;
   nav(t, 'ch'); const at = { topic: id, kind: 'lecture', item: 'ch:' + ch };
   const i = t.chapters.findIndex(x => x.id === ch), next = t.chapters[i + 1], prev = t.chapters[i - 1];
   const heads = [...c.text.matchAll(/^## (.+)$/gm)].map(m => m[1]);
   return { at, html: `<div class="study">
-    <nav class="rail" aria-label="Chapters"><ol>${t.chapters.map(x => `<li class="${x.done ? 'done' : ''}" ${x.id === ch ? 'aria-current="true"' : ''}><a href="#/${id}/ch/${x.id}"><i>${x.done ? '✓' : +x.id}</i><span>${esc(x.title)}</span></a>${x.id === ch ? `<div class="sub">${heads.map(h => `<a href="#" data-to="${slug(h)}">${inline(h)}</a>`).join('')}</div>` : ''}</li>`).join('')}</ol></nav>
-    <article><div class="prose"><h1>${esc(c.title)}</h1><p class="muted">Chapter ${+ch} of ${t.chapters.length}, about ${c.minutes} minutes with notes. Expected output in the examples is blurred: guess it first, then click it or press Run.</p>${md(c.text, { runnable: true })}
-      <div class="next">${prev ? `<a class="btn second" href="#/${id}/ch/${prev.id}">Back: ${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="btn second" href="#/${id}/ch/${next.id}">Next: ${esc(next.title)}</a>` : `<a class="btn second" href="#/${id}/quiz">Go to the quiz</a>`}</div></div></article>
+    <nav class="rail" aria-label="Chapters"><ol>${t.chapters.map(x => `<li class="${x.done ? 'done' : ''}" ${x.id === ch ? 'aria-current="true"' : ''}><a href="#/${id}/ch/${x.id}"><i>${x.done ? '✓' : +x.id}</i><span>${esc(name(x))}</span></a>${x.id === ch ? `<div class="sub">${heads.map(h => `<a href="#" data-to="${slug(h)}">${inline(h)}</a>`).join('')}</div>` : ''}</li>`).join('')}</ol></nav>
+    <article><div class="prose"><div class="langs" role="group" aria-label="Lecture language">${['en', 'ru'].map(l => `<button type="button" class="flag" data-lang="${l}" aria-pressed="${l === lang}" title="${l === 'en' ? 'English' : 'Русский'}">${FLAGS[l]}<span>${l.toUpperCase()}</span></button>`).join('')}</div>
+      <div id="trans" class="trans" ${missing ? '' : 'hidden'}></div>
+      <h1>${esc(c.title)}</h1><p class="muted">${ru ? RU.head(+ch, t.chapters.length, c.minutes) : `Chapter ${+ch} of ${t.chapters.length}, about ${c.minutes} minutes with notes. Expected output in the examples is blurred: guess it first, then click it or press Run.`}</p>${md(c.text, { runnable: true })}
+      <div class="next">${prev ? `<a class="btn second" href="#/${id}/ch/${prev.id}">${ru ? RU.back : 'Back'}: ${esc(name(prev))}</a>` : '<span></span>'}${next ? `<a class="btn second" href="#/${id}/ch/${next.id}">${ru ? RU.next : 'Next'}: ${esc(name(next))}</a>` : `<a class="btn second" href="#/${id}/quiz">${ru ? RU.quiz : 'Go to the quiz'}</a>`}</div></div></article>
     <aside class="notes" aria-label="Notes"><div class="row between"><h3>Notes</h3><span class="muted small" id="saved"></span></div>
       <textarea id="note" aria-label="Notes text" placeholder="Write the key points in your own words: definitions, memory sketches, traps. ${t.minNote} characters are needed to mark the chapter as done (or tick the notebook box). Saved automatically.">${esc(c.note.text)}</textarea>
       <div class="row between"><label class="check"><input type="checkbox" id="paper" ${c.note.paper ? 'checked' : ''}> I write in a notebook</label><span class="muted small" id="count"></span></div>
       <button id="done" type="button"></button>
       <details id="gem"><summary>Ask Gemini about this chapter</summary><div class="row between gemhead"><span class="muted small">Ctrl+Enter asks</span><button class="quiet" id="gemwide" type="button">Expand</button></div><textarea id="ask" rows="3" aria-label="Question" placeholder="For example: explain decay with another example"></textarea><button class="second" id="askgo" type="button">Ask</button><div class="answer prose" id="ans"></div></details></aside></div>`,
   init() {
+    const here = () => location.hash === `#/${id}/ch/${ch}` || location.hash === `#/${id}`;
+    const redraw = () => { const y = scrollY; return route().then(() => scrollTo(0, y)); };
+    $$('.flag').forEach(b => b.onclick = () => {
+      if (b.dataset.lang === lang) return;
+      lang = b.dataset.lang; try { localStorage.setItem('lectureLang', lang); } catch { /* not remembered */ }
+      redraw();
+    });
+    if (missing) {
+      const box = $('#trans');
+      box.innerHTML = '<span class="spin"></span> Перевожу главу на русский через Gemini, это 1–3 минуты. Пока можно читать английский текст.';
+      api('translate', { topic: id, ch }).then(() => { if (here() && lang === 'ru') redraw(); })
+        .catch(e => {
+          if (!box.isConnected) return;
+          const q = e.message.match(/quota.*?Resets in (?:(\d+)h)?(?:(\d+)m)?/i);
+          const why = q ? `Лимит Gemini на сегодня закончился, он обновится примерно через ${q[1] ? q[1] + ' ч ' : ''}${q[2] || 0} мин. Пока текст на английском.` : esc(e.message);
+          box.innerHTML = `Перевода этой главы пока нет. ${why} <button class="quiet" type="button" id="retr">Попробовать ещё раз</button>`; $('#retr').onclick = () => route(); });
+    }
     const note = $('#note'), paper = $('#paper'), done = $('#done'); let isDone = c.note.done;
     const draw = () => {
       const n = note.value.trim().length, ok = paper.checked || n >= t.minNote;
@@ -160,7 +190,7 @@ async function lecture(id, ch) {
     $('#askgo').onclick = async e => {
       const b = $('#askgo'), q = $('#ask').value.trim(); if (!q) return;
       b.disabled = true; b.textContent = 'Gemini is thinking…'; $('#ans').textContent = '';
-      try { const r = await api('ask', { topic: id, ch, question: q }); if ($('#ans')) $('#ans').innerHTML = md(r.answer.replace(/^(\s*)[*+] /gm, '$1- ')); } catch (x) { if ($('#ans')) $('#ans').textContent = x.message; }
+      try { const r = await api('ask', { topic: id, ch, question: q, lang }); if ($('#ans')) $('#ans').innerHTML = md(r.answer.replace(/^(\s*)[*+] /gm, '$1- ')); } catch (x) { if ($('#ans')) $('#ans').textContent = x.message; }
       b.disabled = false; b.textContent = 'Ask';
     };
     $$('.snip[data-code]').forEach(snippet);

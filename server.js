@@ -7,6 +7,7 @@ import * as quiz from './lib/quiz.js';
 import { addTime, totals, addDays } from './lib/stats.js';
 import { judge, runSnippet } from './lib/judge.js';
 import { ask } from './lib/gemini.js';
+import { translateChapter } from './lib/translate.js';
 
 const PORT = Number(process.env.PORT) || 4747;
 const PUB = path.join(import.meta.dirname, 'public');
@@ -57,13 +58,23 @@ const routes = {
   },
 
   'GET /api/topic': async ({ t, st }) => ({ ...summary(t, st), lead: t.lead, minNote: MIN_NOTE, pass: quiz.PASS, size: quiz.SIZE,
-    chapters: t.chapters.map(({ text, ...c }) => ({ ...c, done: chapterDone(st, c.id), noteLen: (st.notes[c.id]?.text || '').trim().length })),
+    chapters: t.chapters.map(({ text, ru, file, ...c }) => ({ ...c, titleRu: ru?.title, done: chapterDone(st, c.id), noteLen: (st.notes[c.id]?.text || '').trim().length })),
     tasks: t.tasks.map(x => taskBrief(x, st)), history: st.quiz.history, left: quiz.remaining(t, st), activeQuiz: !!st.quiz.active }),
 
   'GET /api/chapter': async ({ t, st, q }) => {
     const c = t.chapters.find(c => c.id === q.get('ch'));
     need(c, 404, 'No such chapter');
-    return { ...c, note: st.notes[c.id] || { text: '', paper: false, done: false } };
+    const { ru, file, ...en } = c, note = st.notes[c.id] || { text: '', paper: false, done: false };
+    return q.get('lang') === 'ru' && ru ? { ...en, ...ru, lang: 'ru', note } : { ...en, lang: 'en', hasRu: !!ru, note };
+  },
+  'POST /api/translate': async ({ t, body }) => {
+    const c = t.chapters.find(c => c.id === body.ch);
+    need(c, 404, 'No such chapter');
+    if (!c.ru) {
+      try { c.ru = await translateChapter(t.dir, c.id); }
+      catch (e) { throw new Fail(502, 'Translation failed: ' + e.message); }
+    }
+    return { title: c.ru.title, text: c.ru.text, lang: 'ru' };
   },
   'POST /api/note': async ({ t, st, body }) => {
     need(t.chapters.some(c => c.id === body.ch), 404, 'No such chapter');
@@ -142,7 +153,7 @@ const routes = {
   'POST /api/ask': async ({ t, body }) => {
     const c = t.chapters.find(c => c.id === body.ch);
     need(c && String(body.question || '').trim(), 400, 'Empty question');
-    return { answer: await ask(`You are a patient C and C++ teacher. The student is reading the chapter "${c.title}" of the topic "${t.title}". Answer in English, precisely, with short code where it helps. Do not solve whole problems for the student.\n\nChapter text:\n${c.text}\n\nStudent question: ${String(body.question).slice(0, 4000)}`) };
+    return { answer: await ask(`You are a patient C and C++ teacher. The student is reading the chapter "${c.title}" of the topic "${t.title}". Answer in ${body.lang === 'ru' ? 'Russian' : 'English'}, precisely, with short code where it helps. Do not solve whole problems for the student.\n\nChapter text:\n${c.text}\n\nStudent question: ${String(body.question).slice(0, 4000)}`) };
   },
 };
 

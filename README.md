@@ -37,7 +37,11 @@ If problem tests are missing (for example after cloning), build them: `npm run t
 
 ## Gemini
 
-Used only by "Ask Gemini" and "Add questions with Gemini". Gemini CLI no longer serves personal accounts, so the site calls the Antigravity CLI:
+Used only by "Ask Gemini", "Write more questions with Gemini" and Russian lectures. Gemini CLI no longer serves personal accounts, so the site calls the Antigravity CLI:
 
     curl -fsSL https://antigravity.google/cli/install.sh | bash
     agy                  # sign in with your Google account once
+
+## Russian lectures
+
+The flags above a lecture switch between English and Russian. Russian versions live in `content/<topic>/lectures-ru/` with the same file names. A missing one is translated by Gemini on first open and saved; `npm run translate` translates every missing chapter at once (it stops at the quota and continues on the next run). Code blocks are never sent for translation, and `npm run check` verifies they match the English original byte for byte.

@@ -1,5 +1,5 @@
 // Compiles every lecture example: run is compared with //> marks, ub must fail under sanitizers, bad must not compile.
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { runSnippet } from '../lib/judge.js';
 const root = path.join(import.meta.dirname, '..', 'content');
@@ -26,6 +26,20 @@ for (const t of readdirSync(root, { withFileTypes: true }).filter(d => d.isDirec
       if (/warning:/.test(r.log)) console.log(`(warning) ${f} #${k}: ${r.log.match(/warning: .*/)[0]}`);
     }
   }));
+}
+// Russian versions must keep every code block and the same headings as the English original.
+const blocks = s => [...s.matchAll(/^```[^\n]*\n[\s\S]*?^```/gm)].map(m => m[0]);
+const heads = s => (s.match(/^#{1,2} /gm) || []).length;
+for (const t of readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory() && (!only || d.name === only))) {
+  const ru = path.join(root, t.name, 'lectures-ru');
+  if (!existsSync(ru)) continue;
+  for (const f of readdirSync(ru).filter(f => f.endsWith('.md'))) {
+    const en = path.join(root, t.name, 'lectures', f), fail = msg => { bad++; console.log(`\n--- ${t.name}/lectures-ru/${f}: ${msg}`); };
+    if (!existsSync(en)) { fail('no English original with this name'); continue; }
+    const a = readFileSync(en, 'utf8'), b = readFileSync(path.join(ru, f), 'utf8');
+    if (blocks(a).join('\n') !== blocks(b).join('\n')) fail('code blocks differ from the English version');
+    if (heads(a) !== heads(b)) fail(`headings: ${heads(a)} in English, ${heads(b)} in Russian`);
+  }
 }
 console.log(`\nExamples: ${n}, errors: ${bad}`);
 process.exit(bad ? 1 : 0);

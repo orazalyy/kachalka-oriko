@@ -20,7 +20,7 @@ export function inline(s) {
   return s.replace(/\u0001(\d+)\u0001/g, (_, i) => `<code>${esc(codes[i])}</code>`);
 }
 const LANG = { c: 'C', cpp: 'C++' }, TAG = { ub: 'Undefined behavior', note: 'Remember', c: 'Specific to C', cpp: 'Specific to C++' };
-export const slug = s => 's-' + s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+export const slug = s => 's-' + s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-');
 export function md(src, { runnable = false } = {}) {
   const L = src.replace(/\r/g, '').split('\n'); let h = '', i = 0;
   const isBlock = l => /^(#{1,4} |```|> |\||- |\d+\. |---$)/.test(l);

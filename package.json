@@ -9,6 +9,7 @@
     "app": "python3 app/oriko-gym.py",
     "install-app": "sh app/install.sh",
     "tests": "node tools/build-tests.js",
+    "translate": "node tools/translate.js",
     "check": "node tools/check-lectures.js && node tools/check-quiz.js && node tools/check-tasks.js"
   },
   "engines": { "node": ">=20" }
