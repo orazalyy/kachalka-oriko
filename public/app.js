@@ -24,7 +24,8 @@ const fail = e => { app.innerHTML = `<div class="page"><h2>Something went wrong<
 
 function nav(t, at) {
   const L = (k, href, name, locked) => `<a href="${href}" ${k === at ? 'aria-current="page"' : ''} class="${locked ? 'locked' : ''}">${name}</a>`;
-  crumbs.innerHTML = t ? L('ch', `#/${t.id}`, `Lectures ${t.chaptersDone}/${t.chapters.length ?? t.chapters}`) + L('quiz', `#/${t.id}/quiz`, t.quizPassed ? 'Quiz passed' : 'Quiz', !t.quizOpen) + L('tasks', `#/${t.id}/tasks`, `Practice ${t.solved}/${t.tasks.length ?? t.tasks}`, !t.quizPassed) + L('stats', `#/${t.id}/stats`, 'Stats') : '';
+  const lock = on => on ? '' : ' <small aria-label="locked">🔒</small>';
+  crumbs.innerHTML = t ? `<span class="where">${esc(t.title)}</span>` + L('ch', `#/${t.id}`, `Lectures ${t.chaptersDone}/${t.chapters.length ?? t.chapters}`) + L('quiz', `#/${t.id}/quiz`, (t.quizPassed ? 'Quiz ✓' : 'Quiz') + lock(t.quizOpen || t.quizPassed), !t.quizOpen && !t.quizPassed) + L('tasks', `#/${t.id}/tasks`, `Problems ${t.solved}/${t.tasks.length ?? t.tasks}` + lock(t.quizPassed), !t.quizPassed) + L('stats', `#/${t.id}/stats`, 'Stats') : '';
 }
 /* ---------- study time ---------- */
 // Counts only while the tab is visible and there was some input in the last 5 minutes.
@@ -46,6 +47,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { spe
 addEventListener('pagehide', () => { count(); sendTime(); });
 
 /* ---------- calendar ---------- */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function calendar(days) {
   const now = new Date(), y = now.getFullYear(), m = now.getMonth(), d = now.getDate(), back = n => new Date(y, m, d - n);
   const did = k => (days[k]?.lectures || 0) + (days[k]?.tasks || 0);
@@ -57,7 +59,7 @@ function calendar(days) {
   let cells = '', month = -1;
   for (let n = start; n >= 0; n--) {
     const x = back(n), k = day(x), i = start - n, col = 2 + Math.floor(i / 7), row = 2 + i % 7, c = did(k), v = days[k] || { lectures: 0, tasks: 0, sec: 0 };
-    if (i % 7 === 0 && x.getMonth() !== month) { if (month >= 0 || x.getDate() < 15) cells += `<span style="grid-area:1/${col}">${x.toLocaleString('en-GB', { month: 'short' })}</span>`; month = x.getMonth(); }
+    if (i % 7 === 0 && x.getMonth() !== month) { if (month >= 0 || x.getDate() < 15) cells += `<span style="grid-area:1/${col}">${MONTHS[x.getMonth()]}</span>`; month = x.getMonth(); }
     cells += `<i class="${c ? `g${c < 3 ? c : c < 5 ? 3 : 4}` : ''}" style="grid-area:${row}/${col}" title="${k}: ${num(v.lectures, 'lecture')}, ${num(v.tasks, 'problem')}, ${v.sec ? dur(v.sec) : '0 min'}"></i>`;
   }
   const t = days[day(now)] || { lectures: 0, tasks: 0, sec: 0 }, all = Object.values(days).reduce((s, v) => [s[0] + v.lectures, s[1] + v.tasks, s[2] + v.sec], [0, 0, 0]);
@@ -91,18 +93,20 @@ async function home() {
   nav(null);
   const ready = roadmap.flatMap(g => g.topics).filter(t => t.ready);
   const cur = ready.find(t => t.chaptersDone || t.attempts ? t.solved < t.tasks : false) || ready.find(t => t.id === 'pointers' && t.solved < t.tasks) || ready.find(t => t.solved < t.tasks) || ready[0];
-  const go = cur.chaptersDone < cur.chapters ? [`#/${cur.id}`, cur.chaptersDone ? 'continue the lectures' : 'start the first chapter'] : !cur.quizPassed ? [`#/${cur.id}/quiz`, 'go to the quiz'] : [`#/${cur.id}/tasks`, 'go to problems'];
-  const cell = (href, text, cls = '') => `<td class="c"><a class="${cls}" href="${href}">${text}</a></td>`, locked = '<td class="c muted">locked</td>';
-  const line = t => !t.ready ? `<tr><td class="muted">${esc(t.title)}</td><td></td><td></td><td></td><td></td><td></td></tr>` : `<tr><td><a href="#/${t.id}">${esc(t.title)}</a></td>
+  const go = cur.chaptersDone < cur.chapters ? [`#/${cur.id}`, cur.chaptersDone ? 'Continue reading' : 'Start reading', `Lectures: ${cur.chaptersDone} of ${cur.chapters} chapters done`]
+    : !cur.quizPassed ? [`#/${cur.id}/quiz`, 'Take the quiz', `All chapters read. Pass the quiz (${Math.ceil(20 * 0.8)} of 20) to open the problems`]
+    : [`#/${cur.id}/tasks`, 'Solve problems', `Problems: ${cur.solved} of ${cur.tasks} solved`];
+  const cell = (href, text, cls = '') => `<td class="c"><a class="${cls}" href="${href}">${text}</a></td>`, locked = why => `<td class="c muted" title="${why}">🔒</td>`;
+  const line = t => !t.ready ? `<tr class="soon" title="Not written yet"><td colspan="6">${esc(t.title)}</td></tr>` : `<tr><td><a href="#/${t.id}">${esc(t.title)}</a></td>
     ${cell(`#/${t.id}`, `${t.chaptersDone}/${t.chapters}`, t.chaptersDone === t.chapters ? 'ok' : '')}
-    ${t.quizOpen || t.quizPassed ? cell(`#/${t.id}/quiz`, t.attempts ? `${t.best}/20` : 'open', t.quizPassed ? 'ok' : '') : locked}
-    ${t.quizPassed ? cell(`#/${t.id}/tasks`, `${t.solved}/${t.tasks}`, t.solved === t.tasks ? 'ok' : '') : locked}
-    <td class="c">${t.kg}/${t.plates.reduce((s, p) => s + p.kg, 0)} kg</td>${cell(`#/${t.id}/stats`, dur(t.time.all))}</tr>`;
-  return { init: () => { const c = $('.cal'); c.scrollLeft = c.scrollWidth; }, html: `<div class="page">${calendar(days)}<h1>Topics</h1>
-    <p>${esc(cur.title)}: <a href="${go[0]}">${go[1]}</a></p>
-    <div class="tbl"><table class="list"><thead><tr><th>Topic</th><th class="c">Lectures</th><th class="c">Quiz</th><th class="c">Problems</th><th class="c">Weight</th><th class="c">Time</th></tr></thead>
+    ${t.quizOpen || t.quizPassed ? cell(`#/${t.id}/quiz`, t.attempts ? `best ${t.best}/20` : 'open', t.quizPassed ? 'ok' : '') : locked('Opens when all chapters are done')}
+    ${t.quizPassed ? cell(`#/${t.id}/tasks`, `${t.solved}/${t.tasks}`, t.solved === t.tasks ? 'ok' : '') : locked('Opens when the quiz is passed')}
+    <td class="c">${t.kg} / ${t.plates.reduce((s, p) => s + p.kg, 0)}</td>${t.time.all ? cell(`#/${t.id}/stats`, dur(t.time.all)) : '<td class="c muted">–</td>'}</tr>`;
+  return { init: () => { const c = $('.cal'); c.scrollLeft = c.scrollWidth; }, html: `<div class="page">${calendar(days)}<div class="resume"><div><div class="muted small">Next up</div><h2>${esc(cur.title)}</h2><div class="small">${go[2]}</div></div><a class="btn" href="${go[0]}">${go[1]} →</a></div>
+    <h1>Topics</h1>
+    <div class="tbl"><table class="list"><thead><tr><th>Topic</th><th class="c">Lectures</th><th class="c">Quiz</th><th class="c">Problems</th><th class="c" title="Every problem weighs 10 to 25 kg depending on difficulty">Kg lifted</th><th class="c">Time</th></tr></thead>
     <tbody>${roadmap.map(g => `<tr class="group"><th colspan="6">${esc(g.group)}</th></tr>${g.topics.map(line).join('')}`).join('')}</tbody></table></div>
-    <p class="muted small">Topics in grey are not written yet. Read every chapter to open the quiz, score 16 of 20 to open the problems.</p></div>` };
+    <p class="muted small">Grey topics are not written yet. How a topic works: read every chapter and mark it done, then pass the quiz (16 of 20) to open the problems. A problem weighs 10 to 25 kg depending on difficulty; solving it adds the weight to "Kg lifted".</p></div>` };
 }
 
 /* ---------- lecture ---------- */
@@ -115,10 +119,10 @@ async function lecture(id, ch) {
   const heads = [...c.text.matchAll(/^## (.+)$/gm)].map(m => m[1]);
   return { at, html: `<div class="study">
     <nav class="rail" aria-label="Chapters"><ol>${t.chapters.map(x => `<li class="${x.done ? 'done' : ''}" ${x.id === ch ? 'aria-current="true"' : ''}><a href="#/${id}/ch/${x.id}"><i>${x.done ? '✓' : +x.id}</i><span>${esc(x.title)}</span></a>${x.id === ch ? `<div class="sub">${heads.map(h => `<a href="#" data-to="${slug(h)}">${inline(h)}</a>`).join('')}</div>` : ''}</li>`).join('')}</ol></nav>
-    <article><div class="prose"><h1>${esc(c.title)}</h1><p class="muted">Chapter ${+ch} of ${t.chapters.length}, about ${c.minutes} minutes with notes. Answers in the examples are blurred: work them out first, then run.</p>${md(c.text, { runnable: true })}
+    <article><div class="prose"><h1>${esc(c.title)}</h1><p class="muted">Chapter ${+ch} of ${t.chapters.length}, about ${c.minutes} minutes with notes. Expected output in the examples is blurred: guess it first, then click it or press Run.</p>${md(c.text, { runnable: true })}
       <div class="next">${prev ? `<a class="btn second" href="#/${id}/ch/${prev.id}">Back: ${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="btn second" href="#/${id}/ch/${next.id}">Next: ${esc(next.title)}</a>` : `<a class="btn second" href="#/${id}/quiz">Go to the quiz</a>`}</div></div></article>
     <aside class="notes" aria-label="Notes"><div class="row between"><h3>Notes</h3><span class="muted small" id="saved"></span></div>
-      <textarea id="note" aria-label="Notes text" placeholder="Use your own words: definitions, memory sketches, traps. Saved automatically.">${esc(c.note.text)}</textarea>
+      <textarea id="note" aria-label="Notes text" placeholder="Write the key points in your own words: definitions, memory sketches, traps. ${t.minNote} characters are needed to mark the chapter as done (or tick the notebook box). Saved automatically.">${esc(c.note.text)}</textarea>
       <div class="row between"><label class="check"><input type="checkbox" id="paper" ${c.note.paper ? 'checked' : ''}> I write in a notebook</label><span class="muted small" id="count"></span></div>
       <button id="done" type="button"></button>
       <details id="gem"><summary>Ask Gemini about this chapter</summary><div class="row between gemhead"><span class="muted small">Ctrl+Enter asks</span><button class="quiet" id="gemwide" type="button">Expand</button></div><textarea id="ask" rows="3" aria-label="Question" placeholder="For example: explain decay with another example"></textarea><button class="second" id="askgo" type="button">Ask</button><div class="answer prose" id="ans"></div></details></aside></div>`,
@@ -126,9 +130,9 @@ async function lecture(id, ch) {
     const note = $('#note'), paper = $('#paper'), done = $('#done'); let isDone = c.note.done;
     const draw = () => {
       const n = note.value.trim().length, ok = paper.checked || n >= t.minNote;
-      $('#count').textContent = paper.checked ? '' : `${n} of ${t.minNote} characters`;
-      done.disabled = !ok; done.className = isDone && ok ? 'second' : '';
-      done.textContent = isDone && ok ? 'Chapter done, reopen it' : 'Mark chapter as done';
+      $('#count').textContent = paper.checked || isDone ? '' : n >= t.minNote ? 'enough notes' : `${n} / ${t.minNote} characters`;
+      done.disabled = !ok && !isDone; done.className = isDone ? 'second' : '';
+      done.textContent = isDone ? '✓ Done · mark as not done' : ok ? 'Mark chapter as done' : 'Write notes to mark as done';
     };
     const put = body => api('note', { topic: id, ch, ...body });
     const save = debounce(() => put({ text: note.value }).then(() => $('#saved') && ($('#saved').textContent = 'Saved')).catch(e => toast(e.message)), 700);
@@ -188,19 +192,19 @@ async function quizPage(id) {
   const t = await api(`topic?topic=${id}`);
   nav(t, 'quiz');
   const left = t.chapters.filter(c => !c.done);
-  if (!t.quizOpen) return `<div class="quiz"><h1>The quiz is locked</h1><p>Chapters still without notes: ${left.length}.</p><ul>${left.map(c => `<li><a href="#/${id}/ch/${c.id}">${esc(c.title)}</a></li>`).join('')}</ul></div>`;
+  if (!t.quizOpen && !t.quizPassed) return `<div class="quiz"><h1>The quiz is locked</h1><p>It opens when every chapter is marked as done. Chapters left: ${left.length} of ${t.chapters.length}.</p><p class="muted">To mark a chapter as done, write notes in the panel next to the lecture (or tick "I write in a notebook") and press "Mark chapter as done".</p><ul>${left.map(c => `<li><a href="#/${id}/ch/${c.id}">${esc(c.title)}</a></li>`).join('')}</ul></div>`;
   const gen = t.left < 15;
   return { html: `<div class="quiz"><h1>${t.quizPassed ? 'Quiz passed' : 'Quiz'}</h1>
     <p style="margin:0">${t.size} questions over all chapters, ${Math.ceil(t.size * t.pass)} right answers to pass. A question you have seen never comes up again. If you fail, the next attempt has new questions, starting with the chapters where you made mistakes.</p>
     <div class="row"><button id="start" type="button">${t.activeQuiz ? 'Continue attempt' : t.history.length ? 'New attempt' : 'Start'}</button>${t.quizPassed ? `<a class="btn second" href="#/${id}/tasks">Go to problems</a>` : ''}</div>
-    <div class="row between"><p class="muted small" style="margin:0">Unused questions in the bank: ${t.left}. ${gen ? 'That is few, so generators with new numbers fill the rest.' : 'Another 5 questions in every attempt are generated on the fly.'}</p><button class="second" id="refill" type="button">Add questions with Gemini</button></div>
+    <div class="row between"><p class="muted small" style="margin:0">Questions you have not seen yet: ${t.left}.${gen ? ' When they run out, questions with new numbers are generated.' : ''}</p>${gen ? '<button class="second" id="refill" type="button">Write more questions with Gemini</button>' : ''}</div>
     ${t.history.length ? `<div><h3>Attempts</h3><div class="tbl"><table><tbody>${[...t.history].reverse().map(h => `<tr><td>${when(h.at)}</td><td>${h.score} of ${h.total}</td><td class="${h.passed ? 'ok' : 'no'}">${h.passed ? 'passed' : 'failed'}</td><td class="muted">${Math.max(1, Math.round(h.ms / 60000))} min</td></tr>`).join('')}</tbody></table></div></div>` : ''}</div>`,
   init() {
     $('#start').onclick = async () => { try { runQuiz(t, await api('quiz/start', { topic: id })); } catch (e) { toast(e.message); } };
-    $('#refill').onclick = async e => {
+    if ($('#refill')) $('#refill').onclick = async e => {
       const b = e.currentTarget; b.disabled = true; b.textContent = 'Gemini is writing questions…';
       try { const r = await api('quiz/refill', { topic: id }); toast(`Questions added: ${r.added}`); return route(); } catch (x) { toast(x.message); }
-      b.disabled = false; b.textContent = 'Add questions with Gemini';
+      b.disabled = false; b.textContent = 'Write more questions with Gemini';
     };
   } };
 }
@@ -209,9 +213,9 @@ function runQuiz(t, a) {
   const has = q => q.type === 'many' ? ans[q.id]?.length : ans[q.id] !== undefined && ans[q.id] !== '';
   const save = debounce(() => api('quiz/save', { topic: t.id, id: a.id, answers: ans }).catch(e => toast(e.message)), 400);
   cleanup.push(() => save.flush());
-  app.innerHTML = '<div class="quiz"><div class="dots"></div><div class="qcard"></div><div class="row between"><button class="second" id="prev" type="button">Back</button><button id="nextq" type="button">Next</button></div></div>';
+  app.innerHTML = '<div class="quiz"><div class="row between"><b id="qpos"></b><span class="muted small">Answers are saved; you can leave and continue later.</span></div><div class="dots"></div><div class="qcard"></div><div class="row between"><button class="second" id="prev" type="button">Back</button><button id="nextq" type="button">Next</button></div></div>';
   const dots = () => { $('.dots').innerHTML = a.qs.map((q, k) => `<button type="button" data-k="${k}" class="${has(q) ? 'has' : ''}" ${k === i ? 'aria-current="true"' : ''} aria-label="Question ${k + 1}">${k + 1}</button>`).join(''); $$('.dots button').forEach(b => b.onclick = () => { i = +b.dataset.k; draw(); }); };
-  const foot = () => { const empty = a.qs.filter(q => !has(q)).length; $('#prev').disabled = !i; $('#nextq').textContent = i < a.qs.length - 1 ? 'Next' : sure && empty ? `Submit, ${empty} unanswered` : 'Submit quiz'; };
+  const foot = () => { const empty = a.qs.filter(q => !has(q)).length; $('#qpos').textContent = `Question ${i + 1} of ${a.qs.length} · answered ${a.qs.length - empty}`; $('#prev').disabled = !i; $('#nextq').textContent = i < a.qs.length - 1 ? 'Next' : sure && empty ? `Submit, ${empty} unanswered` : 'Submit quiz'; };
   const draw = () => {
     const q = a.qs[i]; sure = false; dots();
     $('.qcard').innerHTML = `<div class="qtext">${inline(q.q)}</div>${q.code ? `<pre><code>${hl(q.code)}</code></pre>` : ''}` + (q.type === 'text'
@@ -244,11 +248,11 @@ function review(t, r) {
 async function tasksPage(id) {
   const t = await api(`topic?topic=${id}`);
   nav(t, 'tasks');
-  if (!t.quizPassed) return `<div class="quiz"><h1>Practice is locked</h1><p>Score at least 80% on the quiz first.</p><p><a class="btn" href="#/${id}/quiz">Go to the quiz</a></p></div>`;
+  if (!t.quizPassed) return `<div class="quiz"><h1>Practice is locked</h1><p>Pass the quiz first: at least ${Math.ceil(t.size * t.pass)} of ${t.size} right answers.</p><p><a class="btn" href="#/${id}/quiz">Go to the quiz</a></p></div>`;
   const ch = Object.fromEntries(t.chapters.map(c => [c.id, c.title]));
-  return `<div class="page"><h1>Problems</h1><p>Solved ${t.solved} of ${t.tasks.length}, ${t.kg} of ${t.plates.reduce((s, p) => s + p.kg, 0)} kg</p>
-    <div class="tbl"><table class="list"><thead><tr><th class="c">#</th><th>Name</th><th class="c">Language</th><th class="c">Weight</th><th class="c">Status</th></tr></thead>
-    <tbody>${[...t.tasks].sort((a, b) => a.kg - b.kg).map((x, k) => `<tr class="${x.solved ? 'solved' : ''}"><td class="c">${k + 1}</td><td><span class="tag muted small">${esc(ch[x.ch])}</span><a href="#/${id}/task/${x.id}">${esc(x.title)}</a></td><td class="c">${x.langs.map(l => l === 'c' ? 'C' : 'C++').join(', ')}</td><td class="c">${x.kg} kg</td><td class="c">${x.solved ? '<span class="ok">solved</span>' : x.tries ? x.tries === 1 ? '1 try' : `${x.tries} tries` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+  return `<div class="page"><h1>Problems</h1><p>Solved ${t.solved} of ${t.tasks.length}, ${t.kg} of ${t.plates.reduce((s, p) => s + p.kg, 0)} kg lifted. Sorted from easy to hard; the grey label is the chapter the problem practises.</p>
+    <div class="tbl"><table class="list"><thead><tr><th class="c">#</th><th>Name</th><th class="c wide">Language</th><th class="c">Weight</th><th class="c">Status</th></tr></thead>
+    <tbody>${[...t.tasks].sort((a, b) => a.kg - b.kg).map((x, k) => `<tr class="${x.solved ? 'solved' : ''}"><td class="c">${k + 1}</td><td><span class="tag muted small">${esc(ch[x.ch])}</span><a href="#/${id}/task/${x.id}">${esc(x.title)}</a></td><td class="c wide">${x.langs.map(l => l === 'c' ? 'C' : 'C++').join(', ')}</td><td class="c">${x.kg} kg</td><td class="c">${x.solved ? '<span class="ok">✓ solved</span>' : x.tries ? `<span class="muted">${x.tries === 1 ? '1 try' : `${x.tries} tries`}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 const VERD = { OK: 'Accepted', WA: 'Wrong answer', RE: 'Runtime error', TL: 'Time limit exceeded', ML: 'Memory limit exceeded', CE: 'Compilation error', LEAK: 'Memory leak', OL: 'Output limit exceeded', FORBIDDEN: 'Forbidden technique', ERR: 'Judge failure' };
 async function taskPage(id, tid) {
@@ -257,11 +261,11 @@ async function taskPage(id, tid) {
   let lang = x.lang, drafts = { ...x.drafts };
   const extra = r => r.editorial ? `<details><summary>Editorial and reference solution</summary><div class="prose">${md(r.editorial)}</div>${Object.entries(r.solution).map(([l, s]) => `<div class="snip"><div class="snip-bar"><span>${l === 'c' ? 'C' : 'C++'}</span></div><pre><code>${hl(s)}</code></pre></div>`).join('')}</details>` : '';
   const subs = L => L.length ? `<details><summary>Submissions: ${L.length}</summary><div class="tbl"><table><tbody>${L.map((s, k) => `<tr><td>${when(s.at)}</td><td class="${s.verdict === 'OK' ? 'ok' : 'no'}">${VERD[s.verdict] || s.verdict}</td><td>${s.passed}/${s.total}</td><td><button class="quiet" data-sub="${k}" type="button">Load code</button></td></tr>`).join('')}</tbody></table></div></details>` : '';
-  return { html: `<div class="solve"><section class="stmt"><div><a href="#/${id}/tasks" class="small">All problems</a><div class="head"><h1>${esc(x.title)}</h1><div class="small">time limit per test: ${x.tl / 1000} s<br>memory limit per test: ${x.ml} MB<br>weight: ${x.kg} kg, tests: ${x.total}</div></div></div>
-    <div class="prose">${md(x.text)}<p class="muted small">Built with ASan and UBSan, leaks count as errors.</p></div>
+  return { html: `<div class="solve"><section class="stmt"><div><a href="#/${id}/tasks" class="small">← All problems</a><div class="head"><h1>${esc(x.title)}</h1><div class="small">time limit per test: ${x.tl / 1000} s<br>memory limit per test: ${x.ml} MB<br>weight: ${x.kg} kg, tests: ${x.total}</div></div></div>
+    <div class="prose">${md(x.text)}<p class="muted small">Your code is built with AddressSanitizer and UndefinedBehaviorSanitizer: out-of-bounds access, undefined behaviour and memory leaks fail the test.</p></div>
     ${x.samples.length ? `<h3>${x.samples.length > 1 ? 'Examples' : 'Example'}</h3>` : ''}${x.samples.map(s => `<div class="sample"><h4>Input</h4><pre>${esc(s.in)}</pre><h4>Output</h4><pre>${esc(s.out)}</pre></div>`).join('')}
     ${x.hints.map((h, k) => `<details><summary>Hint ${k + 1}</summary><div class="prose">${md(h)}</div></details>`).join('')}<div id="extra">${extra(x)}</div><div id="subs">${subs(x.subs)}</div></section>
-    <section class="work"><div class="workbar">${x.langs.length > 1 ? `<select id="lang" aria-label="Language">${x.langs.map(l => `<option value="${l}" ${l === lang ? 'selected' : ''}>${l === 'c' ? 'C17' : 'C++20'}</option>`).join('')}</select>` : `<span class="muted small">${lang === 'c' ? 'C17' : 'C++20'}</span>`}<button class="quiet" id="reset" type="button">Reset</button><span class="sp"></span>${x.grader ? '' : '<button class="second" id="try" type="button">Custom input</button>'}<button id="send" type="button">Submit</button></div><div id="edhost" style="display:contents"></div><div id="custom" class="custom" hidden><textarea id="stdin" rows="4" aria-label="Custom input">${esc(x.samples[0]?.in ?? '')}</textarea><button class="second" id="rungo" type="button" style="margin-top:8px">Run</button></div><div class="res" id="res" aria-live="polite"></div></section></div>`,
+    <section class="work"><div class="workbar">${x.langs.length > 1 ? `<select id="lang" aria-label="Language">${x.langs.map(l => `<option value="${l}" ${l === lang ? 'selected' : ''}>${l === 'c' ? 'C17' : 'C++20'}</option>`).join('')}</select>` : `<span class="muted small">${lang === 'c' ? 'C17' : 'C++20'}</span>`}<button class="quiet" id="reset" type="button">Reset</button><span class="sp"></span>${x.grader ? '' : '<button class="second" id="try" type="button" title="Run your code on your own input without submitting">Run on my input</button>'}<button id="send" type="button" title="Ctrl+Enter">Submit</button></div><div id="edhost" style="display:contents"></div><div id="custom" class="custom" hidden><textarea id="stdin" rows="4" aria-label="Custom input">${esc(x.samples[0]?.in ?? '')}</textarea><button class="second" id="rungo" type="button" style="margin-top:8px">Run</button></div><div class="res" id="res" aria-live="polite"></div></section></div>`,
   init() {
     const save = debounce(() => api('task/draft', { topic: id, task: tid, lang, source: ed.get() }).catch(e => toast(e.message)), 800);
     const ed = editor(drafts[lang] ?? x.starter[lang], { onChange: () => save(), onSubmit: send });
@@ -282,7 +286,7 @@ async function taskPage(id, tid) {
         const r = await api('task/submit', { topic: id, task: tid, lang, source: ed.get() });
         if (!$('#res')) return;
         const bad = r.tests.find(q => q.verdict !== 'OK');
-        res.innerHTML = `<div><div class="verdict ${r.verdict}">${VERD[r.verdict] || r.verdict}</div><div>${esc(r.message)}${r.verdict === 'OK' ? `, worst time ${r.maxMs} ms` : ''}</div></div>
+        res.innerHTML = `<div><div class="verdict ${r.verdict}">${VERD[r.verdict] || r.verdict}</div><div>${esc(r.message)}${r.verdict === 'OK' ? `, worst time ${r.maxMs} ms` : ''}</div>${bad && r.tests.length < r.total ? '<div class="muted small">Testing stops at the first failed test; grey tests were not run.</div>' : ''}</div>
           ${r.tests.length ? `<div class="cells">${Array.from({ length: r.total }, (_, k) => { const q = r.tests[k]; return `<i class="${!q ? '' : q.verdict === 'OK' ? 'OK' : 'bad'}" title="${q ? `${q.verdict}, ${q.ms} ms` : 'not run'}">${k + 1}</i>`; }).join('')}</div>` : ''}
           ${bad ? `<div class="io"><div><h4>Input</h4><pre>${esc(bad.in)}</pre></div><div><h4>Expected</h4><pre>${esc(bad.expected)}</pre></div><div><h4>Got</h4><pre>${esc(bad.got) || '(empty)'}</pre></div></div>${bad.report ? `<div><h4 class="small" style="margin:0 0 4px">Sanitizer report</h4><pre>${esc(bad.report)}</pre></div>` : ''}` : ''}
           ${r.log ? `<details ${r.verdict === 'CE' ? 'open' : ''}><summary>${r.verdict === 'CE' ? 'Compiler errors' : 'Compiler warnings'}</summary><pre>${esc(r.log)}</pre></details>` : ''}`;
@@ -322,5 +326,8 @@ async function route() {
 }
 addEventListener('hashchange', route);
 addEventListener('beforeunload', () => cleanup.forEach(f => f()));
-$('#theme').onclick = () => { const d = document.documentElement, dark = d.dataset.theme ? d.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; d.dataset.theme = dark ? 'light' : 'dark'; try { localStorage.setItem('theme', d.dataset.theme); } catch { /* theme is not remembered */ } };
+const isDark = () => { const d = document.documentElement; return d.dataset.theme ? d.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+const themeLabel = () => { $('#theme').textContent = isDark() ? '☀ Light' : '☾ Dark'; $('#theme').title = isDark() ? 'Switch to the light theme' : 'Switch to the dark theme'; };
+$('#theme').onclick = () => { const d = document.documentElement; d.dataset.theme = isDark() ? 'light' : 'dark'; themeLabel(); try { localStorage.setItem('theme', d.dataset.theme); } catch { /* theme is not remembered */ } };
+themeLabel();
 route();
