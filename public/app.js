@@ -110,6 +110,12 @@ async function home() {
 }
 
 /* ---------- lecture ---------- */
+// Gemini sometimes answers with LaTeX; the page has no math renderer, so turn it into readable code spans.
+const TEX = [[/\\approx/g, '≈'], [/\\le(q)?\b/g, '≤'], [/\\ge(q)?\b/g, '≥'], [/\\neq?\b/g, '≠'], [/\\cdot/g, '·'], [/\\times/g, '×'], [/\\to\b|\\rightarrow/g, '→'], [/\\infty/g, '∞'],
+  [/\\(log|ln|sin|cos|max|min)\b/g, '$1'], [/\\sqrt\{([^{}]*)\}/g, 'sqrt($1)'], [/\\(?:text|mathrm|operatorname|mathbf)\{([^{}]*)\}/g, '$1'], [/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)'],
+  [/\^\{([^{}]*)\}/g, '^($1)'], [/_\{([^{}]*)\}/g, '_$1'], [/\\[,;! ]/g, ' '], [/\\([{}%$&_#])/g, '$1'], [/\\(Theta|Omega|Omicron|alpha|beta|lambda|epsilon)/g, '$1'], [/\\dots|\\ldots/g, '...']];
+const fixMath = s => s.replace(/\$\$([\s\S]+?)\$\$/g, (m, x) => '\n```\n' + TEX.reduce((a, [r, b]) => a.replace(r, b), x.trim()) + '\n```\n')
+  .replace(/(^|[^\\$`])\$([^$\n`]+?)\$/g, (m, pre, x) => pre + '`' + TEX.reduce((a, [r, b]) => a.replace(r, b), x).trim() + '`');
 const FLAGS = {
   en: '<svg viewBox="0 0 60 30" aria-hidden="true"><clipPath id="fu"><path d="M0 0v30h60V0z"/></clipPath><g clip-path="url(#fu)"><path d="M0 0v30h60V0z" fill="#012169"/><path d="M0 0l60 30m0-30L0 30" stroke="#fff" stroke-width="6"/><path d="M0 0l60 30m0-30L0 30" stroke="#C8102E" stroke-width="2"/><path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#C8102E" stroke-width="6"/></g></svg>',
   ru: '<svg viewBox="0 0 9 6" aria-hidden="true"><path fill="#fff" d="M0 0h9v2H0z"/><path fill="#0039A6" d="M0 2h9v2H0z"/><path fill="#D52B1E" d="M0 4h9v2H0z"/></svg>',
@@ -138,7 +144,12 @@ async function lecture(id, ch) {
       <textarea id="note" aria-label="Notes text" placeholder="Write the key points in your own words: definitions, memory sketches, traps. ${t.minNote} characters are needed to mark the chapter as done (or tick the notebook box). Saved automatically.">${esc(c.note.text)}</textarea>
       <div class="row between"><label class="check"><input type="checkbox" id="paper" ${c.note.paper ? 'checked' : ''}> I write in a notebook</label><span class="muted small" id="count"></span></div>
       <button id="done" type="button"></button>
-      <details id="gem"><summary>Ask Gemini about this chapter</summary><div class="row between gemhead"><span class="muted small">Ctrl+Enter asks</span><button class="quiet" id="gemwide" type="button">Expand</button></div><textarea id="ask" rows="3" aria-label="Question" placeholder="For example: explain decay with another example"></textarea><button class="second" id="askgo" type="button">Ask</button><div class="answer prose" id="ans"></div></details></aside></div>`,
+      <details id="gem"><summary>Ask Gemini about this chapter</summary><div class="gembox" id="gembox">
+        <div class="gemhead"><b class="gemtitle">Gemini · ${esc(c.title)}</b><span class="sp"></span><button class="quiet" id="gemnew" type="button">New chat</button><button class="quiet" id="gemwide" type="button">Expand</button></div>
+        <div class="chat" id="chat" aria-live="polite"></div>
+        <div class="gemin"><textarea id="ask" rows="2" aria-label="Message to Gemini" placeholder="${ru ? 'Спроси про главу или ответь на сообщение Gemini' : 'Ask about the chapter or reply to Gemini'}"></textarea><button id="askgo" type="button" title="Ctrl+Enter">Send</button></div>
+        <div class="muted small">Ctrl+Enter sends · Gemini sees the chapter and this whole conversation</div>
+      </div></details></aside></div>`,
   init() {
     const here = () => location.hash === `#/${id}/ch/${ch}` || location.hash === `#/${id}`;
     const redraw = () => { const y = scrollY; return route().then(() => scrollTo(0, y)); };
@@ -182,16 +193,37 @@ async function lecture(id, ch) {
     };
     draw();
     $$('[data-to]').forEach(a => a.onclick = e => { e.preventDefault(); document.getElementById(a.dataset.to)?.scrollIntoView(); });
-    const gem = $('#gem'), wide = $('#gemwide');
-    const setWide = on => { gem.classList.toggle('wide', on); wide.textContent = on ? 'Close' : 'Expand'; if (on) gem.open = true; };
-    wide.onclick = () => setWide(!gem.classList.contains('wide'));
-    gem.addEventListener('keydown', e => { if (e.key === 'Escape' && gem.classList.contains('wide')) setWide(false); if (e.key === 'Enter' && e.ctrlKey) $('#askgo').click(); });
+    const gem = $('#gem'), box = $('#gembox'), wide = $('#gemwide'), chat = $('#chat'), key = `chat:${id}:${ch}`;
+    const setWide = on => { box.classList.toggle('wide', on); document.body.classList.toggle('noscroll', on); wide.textContent = on ? 'Close' : 'Expand'; if (on) { gem.open = true; $('#ask').focus(); } };
+    wide.onclick = () => setWide(!box.classList.contains('wide'));
+    gem.addEventListener('keydown', e => { if (e.key === 'Escape' && box.classList.contains('wide')) setWide(false); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('#askgo').click(); } });
+    let msgs = [];
+    try { msgs = JSON.parse(localStorage.getItem(key) || '[]'); } catch { msgs = []; }
+    const keep = () => { try { localStorage.setItem(key, JSON.stringify(msgs.slice(-40))); } catch { /* not remembered */ } };
+    const bubble = m => `<div class="msg ${m.role}"><div class="who">${m.role === 'user' ? (ru ? 'Ты' : 'You') : 'Gemini'}</div><div class="${m.role === 'user' ? 'utext' : 'prose'}">${m.role === 'user' ? esc(m.text) : md(fixMath(m.text))}</div></div>`;
+    const drawChat = () => { chat.innerHTML = msgs.length ? msgs.map(bubble).join('') : `<p class="muted small">${ru ? 'Здесь будет переписка. Gemini помнит всё, что вы обсудили в этой главе.' : 'The conversation appears here. Gemini remembers everything you discussed in this chapter.'}</p>`; };
+    drawChat(); if (msgs.length) gem.open = true;
+    $('#gemnew').onclick = () => { msgs = []; keep(); drawChat(); $('#ask').focus(); };
     cleanup.push(() => setWide(false));
-    $('#askgo').onclick = async e => {
-      const b = $('#askgo'), q = $('#ask').value.trim(); if (!q) return;
-      b.disabled = true; b.textContent = 'Gemini is thinking…'; $('#ans').textContent = '';
-      try { const r = await api('ask', { topic: id, ch, question: q, lang }); if ($('#ans')) $('#ans').innerHTML = md(r.answer.replace(/^(\s*)[*+] /gm, '$1- ')); } catch (x) { if ($('#ans')) $('#ans').textContent = x.message; }
-      b.disabled = false; b.textContent = 'Ask';
+    $('#askgo').onclick = async () => {
+      const b = $('#askgo'), f = $('#ask'), q = f.value.trim(); if (!q || b.disabled) return;
+      const history = msgs.slice(-12);
+      msgs.push({ role: 'user', text: q }); keep(); drawChat(); f.value = '';
+      chat.insertAdjacentHTML('beforeend', `<div class="msg model" id="typing"><div class="who">Gemini</div><div class="muted"><span class="spin"></span> ${ru ? 'думает…' : 'thinking…'}</div></div>`);
+      chat.scrollTop = chat.scrollHeight;
+      b.disabled = true;
+      try {
+        const r = await api('ask', { topic: id, ch, question: q, lang, history });
+        msgs.push({ role: 'model', text: r.answer.replace(/^(\s*)[*+] /gm, '$1- ') }); keep();
+        if (!chat.isConnected) return;
+        drawChat();
+        chat.scrollTop = chat.lastElementChild.offsetTop - 8;
+      } catch (x) {
+        if (!chat.isConnected) return;
+        $('#typing')?.remove(); msgs.pop(); keep(); drawChat(); f.value = q;
+        chat.insertAdjacentHTML('beforeend', `<p class="no small">${esc(x.message)}</p>`); chat.scrollTop = chat.scrollHeight;
+      }
+      finally { b.disabled = false; }
     };
     $$('.snip[data-code]').forEach(snippet);
   } };

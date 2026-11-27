@@ -154,7 +154,10 @@ const routes = {
   'POST /api/ask': async ({ t, body }) => {
     const c = t.chapters.find(c => c.id === body.ch);
     need(c && String(body.question || '').trim(), 400, 'Empty question');
-    return { answer: await ask(`You are a patient C and C++ teacher. The student is reading the chapter "${c.title}" of the topic "${t.title}". Answer in ${body.lang === 'ru' ? 'Russian' : 'English'}, precisely, with short code where it helps. Do not solve whole problems for the student.\n\nChapter text:\n${c.text}\n\nStudent question: ${String(body.question).slice(0, 4000)}`) };
+    const ru = body.lang === 'ru', text = ru && (c.ru ??= readRu(t.dir, c.file)) ? c.ru.text : c.text;
+    const past = (Array.isArray(body.history) ? body.history : []).slice(-12)
+      .map(m => `${m?.role === 'user' ? 'Student' : 'Teacher'}: ${String(m?.text || '').slice(0, 6000)}`).join('\n\n');
+    return { answer: await ask(`You are a patient C and C++ teacher in a chat with a student who is reading the chapter "${c.title}" of the topic "${t.title}". Answer in ${ru ? 'Russian' : 'English'}, precisely, with short code where it helps. Do not solve whole problems for the student. Write math as plain text or inline code such as \`O(n log n)\`; never use LaTeX or dollar signs. Continue the conversation: the student may be replying to your previous message.\n\nChapter text:\n${text}\n\n${past ? `Conversation so far:\n${past}\n\n` : ''}Student: ${String(body.question).slice(0, 4000)}\n\nTeacher:`) };
   },
 };
 
