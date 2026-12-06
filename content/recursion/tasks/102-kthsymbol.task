@@ -1,0 +1,165 @@
+=== meta
+{"id":"kthsymbol","title":"Growing binary rows","kg":10,"ch":"03","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+A table of binary strings is built row by row. Row `1` is the string `0`. Every next row is obtained from the previous one by replacing each `0` with `01` and each `1` with `10`, all at once:
+
+| row | string |
+|---|---|
+| 1 | `0` |
+| 2 | `01` |
+| 3 | `0110` |
+| 4 | `01101001` |
+
+Row `n` has length `2^(n-1)`. Answer `Q` questions: what is the `k`-th symbol (counting from `1`) of row `n`?
+
+### Input
+
+The first line contains `Q` (`1 <= Q <= 200 000`). Each of the next `Q` lines contains two integers `n` and `k` (`1 <= n <= 62`, `1 <= k <= 2^(n-1)`).
+
+### Output
+
+For each question print one line with the symbol, `0` or `1`.
+
+### Notes
+
+Row `62` has `2^61` symbols, so it cannot be built. Notice that the first half of row `n` is exactly row `n - 1`. Each answer must take `O(n)` steps.
+
+`k` may be as large as `2^61` and needs a 64-bit type.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+
+// symbol k (1-based) of row n
+int symbol(int n, unsigned long long k) {
+    if (n == 1) return 0;
+    unsigned long long half = 1ULL << (n - 2);
+    if (k <= half) return symbol(n - 1, k);
+    return 1 - symbol(n - 1, k - half);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int n;
+        unsigned long long k;
+        if (std::scanf("%d %llu", &n, &k) != 2) return 1;
+        std::printf("%d\n", symbol(n, k));
+    }
+}
+=== wrong TL cpp
+#include <cstdio>
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int n;
+        unsigned long long k;
+        if (std::scanf("%d %llu", &n, &k) != 2) return 1;
+        // walk along the row: symbol i is the parity of the ones in i - 1
+        int s = 0;
+        for (unsigned long long i = 1; i < k; i++) {
+            unsigned long long x = i;
+            int c = 0;
+            while (x) { c ^= (int)(x & 1); x >>= 1; }
+            s = c;
+        }
+        std::printf("%d\n", s);
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+
+int symbol(int n, unsigned long long k) {
+    if (n == 1) return 0;
+    unsigned long long half = 1ULL << (n - 2);
+    if (k < half) return symbol(n - 1, k);
+    return 1 - symbol(n - 1, k - half);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int n;
+        unsigned long long k;
+        if (std::scanf("%d %llu", &n, &k) != 2) return 1;
+        std::printf("%d\n", symbol(n, k));
+    }
+}
+=== wrong RE cpp
+#include <cstdio>
+
+int symbol(int n, long long k) {
+    if (n == 1) return 0;
+    long long half = 1 << (n - 2);
+    if (k <= half) return symbol(n - 1, k);
+    return 1 - symbol(n - 1, k - half);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int n;
+        long long k;
+        if (std::scanf("%d %lld", &n, &k) != 2) return 1;
+        std::printf("%d\n", symbol(n, k));
+    }
+}
+=== mutants
+[["if (n == 1) return 0;","if (n == 1) return 1;"],["if (k <= half)","if (k < half)"],["return 1 - symbol(n - 1, k - half);","return symbol(n - 1, k - half);"],["return 1 - symbol(n - 1, k - half);","return 1 - symbol(n - 1, k - half + 1);"],["1ULL << (n - 2)","1ULL << (n - 1)"],["return symbol(n - 1, k);","return 1 - symbol(n - 1, k);"]]
+=== hints
+Row `n` is row `n - 1` followed by row `n - 1` with every symbol flipped. Check it on rows 3 and 4.
+---
+Let `half = 2^(n-2)`. If `k <= half`, the answer is symbol `k` of row `n - 1`. Otherwise it is the flipped symbol `k - half` of row `n - 1`.
+---
+Compute `half` as `1ULL << (n - 2)`: a plain `1 << 60` shifts a 32-bit `int` out of range, which is undefined behavior.
+=== editorial
+Replacing `0 -> 01` and `1 -> 10` keeps every old symbol as the first character of its pair, so the first half of row `n` equals row `n - 1`. The second half consists of the second characters of the pairs, which are the flipped old symbols, so it equals row `n - 1` with every bit inverted.
+
+That gives a recursion with one call per level: for `k <= 2^(n-2)` return `symbol(n - 1, k)`, otherwise return `1 - symbol(n - 1, k - 2^(n-2))`. Row `1` is the base case with answer `0`. Each question costs at most `61` calls, so `2 * 10^5` questions take about `10^7` steps.
+
+The answer is also the parity of the number of `1` bits in `k - 1` (the Thue-Morse sequence), which is what the recursion computes one bit at a time. Building the row, or walking along it up to position `k`, needs up to `2^61` steps.
+=== gen
+const rk = n => {
+    const bits = n - 1;
+    if (bits <= 30) return BigInt(r.int(1, 2 ** bits));
+    const hi = BigInt(r.int(0, 2 ** (bits - 30) - 1)), lo = BigInt(r.int(0, 2 ** 30 - 1));
+    const v = (hi << 30n) | lo;
+    return v === 0n ? 1n : v;
+};
+const fmt = qs => `${qs.length}\n${qs.map(([n, k]) => `${n} ${k}`).join('\n')}\n`;
+const all = [];
+for (let n = 1; n <= 6; n++) for (let k = 1; k <= 2 ** (n - 1); k++) all.push([n, k]);
+const edges = [[1, 1n]];
+for (const n of [2, 3, 31, 32, 33, 34, 61, 62]) {
+    const len = 1n << BigInt(n - 1), half = len / 2n;
+    for (const k of [1n, 2n, half, half + 1n, len - 1n, len]) if (k >= 1n && k <= len) edges.push([n, k]);
+}
+const rnd = (c, lo, hi) => Array.from({ length: c }, () => { const n = r.int(lo, hi); return [n, rk(n)]; });
+return [
+    fmt([[3, 2n], [3, 3n], [4, 5n], [1, 1n]]),
+    fmt([[1, 1n]]),
+    fmt([[62, 1n << 61n]]),
+    fmt(all),
+    fmt(edges),
+    fmt(rnd(2000, 1, 30)),
+    fmt(rnd(5000, 40, 62)),
+    fmt(rnd(100000, 1, 62)),
+    fmt(rnd(200000, 55, 62)),
+];

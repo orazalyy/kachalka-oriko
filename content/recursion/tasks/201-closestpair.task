@@ -1,0 +1,199 @@
+=== meta
+{"id":"closestpair","title":"Two nearest towers","kg":20,"ch":"06","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+There are `n` radio towers on a plane, the `i`-th at integer point `(x_i, y_i)`. Several towers may stand at the same point. Find the smallest **squared** Euclidean distance `(x_i - x_j)^2 + (y_i - y_j)^2` over all pairs of different towers `i != j`.
+
+### Input
+
+The first line contains `n` (`2 <= n <= 200 000`). Each of the next `n` lines contains `x_i` and `y_i` (`|x_i|, |y_i| <= 10^9`).
+
+### Output
+
+Print the smallest squared distance.
+
+### Example
+
+```
+4
+0 0
+5 5
+3 1
+6 7
+```
+
+The closest pair is `(5, 5)` and `(6, 7)` with squared distance `1 + 4 = 5`.
+
+### Notes
+
+- A squared distance can reach `8 * 10^18`, which fits in a signed 64-bit integer but not in 32 bits. Compute it exactly with integers, without `sqrt`.
+- Checking all `n(n-1)/2` pairs is too slow. Split the points by a vertical line into two halves of equal size, solve both halves, and then look only at points close to the line.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+struct P { long long x, y; };
+std::vector<P> p, tmp;
+std::vector<P> strip;
+
+long long sq(long long v) { return v * v; }
+long long dist(const P& a, const P& b) { return sq(a.x - b.x) + sq(a.y - b.y); }
+
+// p[lo, hi) sorted by x on entry; sorted by y on exit
+long long solve(int lo, int hi) {
+    if (hi - lo <= 3) {
+        long long best = 9e18;
+        for (int i = lo; i < hi; i++)
+            for (int j = i + 1; j < hi; j++) best = std::min(best, dist(p[i], p[j]));
+        std::sort(p.begin() + lo, p.begin() + hi, [](const P& a, const P& b) { return a.y < b.y; });
+        return best;
+    }
+    int mid = lo + (hi - lo) / 2;
+    long long midx = p[mid].x;
+    long long d = std::min(solve(lo, mid), solve(mid, hi));
+    std::merge(p.begin() + lo, p.begin() + mid, p.begin() + mid, p.begin() + hi, tmp.begin() + lo,
+               [](const P& a, const P& b) { return a.y < b.y; });
+    std::copy(tmp.begin() + lo, tmp.begin() + hi, p.begin() + lo);
+    strip.clear();
+    for (int i = lo; i < hi; i++) {
+        if (sq(p[i].x - midx) >= d) continue;
+        for (int j = (int)strip.size() - 1; j >= 0 && sq(p[i].y - strip[j].y) < d; j--)
+            d = std::min(d, dist(p[i], strip[j]));
+        strip.push_back(p[i]);
+    }
+    return d;
+}
+
+int main() {
+    int n;
+    if (std::scanf("%d", &n) != 1) return 1;
+    p.resize(n);
+    tmp.resize(n);
+    for (auto& q : p) if (std::scanf("%lld %lld", &q.x, &q.y) != 2) return 1;
+    std::sort(p.begin(), p.end(), [](const P& a, const P& b) { return a.x < b.x; });
+    std::printf("%lld\n", solve(0, n));
+}
+=== wrong TL cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n;
+    if (std::scanf("%d", &n) != 1) return 1;
+    std::vector<long long> x(n), y(n);
+    for (int i = 0; i < n; i++) if (std::scanf("%lld %lld", &x[i], &y[i]) != 2) return 1;
+    long long best = 9e18;
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            best = std::min(best, (x[i] - x[j]) * (x[i] - x[j]) + (y[i] - y[j]) * (y[i] - y[j]));
+    std::printf("%lld\n", best);
+}
+=== wrong WA cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+struct P { long long x, y; };
+std::vector<P> p;
+
+long long sq(long long v) { return v * v; }
+long long dist(const P& a, const P& b) { return sq(a.x - b.x) + sq(a.y - b.y); }
+
+long long solve(int lo, int hi) {
+    if (hi - lo <= 3) {
+        long long best = 9e18;
+        for (int i = lo; i < hi; i++)
+            for (int j = i + 1; j < hi; j++) best = std::min(best, dist(p[i], p[j]));
+        return best;
+    }
+    int mid = lo + (hi - lo) / 2;
+    long long d = std::min(solve(lo, mid), solve(mid, hi));
+    // only the two points next to the dividing line are compared
+    return std::min(d, dist(p[mid - 1], p[mid]));
+}
+
+int main() {
+    int n;
+    if (std::scanf("%d", &n) != 1) return 1;
+    p.resize(n);
+    for (auto& q : p) if (std::scanf("%lld %lld", &q.x, &q.y) != 2) return 1;
+    std::sort(p.begin(), p.end(), [](const P& a, const P& b) { return a.x < b.x; });
+    std::printf("%lld\n", solve(0, n));
+}
+=== wrong RE cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+struct P { int x, y; };
+
+int main() {
+    int n;
+    if (std::scanf("%d", &n) != 1) return 1;
+    std::vector<P> p(n);
+    for (auto& q : p) if (std::scanf("%d %d", &q.x, &q.y) != 2) return 1;
+    std::sort(p.begin(), p.end(), [](const P& a, const P& b) { return a.x < b.x; });
+    long long best = 9e18;
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n && j < i + 8; j++) {
+            int dx = p[i].x - p[j].x, dy = p[i].y - p[j].y;
+            best = std::min(best, (long long)(dx * dx + dy * dy));
+        }
+    std::printf("%lld\n", best);
+}
+=== mutants
+[["if (sq(p[i].x - midx) >= d) continue;","if (sq(p[i].x - midx) > d / 2) continue;"],["j >= 0 && sq(p[i].y - strip[j].y) < d; j--","j >= 0 && j >= (int)strip.size() - 1 && sq(p[i].y - strip[j].y) < d; j--"],["long long midx = p[mid].x;","long long midx = p[lo].x;"],["long long d = std::min(solve(lo, mid), solve(mid, hi));","long long d = solve(lo, mid) + 0 * solve(mid, hi);"],["for (int j = i + 1; j < hi; j++) best = std::min(best, dist(p[i], p[j]));","for (int j = i + 1; j < hi; j++) best = std::min(best, dist(p[i], p[i]) + 1);"],["std::copy(tmp.begin() + lo, tmp.begin() + hi, p.begin() + lo);","std::copy(tmp.begin() + lo, tmp.begin() + mid, p.begin() + lo);"]]
+=== hints
+Sort the points by `x` and split them at the middle index. The answer is the best of: the closest pair in the left half, the closest pair in the right half, and the closest pair with one point on each side.
+---
+Let `d` be the best squared distance from the halves. A crossing pair can only be better if both points are within horizontal distance `sqrt(d)` of the dividing line. Among those points, sorted by `y`, each point only needs to be compared with the previous points whose `y` differs by less than `sqrt(d)`; there are at most a few of them.
+---
+Return the points of each half sorted by `y` (merge them like merge sort) so that the strip is already in `y` order without sorting again. Compare squares with squares: `dx^2 < d`, `dy^2 < d`.
+=== editorial
+Classic divide and conquer. After sorting by `x`, `solve(lo, hi)` splits the range at `mid`, solves both halves recursively and gets `d`, the best squared distance inside the halves. A better pair must cross the line `x = p[mid].x` and have both points within horizontal distance less than `sqrt(d)` of it, so only the points of that vertical strip matter.
+
+Walk through the strip in increasing `y`. For each point compare it with the earlier strip points while their `y` difference is less than `sqrt(d)`. A packing argument shows that only a constant number (at most 7) of earlier points can be in the `sqrt(d) x 2sqrt(d)` rectangle without being closer than `d` to each other, so the strip costs `O(length)`. Each level returns its points sorted by `y` by merging the two halves, which gives `T(n) = 2T(n/2) + O(n) = O(n log n)`.
+
+All comparisons use squared integer distances: `dx^2 < d` instead of `|dx| < sqrt(d)`. Squares of differences up to `2 * 10^9` need 64 bits; `int` arithmetic overflows.
+=== gen
+const big = () => r.int(-1000000000, 1000000000);
+const fmt = pts => `${pts.length}\n${pts.map(([x, y]) => `${x} ${y}`).join('\n')}\n`;
+const cloud = (n, R) => Array.from({ length: n }, () => [r.int(-R, R), r.int(-R, R)]);
+const line = n => Array.from({ length: n }, (_, i) => [0, i * 7919 - 700000000]);
+const grid = (side, step) => { const a = []; for (let i = 0; i < side; i++) for (let j = 0; j < side; j++) a.push([i * step - 900000000, j * step - 900000000]); return a; };
+const shuffled = a => { for (let i = a.length - 1; i > 0; i--) { const j = r.int(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const g = shuffled(grid(447, 4000000));
+g[r.int(0, g.length - 1)] = [g[5][0] + 1999999, g[5][1] + 1999999];
+return [
+    fmt([[0, 0], [5, 5], [3, 1], [6, 7]]),
+    fmt([[-1000000000, -1000000000], [1000000000, 1000000000]]),
+    fmt([[7, 7], [7, 7]]),
+    fmt([[1000000000, -1000000000], [-1000000000, 1000000000], [0, 0]]),
+    fmt(cloud(10, 20)),
+    fmt(shuffled([...Array.from({ length: 498 }, () => [r.int(-1000000000, -1000), r.int(-1000000000, 1000000000)]), [-30, 0], ...Array.from({ length: 498 }, () => [r.int(1000, 1000000000), r.int(-1000000000, 1000000000)]), [1, 2], [40, 1]])),
+    fmt(cloud(1000, 1000000000)),
+    fmt(shuffled(line(200000))),
+    fmt(shuffled(Array.from({ length: 200000 }, (_, i) => [r.int(-1, 1) * 1000000000, i * 9000 - 900000000]))),
+    fmt(g),
+    fmt(cloud(200000, 1000000000)),
+    fmt([...cloud(199998, 1000000000), [123456789, -987654321], [123456789, -987654321]]),
+    fmt(cloud(200000, 300)),
+    fmt(Array.from({ length: 200000 }, () => [r.int(-20000, 20000), r.int(-1000000000, 1000000000)])),
+    fmt(Array.from({ length: 100000 }, () => [r.int(-3000, 3000), r.int(-1000000000, 1000000000)])),
+    fmt(shuffled(Array.from({ length: 200000 }, (_, i) => (i % 2 ? [500, Math.floor(i / 2) * 10000 + 4000] : [-500, Math.floor(i / 2) * 10000 - 900000000 + 900000000])))),
+];

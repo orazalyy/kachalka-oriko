@@ -1,0 +1,429 @@
+{
+ "title": "Functions and recursion",
+ "lang": "cpp",
+ "note": "Part of the Algorithms & data structures group, taught in C++ only (C++20, GCC, x86-64 Linux): all examples are C++ and use the standard library where natural. The student knows C and C++ basics, pointers, structures and Big O. Every claim about cost, depth and stack size must be concrete.",
+ "chapters": [
+  {
+   "id": "01",
+   "file": "functions",
+   "title": "Functions in C++",
+   "points": "declaration versus definition, parameters and arguments, pass by value, by reference and by const reference (and when copying a std::vector or std::string costs O(n)), return by value and copy elision, out-parameters versus returning a struct or std::pair, overloading and how a call is resolved, default arguments, inline and static at file scope, functions as the unit of decomposition: one job, a clear contract, preconditions"
+  },
+  {
+   "id": "02",
+   "file": "callstack",
+   "title": "The call stack",
+   "points": "what happens on a call on x86-64 Linux: stack frame, return address, saved registers, locals, arguments in registers (System V briefly), the stack grows down, printing addresses of locals at different depths, default 8 MB main-thread stack and ulimit -s, stack overflow as a segfault and how ASan reports it, frame size grows with large local arrays, why returning a pointer or reference to a local is UB, static locals live outside the stack"
+  },
+  {
+   "id": "03",
+   "file": "thinking",
+   "title": "Thinking recursively",
+   "points": "base case and recursive step, the leap of faith (trust the smaller call), proving correctness by induction, termination by a decreasing measure, examples: factorial, sum and maximum of a vector range, power, gcd, digit sum, palindrome check, binary representation; missing or wrong base case and infinite recursion; recursion versus a loop for the same task"
+  },
+  {
+   "id": "04",
+   "file": "tracing",
+   "title": "Tracing recursion",
+   "points": "call trees drawn by hand, work done before the recursive call versus after it (printing 1..n versus n..1), indentation tracing with a depth parameter, counting calls, multiple recursive calls per frame, mutual recursion (is_even/is_odd, a tiny grammar), forward declarations for mutual recursion, predicting output of tricky recursive programs"
+  },
+  {
+   "id": "05",
+   "file": "tail",
+   "title": "Tail recursion and removing recursion",
+   "points": "what a tail call is, accumulator parameters, GCC turning tail calls into jumps at -O2 and why it is not guaranteed (destructors, references to locals, ASan at -O0), converting tail recursion to a loop, converting general recursion to an explicit std::vector stack (state machine with a phase field), when depth is a real limit (1e5 to 1e6 frames), growing the stack (ulimit, a thread with a bigger stack) as a last resort"
+  },
+  {
+   "id": "06",
+   "file": "divide",
+   "title": "Divide and conquer",
+   "points": "the split, solve, combine pattern; recursive binary search; fast exponentiation by squaring and modular power; merge sort written recursively with a scratch buffer; maximum subarray by divide and conquer; counting inversions; Karatsuba multiplication; deriving T(n) and the recursion tree for each; choosing the base case size for speed"
+  },
+  {
+   "id": "07",
+   "file": "generate",
+   "title": "Generating subsets, combinations and permutations",
+   "points": "include or exclude recursion for subsets, combinations of k from n, permutations by swapping and by a used array, lexicographic order, generating with duplicates without repeats, counting objects before generating them (2^n, C(n,k), n!), bitmask enumeration as the iterative twin, std::next_permutation, finding the k-th object directly by counting"
+  },
+  {
+   "id": "08",
+   "file": "backtracking",
+   "title": "Backtracking and pruning",
+   "points": "the choose, explore, unchoose template; restoring state; N-queens with column and diagonal arrays and with bitmasks; subset sum with sorting and bound pruning; sudoku with candidate masks and choosing the most constrained cell; partition into k equal sums; how pruning changes the real running time without changing the worst case; measuring the number of visited nodes"
+  },
+  {
+   "id": "09",
+   "file": "memo",
+   "title": "Memoization",
+   "points": "overlapping subproblems, naive Fibonacci call count, memo with a std::vector and a sentinel, memo with std::map and std::unordered_map for sparse or large keys (hashing a pair), grid paths, binomial coefficients, state design (which parameters define a subproblem), memory of the memo table, top-down versus bottom-up, recursion depth of a memoized solution, digit-by-digit recursion with memo"
+  },
+  {
+   "id": "10",
+   "file": "structures",
+   "title": "Recursion on lists and trees",
+   "points": "recursive structs with std::unique_ptr children, length and sum of a linked list recursively, binary tree size, height, preorder, inorder, postorder, building a tree from preorder and inorder, tree diameter returning two values, recursive destructors of a long std::unique_ptr chain overflowing the stack and how to fix it, recursion depth on degenerate trees"
+  },
+  {
+   "id": "11",
+   "file": "parsing",
+   "title": "Recursive descent parsing",
+   "points": "a grammar for arithmetic expressions with precedence and parentheses, one function per rule, a position index passed by reference, unary minus, evaluating while parsing, error handling for malformed input, nested lists and brackets, decoding nested repetition like 3[a2[bc]], depth of nesting as stack depth"
+  },
+  {
+   "id": "12",
+   "file": "grids",
+   "title": "Recursion on grids",
+   "points": "flood fill with four neighbours, counting connected regions and their sizes, marking visited cells, path search in a maze with backtracking, why a 1000 x 1000 grid can make recursive DFS one million frames deep and crash, rewriting flood fill with an explicit stack, recursive fractal patterns: deciding a cell of a level-n pattern by recursing into quadrants"
+  },
+  {
+   "id": "13",
+   "file": "callables",
+   "title": "Function pointers, lambdas and recursive lambdas",
+   "points": "function pointers and their types, passing a comparator, lambdas with captures by value and by reference, dangling captures, std::function and its cost, recursive lambdas: std::function self-reference versus passing auto&& self (C++20 generic lambda), higher-order helpers (apply n times, memoize wrapper), inline expansion and why a lambda passed to a template is usually faster than a function pointer"
+  },
+  {
+   "id": "14",
+   "file": "summary",
+   "title": "Patterns, pitfalls and a checklist",
+   "points": "a catalogue: linear recursion, divide and conquer, generation, backtracking, memoization, structural recursion, parsing; how to recognize each from a problem statement and its limits; common bugs (missing base case, shared mutable state not restored, copying big arguments, overflow in counts, stack depth, exponential blow-up); estimating number of calls and depth before coding; summary tables"
+  }
+ ],
+ "tasks": [
+  {
+   "file": "101-power",
+   "id": "power",
+   "kg": 10,
+   "ch": "06",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "grader",
+   "spec": "Implement uint64_t power_mod(uint64_t a, uint64_t b, uint64_t m) returning a^b mod m (m from 1 to 1e9, so a product of two residues fits in 64 bits; a up to 1e18, b up to 1e18; 0^0 mod m is 1 mod m, note m = 1 gives 0). The grader runs up to 2e5 queries. Naive repeated multiplication gets TL."
+  },
+  {
+   "file": "102-kthsymbol",
+   "id": "kthsymbol",
+   "kg": 10,
+   "ch": "03",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Rows of a binary table: row 1 is '0'; each next row replaces every 0 by '01' and every 1 by '10'. Q queries (up to 2e5): print the k-th symbol (1-based) of row n, 1 <= n <= 62, 1 <= k <= 2^(n-1). Building the row gets TL or MLE; the intended recursion halves k each step. Write the statement in original words."
+  },
+  {
+   "file": "103-hanoi",
+   "id": "hanoi",
+   "kg": 10,
+   "ch": "04",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Towers on three pegs A, B, C, n disks (1 <= n <= 60) start on A and must reach C with the standard rules using the minimum number of moves. Q queries (up to 1e5): for step k (1 <= k <= 2^n - 1) print which disk moves and from which peg to which. Simulating all moves gets TL; the intended recursion descends one level per disk."
+  },
+  {
+   "file": "104-gridpaths",
+   "id": "gridpaths",
+   "kg": 10,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "An n x m grid (1 <= n, m <= 1000) of '.' and '#'; count paths from the top-left to the bottom-right cell moving only right or down through '.' cells, modulo 1e9+7. Start or finish blocked gives 0. Naive recursion without memo gets TL; recursion with memo (depth n+m) or bottom-up passes."
+  },
+  {
+   "file": "105-nested",
+   "id": "nested",
+   "kg": 10,
+   "ch": "11",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "A nested list is written like [1,[2,-3],[[4]],[]] (no spaces, integers fit in 32 bits, total length up to 1e6 characters, nesting depth up to 2000). Print the sum of every integer multiplied by its depth (the outer list is depth 1), as 64-bit, and the maximum depth. A solution that rescans the prefix for every number to find its depth gets TL."
+  },
+  {
+   "file": "106-digitsums",
+   "id": "digitsums",
+   "kg": 10,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Q queries (up to 1e5), each a number N (0 <= N <= 1e18): print the total of the decimal digit sums of all integers from 0 to N, modulo 1e9+7. Summing digit by digit over all numbers gets TL; intended recursion on the leading digit with precomputed sums for full blocks of 10^k."
+  },
+  {
+   "file": "107-collatz",
+   "id": "collatz",
+   "kg": 10,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "For a start value x the sequence goes x -> x/2 if even, 3x+1 if odd, until 1; its length counts the values including x and 1. Q queries (up to 1e5) of N (1 <= N <= 3e6): print the start value <= N with the longest sequence (smallest on ties) and that length. Intermediate values exceed 32 bits. Recomputing every chain for every query gets TL; intended memoized lengths for values below a bound, computed once, then prefix maxima."
+  },
+  {
+   "file": "151-combos",
+   "id": "combos",
+   "kg": 15,
+   "ch": "07",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Given n distinct integers (n <= 40) and k, print all k-element subsets whose sum is at most S, each in increasing order of values, the subsets in lexicographic order, then the count. It is guaranteed that the number of printed subsets is at most 1e5. Enumerating all 2^n masks and filtering gets TL; intended recursion over sorted values with pruning (stop when the remaining smallest values exceed the budget)."
+  },
+  {
+   "file": "152-kthperm",
+   "id": "kthperm",
+   "kg": 15,
+   "ch": "07",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Q queries (up to 1e4), each n (1 <= n <= 20) and k (1 <= k <= n!): print the k-th permutation of 1..n in lexicographic order, and Q2 reverse queries: given a permutation of 1..n print its 1-based rank. 20! fits in unsigned 64-bit. Calling next_permutation k times gets TL."
+  },
+  {
+   "file": "153-expr",
+   "id": "expr",
+   "kg": 15,
+   "ch": "11",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Evaluate an arithmetic expression with non-negative integer literals, binary + - * /, unary minus, and parentheses, length up to 1e6, nesting depth up to 1000. Division truncates toward zero; all intermediate values fit in signed 64 bits; print ERROR on division by zero (evaluation is left to right and both operands are always evaluated). Usual precedence, left associativity. A solution that repeatedly finds the innermost parentheses and rewrites the string gets TL."
+  },
+  {
+   "file": "154-floodfill",
+   "id": "floodfill",
+   "kg": 15,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "A grid up to 1000 x 1000 of '.' and '#'; regions are 4-connected '.' cells. Print the number of regions and the sizes of the largest three (fewer if there are fewer regions). Tests include a single snake-shaped region of about 5e5 cells, so recursive DFS overflows the stack under ASan and gets RE; the intended solution uses an explicit stack or BFS. Include such an RE wrong solution."
+  },
+  {
+   "file": "155-treebuild",
+   "id": "treebuild",
+   "kg": 15,
+   "ch": "10",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "A binary tree with n (0 <= n <= 2e5) distinct integer keys is given by its preorder and inorder sequences; print its postorder and its height (empty tree height 0, single node 1). Tree height is at most 3000. Searching the root in the inorder array linearly for every node gets TL on chain-like trees; intended position lookup by a map or array."
+  },
+  {
+   "file": "156-fibmod",
+   "id": "fibmod",
+   "kg": 15,
+   "ch": "06",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Q queries (up to 1e5), each n (0 <= n <= 1e18) and m (2 <= m <= 1e9): print F(n) mod m with F(0)=0, F(1)=1. Linear iteration gets TL; intended fast doubling recursion or matrix power, O(log n) per query."
+  },
+  {
+   "file": "157-ksplit",
+   "id": "ksplit",
+   "kg": 15,
+   "ch": "08",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "T test cases (up to 10): n (1 <= n <= 16) positive integers up to 1e6 and k (1 <= k <= n). Decide whether the numbers can be split into k non-empty groups with equal sums. Print NO, or YES and then the lexicographically smallest label sequence g_1..g_n with labels 1..k where each label first appears in increasing order (label 1 before label 2 before ...), so the output is unique. Trying all k^n assignments gets TL; intended backtracking with pruning, or memo over (mask) to discard dead states."
+  },
+  {
+   "file": "158-gray",
+   "id": "gray",
+   "kg": 15,
+   "ch": "07",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "The reflected binary Gray code of n bits is defined recursively: the list for n bits is the list for n-1 bits prefixed with 0, followed by that list reversed and prefixed with 1. Q queries (up to 2e5) for n up to 62: type 1 prints the i-th code (0-based) as a binary string of n bits; type 2 gives a binary string and asks its position. Building the list gets TL or MLE."
+  },
+  {
+   "file": "201-closestpair",
+   "id": "closestpair",
+   "kg": 20,
+   "ch": "06",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "n points (2 <= n <= 2e5) with integer coordinates up to 1e9 in absolute value, duplicates possible: print the minimal squared Euclidean distance between two different indices (fits in signed 64 bits). O(n^2) gets TL; intended divide and conquer O(n log n) or O(n log^2 n)."
+  },
+  {
+   "file": "202-karatsuba",
+   "id": "karatsuba",
+   "kg": 20,
+   "ch": "06",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Multiply two non-negative integers with up to 2e5 decimal digits each (no leading zeros except the number 0) and print the product without leading zeros. Schoolbook multiplication gets TL even with base 1e4 limbs; intended Karatsuba (or FFT/NTT)."
+  },
+  {
+   "file": "203-kthparens",
+   "id": "kthparens",
+   "kg": 20,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Balanced bracket sequences of length 2n using '(' and ')' ordered lexicographically with '(' < ')'. Q queries (up to 1e4) of n (1 <= n <= 30) and k: print the k-th sequence or -1 if k exceeds the count (counts fit in 64 bits since Catalan(30) is about 3.8e15). Also handle reverse queries: given a sequence of length up to 60, print its rank, or -1 if it is not balanced. Generating sequences one by one gets TL; intended counting with memoized recursion on (position, balance)."
+  },
+  {
+   "file": "204-boolexpr",
+   "id": "boolexpr",
+   "kg": 20,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "A boolean expression of symbols T and F joined by operators & | ^ (up to 300 symbols, no parentheses). Count the ways to fully parenthesize it so it evaluates to true, modulo 1e9+7. Naive recursion over split points without memo is exponential and gets TL; intended memo over intervals storing counts for true and false, O(n^3)."
+  },
+  {
+   "file": "205-josephus",
+   "id": "josephus",
+   "kg": 20,
+   "ch": "05",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "n people in a circle numbered 1..n, every k-th is removed starting the count at person 1. Q queries (up to 100) with 1 <= n <= 1e18 and 1 <= k <= 1e5: print the survivor. O(n) per query gets TL; the intended method skips whole rounds (about k log n steps) and must not recurse n deep: include a wrong solution with the plain recursion J(n) = (J(n-1)+k) mod n that gets RE or TL."
+  },
+  {
+   "file": "206-fractal",
+   "id": "fractal",
+   "kg": 20,
+   "ch": "12",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Define an original 2^n x 2^n black and white pattern recursively: level 0 is a single black cell; level i is made of four level i-1 copies: top-left as is, top-right with colors inverted, bottom-left rotated 90 degrees clockwise, bottom-right as is. Q queries (up to 1e5), each n (0 <= n <= 60) and a cell (r, c), 0-based: print B or W. Building the pattern gets TL or MLE; intended recursion (or a loop) into quadrants with coordinate transforms, O(n) per query."
+  },
+  {
+   "file": "207-decode",
+   "id": "decode",
+   "kg": 20,
+   "ch": "11",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "A compressed string uses lowercase letters and the form k[inner] with 1 <= k <= 1e9 meaning inner repeated k times, nested (encoded length up to 1e5, nesting up to 1000). The decoded length can reach 1e18 (it is guaranteed to be at most 1e18). Print the decoded length, then answer Q queries (up to 1e5): the p-th character (1-based) of the decoded string. Expanding the string gets MLE or TL; intended recursion with precomputed lengths and modulo to skip repetitions."
+  },
+  {
+   "file": "208-reversepairs",
+   "id": "reversepairs",
+   "kg": 20,
+   "ch": "06",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Count pairs i < j with a[i] > 2 * a[j], n up to 1e6, values up to 2^31 - 1 in absolute value (the product needs 64 bits), answer 64-bit. O(n^2) gets TL; intended merge sort based divide and conquer (or a Fenwick tree with compression)."
+  },
+  {
+   "file": "251-queens",
+   "id": "queens",
+   "kg": 25,
+   "ch": "08",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "An n x n board (1 <= n <= 14) with some cells blocked ('#'); count placements of n non-attacking queens on free cells ('.'). Blocked cells do not stop attacks. T up to 3 boards. Trying permutations or naive checking per cell gets TL; intended bitmask backtracking over rows."
+  },
+  {
+   "file": "252-wildcard",
+   "id": "wildcard",
+   "kg": 25,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Q pairs (total pattern length times text length summed over queries at most 2e7): a pattern with lowercase letters, '?' matching one character and '*' matching any sequence, and a text; print YES or NO for a full match. Naive backtracking is exponential on patterns like a*a*a*a*b and gets TL; intended memoized recursion over (i, j) or the greedy two-pointer method."
+  },
+  {
+   "file": "253-hanoistate",
+   "id": "hanoistate",
+   "kg": 25,
+   "ch": "04",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "n disks (1 <= n <= 60) move from peg A to peg C by the unique optimal solution of the towers puzzle. Given a configuration (the peg of each disk from smallest to largest), print the number of moves after which it appears in that optimal solution, or -1 if it never appears. T up to 1e4 configurations. Simulating gets TL; intended recursion from the largest disk."
+  },
+  {
+   "file": "254-digitcount",
+   "id": "digitcount",
+   "kg": 25,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "Q queries (up to 1e4) of L, R (0 <= L <= R <= 1e18) and S (0 <= S <= 162) and d (1 <= d <= 100): count integers in [L, R] whose digit sum equals S and which are divisible by d. Iterating over the range gets TL; intended digit recursion with memo over (position, sum, remainder, tight)."
+  },
+  {
+   "file": "255-hampaths",
+   "id": "hampaths",
+   "kg": 25,
+   "ch": "09",
+   "langs": [
+    "c",
+    "cpp"
+   ],
+   "kind": "stdin",
+   "spec": "An undirected graph with n vertices (1 <= n <= 16) given as an adjacency matrix: count orderings of all vertices in which consecutive vertices are adjacent (Hamiltonian paths counted as sequences, so a path and its reverse are different; n = 1 gives 1). Answer fits in 64 bits. Trying all n! orders gets TL; intended memoized recursion over (visited mask, last vertex)."
+  }
+ ]
+}

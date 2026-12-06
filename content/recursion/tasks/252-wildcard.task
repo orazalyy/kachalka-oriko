@@ -1,0 +1,182 @@
+=== meta
+{"id":"wildcard","title":"Wildcard matching","kg":25,"ch":"09","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+A **pattern** consists of lowercase letters and the special characters `?` and `*`. A letter matches exactly that letter, `?` matches exactly one arbitrary letter, and `*` matches any sequence of letters, including the empty one. A pattern matches a text if the **whole** text can be split so that every pattern character matches its part.
+
+For example, `a*b?` matches `axyzbc` and `abc`, but not `ab` and not `bab`.
+
+Answer `Q` questions: does the pattern match the text?
+
+### Input
+
+The first line contains `Q` (`1 <= Q <= 1000`). Then follow `Q` pairs of lines: a pattern and a text. Each pattern has `1` to `5000` characters, each text `1` to `5000` lowercase letters. For each question let `P` and `T` be the lengths; the sum of `(P + 1) * (T + 1)` over all questions is at most `2 * 10^7`.
+
+### Output
+
+For each question print `YES` or `NO`.
+
+### Notes
+
+The natural recursion tries every possible length for each `*` and backtracks. On a pattern like `*a*a*a*a*a*a*a*a*b` and a long text of `a`s it explores an exponential number of splits. The answer for "pattern from position `i`, text from position `j`" depends only on `i` and `j`, so there are only `(P + 1)(T + 1)` different subproblems.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+// match(i, j): pattern from i matches text from j
+//   * : match(i + 1, j) or (j < T and match(i, j + 1))
+//   ? or letter: j < T, characters agree, match(i + 1, j + 1)
+// computed bottom-up from the ends, one row per pattern position
+bool matches(const std::string& p, const std::string& t) {
+    std::size_t P = p.size(), T = t.size();
+    std::vector<char> next(T + 1, 0), cur(T + 1, 0);
+    next[T] = 1;                                     // empty pattern matches only empty text
+    for (std::size_t i = P; i-- > 0; ) {
+        cur[T] = p[i] == '*' && next[T];
+        for (std::size_t j = T; j-- > 0; ) {
+            if (p[i] == '*') cur[j] = next[j] || cur[j + 1];
+            else cur[j] = (p[i] == '?' || p[i] == t[j]) && next[j + 1];
+        }
+        std::swap(cur, next);
+    }
+    return next[0];
+}
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    int q;
+    std::cin >> q;
+    while (q--) {
+        std::string p, t;
+        std::cin >> p >> t;
+        std::cout << (matches(p, t) ? "YES" : "NO") << '\n';
+    }
+}
+=== wrong TL cpp
+#include <iostream>
+#include <string>
+
+std::string p, t;
+
+bool match(std::size_t i, std::size_t j) {
+    if (i == p.size()) return j == t.size();
+    if (p[i] == '*') {
+        for (std::size_t k = j; k <= t.size(); k++)
+            if (match(i + 1, k)) return true;
+        return false;
+    }
+    if (j == t.size()) return false;
+    return (p[i] == '?' || p[i] == t[j]) && match(i + 1, j + 1);
+}
+
+int main() {
+    int q;
+    std::cin >> q;
+    while (q--) {
+        std::cin >> p >> t;
+        std::cout << (match(0, 0) ? "YES" : "NO") << '\n';
+    }
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+bool matches(const std::string& p, const std::string& t) {
+    std::size_t P = p.size(), T = t.size();
+    std::vector<char> next(T + 1, 0), cur(T + 1, 0);
+    next[T] = 1;
+    for (std::size_t i = P; i-- > 0; ) {
+        cur[T] = 0;                                  // a star is not allowed to be empty at the end
+        for (std::size_t j = T; j-- > 0; ) {
+            if (p[i] == '*') cur[j] = next[j] || cur[j + 1];
+            else cur[j] = (p[i] == '?' || p[i] == t[j]) && next[j + 1];
+        }
+        std::swap(cur, next);
+    }
+    return next[0];
+}
+
+int main() {
+    int q;
+    std::cin >> q;
+    while (q--) {
+        std::string p, t;
+        std::cin >> p >> t;
+        std::cout << (matches(p, t) ? "YES" : "NO") << '\n';
+    }
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+
+// greedy without backtracking: a star swallows as little as possible and never revisits
+bool matches(const std::string& p, const std::string& t) {
+    std::size_t i = 0, j = 0;
+    while (j < t.size()) {
+        if (i < p.size() && (p[i] == '?' || p[i] == t[j])) { i++; j++; }
+        else if (i < p.size() && p[i] == '*') { if (i + 1 < p.size() && (p[i + 1] == t[j] || p[i + 1] == '?')) i++; else j++; }
+        else return false;
+    }
+    while (i < p.size() && p[i] == '*') i++;
+    return i == p.size();
+}
+
+int main() {
+    int q;
+    std::cin >> q;
+    while (q--) {
+        std::string p, t;
+        std::cin >> p >> t;
+        std::cout << (matches(p, t) ? "YES" : "NO") << '\n';
+    }
+}
+=== mutants
+[["cur[T] = p[i] == '*' && next[T];","cur[T] = p[i] == '*';"],["if (p[i] == '*') cur[j] = next[j] || cur[j + 1];","if (p[i] == '*') cur[j] = next[j] || next[j + 1];"],["else cur[j] = (p[i] == '?' || p[i] == t[j]) && next[j + 1];","else cur[j] = (p[i] == '?' || p[i] == t[j]) && next[j];"],["else cur[j] = (p[i] == '?' || p[i] == t[j]) && next[j + 1];","else cur[j] = (p[i] == t[j]) && next[j + 1];"],["next[T] = 1;                                     // empty pattern","next[T] = T == 0;                                     // empty pattern"],["return next[0];","return next[0] || p[0] == '*';"]]
+=== hints
+Define `match(i, j)`: does the pattern from position `i` match the text from position `j`? A letter or `?` must consume one text letter: `match(i + 1, j + 1)`. A `*` either matches nothing, `match(i + 1, j)`, or eats one more letter and stays, `match(i, j + 1)`.
+---
+With these two choices for `*` (instead of trying every length) and a memo over `(i, j)`, every pair is computed once: `O(P * T)` per question. The base case: the empty pattern matches only the empty text, and a pattern of stars matches the empty text.
+---
+The table can be filled from the ends backwards, keeping only two rows of length `T + 1`. That avoids deep recursion and `P * T` memory.
+=== editorial
+Let `match(i, j)` mean that the pattern suffix starting at `i` matches the text suffix starting at `j`. Then `match(P, j)` is true only for `j = T`; a letter or `?` at `i` requires a fitting text letter and `match(i + 1, j + 1)`; a `*` gives `match(i + 1, j)` (it matches nothing more) or `match(i, j + 1)` (it takes one more letter). Writing the star as these two choices instead of a loop over all lengths keeps the work per state constant.
+
+The naive backtracking recursion is correct but revisits the same `(i, j)` pairs exponentially many times on patterns with many stars that almost match. Memoizing the `(P + 1)(T + 1)` states fixes that. The reference computes the same table bottom-up from the ends with two rows, so it needs no recursion and only `O(T)` memory, and the whole input costs at most `2 * 10^7` steps.
+
+Greedy matching without backtracking fails on inputs like pattern `*ab` and text `aab`, and forgetting that a trailing star may be empty breaks patterns ending in `*`.
+=== gen
+const word = (n, abc) => Array.from({ length: n }, () => r.pick(abc)).join('');
+const mutate = (t, k) => { let s = ''; for (let i = 0; i < t.length;) { const x = r.int(1, 10); if (x <= k && i < t.length) { const len = r.int(0, 3); s += '*'; i += len; } else if (x === 10) { s += '?'; i++; } else { s += t[i]; i++; } } return s || '*'; };
+const fmt = qs => `${qs.length}\n${qs.map(([p, t]) => `${p}\n${t}`).join('\n')}\n`;
+const small = [['a*b?', 'axyzbc'], ['a*b?', 'abc'], ['a*b?', 'ab'], ['a*b?', 'bab'], ['*', 'a'], ['?', 'a'], ['?', 'ab'], ['a', 'b'], ['*ab', 'aab'], ['a*', 'a'], ['**a**', 'a'], ['*?*?', 'x'], ['b*a', 'ba'], ['*a*b*c*', 'abc']];
+const rand = [];
+for (let i = 0; i < 300; i++) { const t = word(r.int(1, 30), ['a', 'b']); rand.push([r.int(0, 1) ? mutate(t, 3) : word(r.int(1, 10), ['a', 'b', '*', '?']), t]); }
+const hard = (k, n, last) => ['*' + 'a*'.repeat(k) + last, 'a'.repeat(n)];
+return [
+    fmt(small.slice(0, 4)),
+    fmt([['*', 'z']]),
+    fmt(small),
+    fmt(rand),
+    fmt([hard(12, 60, 'b'), hard(12, 60, 'a'), hard(20, 100, 'b')]),
+    fmt([hard(30, 4000, 'b')]),
+    fmt([['*'.repeat(3000), 'a'.repeat(2990)], ['?'.repeat(3000), 'b'.repeat(2999)]]),
+    fmt([['a'.repeat(4400), 'a'.repeat(4400)].map((x, i) => i ? x : x.slice(0, 1000) + '*' + x.slice(1001))]),
+    fmt(Array.from({ length: 100 }, () => { const t = word(400, ['a', 'b']); return [r.int(0, 1) ? mutate(t, 2) : mutate(word(400, ['a', 'b']), 2), t]; })),
+    fmt(Array.from({ length: 4 }, () => { const t = word(1990, ['a', 'b', 'c']); return [mutate(t, 4), t]; })),
+];

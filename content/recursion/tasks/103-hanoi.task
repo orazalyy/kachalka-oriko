@@ -1,0 +1,248 @@
+=== meta
+{"id":"hanoi","title":"The k-th Hanoi move","kg":10,"ch":"04","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Three pegs are labelled `A`, `B`, and `C`. Initially, `n` disks numbered `1` to `n` from smallest to largest sit on peg `A` in decreasing order of size (disk `n` at the bottom, disk `1` on top).
+
+You want to transfer all `n` disks to peg `C` using the minimum possible number of moves under the standard Tower of Hanoi rules:
+
+- only the topmost disk of a peg may be moved at a time;
+- a larger disk may never be placed on top of a smaller disk.
+
+For `n` disks, the minimum sequence has `2^n - 1` moves and is unique: first transfer the top `n - 1` disks from `A` to `B` using `C`, then move disk `n` from `A` to `C`, and finally transfer the `n - 1` disks from `B` to `C` using `A`.
+
+Given `Q` queries, each asking about a number of disks `n` and a 1-based step index `k`, determine which disk moves on step `k` and between which pegs.
+
+### Input
+
+The first line contains an integer `Q` (`1 <= Q <= 100 000`) — the number of queries.
+
+Each of the next `Q` lines contains two integers `n` and `k` (`1 <= n <= 60`, `1 <= k <= 2^n - 1`).
+
+### Output
+
+For each query, print one line in the format `d from to`, where `d` is the moved disk (`1 <= d <= n`), `from` is the peg it leaves, and `to` is the peg it lands on (`A`, `B`, or `C`), separated by single spaces.
+
+### Notes
+
+- Simulating all `2^n - 1` moves is too slow; your solution must answer each query in `O(n)` steps by descending one level per disk.
+- Since `n <= 60`, `k` can be up to `2^60 - 1` and requires a 64-bit integer type (`long long` or `unsigned long long`). Be careful not to shift a 32-bit `1` by 31 or more bits.
+=== starter c
+#include <stdio.h>
+
+// Moving n disks from src to dst via aux takes (2^n - 1) moves:
+// the middle move shifts disk n directly; the two halves are smaller copies.
+
+int main(void) {
+    
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+// Moving n disks from src to dst via aux takes (2^n - 1) moves:
+// the middle move shifts disk n directly; the two halves are smaller copies.
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    
+    return 0;
+}
+=== solution c
+#include <stdio.h>
+
+static void hanoi(int n, unsigned long long k, char src, char aux, char dst) {
+    unsigned long long mid = 1ULL << (n - 1);
+    if (k == mid) {
+        printf("%d %c %c\n", n, src, dst);
+        return;
+    }
+    if (k < mid) {
+        hanoi(n - 1, k, src, dst, aux);
+    } else {
+        hanoi(n - 1, k - mid, aux, src, dst);
+    }
+}
+
+int main(void) {
+    int q;
+    if (scanf("%d", &q) != 1) {
+        return 0;
+    }
+    for (int i = 0; i < q; i++) {
+        int n;
+        unsigned long long k;
+        if (scanf("%d %llu", &n, &k) != 2) {
+            return 1;
+        }
+        hanoi(n, k, 'A', 'B', 'C');
+    }
+    return 0;
+}
+=== wrong TL c
+#include <stdio.h>
+
+static unsigned long long step_cnt;
+static unsigned long long target_k;
+static int done;
+
+static void sim(int n, char src, char aux, char dst) {
+    if (done || n == 0) return;
+    sim(n - 1, src, dst, aux);
+    if (done) return;
+    step_cnt++;
+    if (step_cnt == target_k) {
+        printf("%d %c %c\n", n, src, dst);
+        done = 1;
+        return;
+    }
+    sim(n - 1, aux, src, dst);
+}
+
+int main(void) {
+    int q;
+    if (scanf("%d", &q) != 1) return 0;
+    for (int i = 0; i < q; i++) {
+        int n;
+        if (scanf("%d %llu", &n, &target_k) != 2) return 1;
+        step_cnt = 0;
+        done = 0;
+        sim(n, 'A', 'B', 'C');
+    }
+    return 0;
+}
+=== wrong WA c
+#include <stdio.h>
+
+static void hanoi(int n, unsigned long long k, char src, char aux, char dst) {
+    unsigned long long mid = 1ULL << (n - 1);
+    if (k == mid) {
+        printf("%d %c %c\n", n, src, dst);
+        return;
+    }
+    if (k < mid) {
+        hanoi(n - 1, k, src, aux, dst);
+    } else {
+        hanoi(n - 1, k - mid, aux, src, dst);
+    }
+}
+
+int main(void) {
+    int q;
+    if (scanf("%d", &q) != 1) return 0;
+    for (int i = 0; i < q; i++) {
+        int n;
+        unsigned long long k;
+        if (scanf("%d %llu", &n, &k) != 2) return 1;
+        hanoi(n, k, 'A', 'B', 'C');
+    }
+    return 0;
+}
+=== wrong RE c
+#include <stdio.h>
+
+static void hanoi(int n, unsigned long long k, char src, char aux, char dst) {
+    unsigned long long mid = 1 << (n - 1);
+    if (k == mid) {
+        printf("%d %c %c\n", n, src, dst);
+        return;
+    }
+    if (k < mid) {
+        hanoi(n - 1, k, src, dst, aux);
+    } else {
+        hanoi(n - 1, k - mid, aux, src, dst);
+    }
+}
+
+int main(void) {
+    int q;
+    if (scanf("%d", &q) != 1) return 0;
+    for (int i = 0; i < q; i++) {
+        int n;
+        unsigned long long k;
+        if (scanf("%d %llu", &n, &k) != 2) return 1;
+        hanoi(n, k, 'A', 'B', 'C');
+    }
+    return 0;
+}
+=== mutants
+[["unsigned long long mid = 1ULL << (n - 1);","unsigned long long mid = 1U << (n - 1);"],["1ULL << (n - 1)","1ULL << n"],["hanoi(n - 1, k, src, dst, aux);","hanoi(n - 1, k, src, aux, dst);"],["hanoi(n - 1, k - mid, aux, src, dst);","hanoi(n - 1, k, aux, src, dst);"],["hanoi(n - 1, k - mid, aux, src, dst);","hanoi(n - 1, k - mid + 1, aux, src, dst);"],["hanoi(n - 1, k - mid, aux, src, dst);","hanoi(n - 1, k - mid, src, aux, dst);"],["hanoi(n, k, 'A', 'B', 'C');","hanoi(n, k, 'A', 'C', 'B');"]]
+=== hints
+Moving `n` disks from `src` to `dst` via `aux` splits into three parts: moving `n - 1` disks from `src` to `aux`, moving disk `n` from `src` to `dst`, and moving `n - 1` disks from `aux` to `dst`. How many moves does the first part take?
+---
+The first part takes `2^(n - 1) - 1` moves, so disk `n` always moves on step `mid = 2^(n - 1)`. Compare `k` with `mid` to see which part step `k` falls into without simulating earlier moves.
+---
+Compute `mid = 1ULL << (n - 1)` (using a 64-bit `1ULL`, not 32-bit `1`). If `k == mid`, print `n src dst`; if `k < mid`, recurse on `(n - 1, k, src, dst, aux)`; if `k > mid`, recurse on `(n - 1, k - mid, aux, src, dst)`.
+=== editorial
+Transferring `n` disks from `src` to `dst` via `aux` takes `2^n - 1` moves: `2^(n - 1) - 1` moves to shift the top `n - 1` disks from `src` to `aux`, 1 move (step `mid = 2^(n - 1)`) to move disk `n` from `src` to `dst`, and `2^(n - 1) - 1` moves to shift the `n - 1` disks from `aux` to `dst`.
+
+Comparing `k` with `mid = 1ULL << (n - 1)` skips an entire recursive subtree in `O(1)`:
+- if `k == mid`, disk `n` moves from `src` to `dst`;
+- if `k < mid`, descend to `(n - 1, k, src, dst, aux)`;
+- if `k > mid`, descend to `(n - 1, k - mid, aux, src, dst)`.
+
+Each query does at most `n <= 60` recursive calls, so `Q <= 10^5` queries finish in `O(Q * n)` time. Always use a 64-bit literal (`1ULL << (n - 1)`) so shifting by up to 59 bits does not overflow 32-bit `int`.
+=== gen
+const randK = n => {
+    if (n <= 30) return String(r.int(1, (1 << n) - 1));
+    const hi = r.int(0, (1 << (n - 30)) - 1);
+    const lo = r.int(0, (1 << 30) - 1);
+    const x = (BigInt(hi) << 30n) | BigInt(lo);
+    return String(x === 0n ? 1n : x);
+};
+const fmt = pairs => `${pairs.length}\n${pairs.map(([n, k]) => `${n} ${k}`).join('\n')}${pairs.length ? '\n' : ''}`;
+
+const exhaustive = [];
+for (let n = 1; n <= 4; n++) {
+    const lim = (1 << n) - 1;
+    for (let k = 1; k <= lim; k++) exhaustive.push([n, k]);
+}
+
+const edges = [];
+for (const n of [31, 32, 33, 53, 54, 59, 60]) {
+    const full = (1n << BigInt(n)) - 1n;
+    const mid = 1n << BigInt(n - 1);
+    for (const k of [1n, 2n, mid - 1n, mid, mid + 1n, full - 1n, full]) {
+        if (k >= 1n && k <= full) edges.push([n, k]);
+    }
+}
+for (let b = 0; b < 60; b++) {
+    const p = 1n << BigInt(b);
+    edges.push([60, p]);
+    if (p > 1n) edges.push([60, p - 1n]);
+    if (p + 1n <= (1n << 60n) - 1n) edges.push([60, p + 1n]);
+}
+
+const randBatch = (count, loN, hiN) => {
+    const out = [];
+    for (let i = 0; i < count; i++) {
+        const n = r.int(loN, hiN);
+        out.push([n, randK(n)]);
+    }
+    return out;
+};
+
+const patterns = [];
+const mask60 = (1n << 60n) - 1n;
+patterns.push([60, 0x555555555555555n], [60, 0xaaaaaaaaaaaaaaan], [60, mask60]);
+for (let i = 3; i < 5000; i++) {
+    const n = r.int(50, 60);
+    const full = (1n << BigInt(n)) - 1n;
+    let k = (1n << BigInt(r.int(0, n - 1))) ^ (1n << BigInt(r.int(0, n - 1)));
+    if (k === 0n) k = full;
+    if (k > full) k = full;
+    patterns.push([n, k]);
+}
+
+return [
+    '4\n2 1\n2 2\n2 3\n3 5\n',
+    '1\n1 1\n',
+    fmt([[60, mask60]]),
+    fmt(exhaustive),
+    fmt(edges),
+    fmt(randBatch(1000, 1, 30)),
+    fmt(randBatch(2000, 31, 60)),
+    fmt(patterns),
+    fmt(randBatch(50000, 1, 60)),
+    fmt(randBatch(100000, 1, 60)),
+];

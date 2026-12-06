@@ -1,0 +1,232 @@
+=== meta
+{"id":"boolexpr","title":"Parenthesize to true","kg":20,"ch":"09","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+A boolean expression is written without parentheses: symbols `T` (true) and `F` (false) alternate with binary operators `&` (and), `|` (or) and `^` (exclusive or), for example `T|F&T^F`.
+
+Count the ways to place parentheses so that the expression is **fully parenthesized** (every operator combines exactly two parts) and evaluates to true. Two ways are different if their parenthesized forms differ. Print the count modulo `1 000 000 007`.
+
+For `T|F&T^F` there are five full parenthesizations:
+
+| form | value |
+|---|---|
+| `(T|(F&(T^F)))` | true |
+| `(T|((F&T)^F))` | true |
+| `((T|F)&(T^F))` | true |
+| `((T|(F&T))^F)` | true |
+| `(((T|F)&T)^F)` | true |
+
+so the answer is `5`.
+
+### Input
+
+One line: the expression, with `1` to `300` symbols (so up to `599` characters).
+
+### Output
+
+The number of full parenthesizations that evaluate to true, modulo `1 000 000 007`.
+
+### Notes
+
+The number of full parenthesizations of `m` symbols is the Catalan number `C(m - 1)`, astronomically large for `m = 300`. Every parenthesization splits the expression at its last operator into a left and a right part, and the counts for the parts depend only on where the parts start and end.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+const long long MOD = 1000000007;
+std::string e;
+std::vector<std::vector<long long>> memoT, memoF;
+
+// counts of parenthesizations of symbols i..j (indices into the symbol list) giving true / false
+void solve(int i, int j, long long& t, long long& f) {
+    if (memoT[i][j] != -1) { t = memoT[i][j]; f = memoF[i][j]; return; }
+    if (i == j) {
+        t = e[2 * i] == 'T';
+        f = 1 - t;
+    } else {
+        t = f = 0;
+        for (int k = i; k < j; k++) {          // last operator between symbol k and k + 1
+            long long lt, lf, rt, rf;
+            solve(i, k, lt, lf);
+            solve(k + 1, j, rt, rf);
+            long long all = (lt + lf) % MOD * ((rt + rf) % MOD) % MOD, tt;
+            char op = e[2 * k + 1];
+            if (op == '&') tt = lt * rt % MOD;
+            else if (op == '|') tt = (all - lf * rf % MOD + MOD) % MOD;
+            else tt = (lt * rf + lf * rt) % MOD;
+            t = (t + tt) % MOD;
+            f = (f + all - tt + MOD) % MOD;
+        }
+    }
+    memoT[i][j] = t;
+    memoF[i][j] = f;
+}
+
+int main() {
+    std::cin >> e;
+    int m = ((int)e.size() + 1) / 2;
+    memoT.assign(m, std::vector<long long>(m, -1));
+    memoF.assign(m, std::vector<long long>(m, -1));
+    long long t, f;
+    solve(0, m - 1, t, f);
+    std::cout << t << '\n';
+}
+=== wrong TL cpp
+#include <iostream>
+#include <string>
+
+const long long MOD = 1000000007;
+std::string e;
+
+void solve(int i, int j, long long& t, long long& f) {
+    if (i == j) { t = e[2 * i] == 'T'; f = 1 - t; return; }
+    t = f = 0;
+    for (int k = i; k < j; k++) {
+        long long lt, lf, rt, rf;
+        solve(i, k, lt, lf);
+        solve(k + 1, j, rt, rf);
+        long long all = (lt + lf) % MOD * ((rt + rf) % MOD) % MOD, tt;
+        char op = e[2 * k + 1];
+        if (op == '&') tt = lt * rt % MOD;
+        else if (op == '|') tt = (all - lf * rf % MOD + MOD) % MOD;
+        else tt = (lt * rf + lf * rt) % MOD;
+        t = (t + tt) % MOD;
+        f = (f + all - tt + MOD) % MOD;
+    }
+}
+
+int main() {
+    std::cin >> e;
+    int m = ((int)e.size() + 1) / 2;
+    long long t, f;
+    solve(0, m - 1, t, f);
+    std::cout << t << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+const long long MOD = 1000000007;
+std::string e;
+std::vector<std::vector<long long>> memoT, memoF;
+
+void solve(int i, int j, long long& t, long long& f) {
+    if (memoT[i][j] != -1) { t = memoT[i][j]; f = memoF[i][j]; return; }
+    if (i == j) {
+        t = e[2 * i] == 'T';
+        f = 1 - t;
+    } else {
+        t = f = 0;
+        for (int k = i; k < j; k++) {
+            long long lt, lf, rt, rf;
+            solve(i, k, lt, lf);
+            solve(k + 1, j, rt, rf);
+            long long tt, ff;
+            char op = e[2 * k + 1];
+            if (op == '&') { tt = lt * rt; ff = lf * rf; }
+            else if (op == '|') { tt = lt * rt + lt * rf + lf * rt; ff = lf * rf; }
+            else { tt = lt * rf + lf * rt; ff = lt * rt + lf * rf; }
+            t = (t + tt) % MOD;
+            f = (f + ff) % MOD;
+        }
+    }
+    memoT[i][j] = t;
+    memoF[i][j] = f;
+}
+
+int main() {
+    std::cin >> e;
+    int m = ((int)e.size() + 1) / 2;
+    memoT.assign(m, std::vector<long long>(m, -1));
+    memoF.assign(m, std::vector<long long>(m, -1));
+    long long t, f;
+    solve(0, m - 1, t, f);
+    std::cout << t << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+const long long MOD = 1000000007;
+std::string e;
+std::vector<std::vector<long long>> memoT, memoF;
+
+void solve(int i, int j, long long& t, long long& f) {
+    if (memoT[i][j] != -1) { t = memoT[i][j]; f = memoF[i][j]; return; }
+    if (i == j) {
+        t = e[2 * i] == 'T';
+        f = 1 - t;
+    } else {
+        t = f = 0;
+        for (int k = i; k < j; k++) {
+            long long lt, lf, rt, rf;
+            solve(i, k, lt, lf);
+            solve(k + 1, j, rt, rf);
+            long long all = (lt + lf) * (rt + rf) % MOD, tt;
+            char op = e[2 * k + 1];
+            if (op == '&') tt = lt * rt % MOD;
+            else tt = (all - lf * rf % MOD + MOD) % MOD;   // ^ treated like |
+            t = (t + tt) % MOD;
+            f = (f + all - tt + MOD) % MOD;
+        }
+    }
+    memoT[i][j] = t;
+    memoF[i][j] = f;
+}
+
+int main() {
+    std::cin >> e;
+    int m = ((int)e.size() + 1) / 2;
+    memoT.assign(m, std::vector<long long>(m, -1));
+    memoF.assign(m, std::vector<long long>(m, -1));
+    long long t, f;
+    solve(0, m - 1, t, f);
+    std::cout << (t % MOD + MOD) % MOD << '\n';
+}
+=== mutants
+[["if (op == '&') tt = lt * rt % MOD;","if (op == '&') tt = lt * rf % MOD;"],["else if (op == '|') tt = (all - lf * rf % MOD + MOD) % MOD;","else if (op == '|') tt = (all - lt * rt % MOD + MOD) % MOD;"],["else tt = (lt * rf + lf * rt) % MOD;","else tt = (lt * rt + lf * rf) % MOD;"],["for (int k = i; k < j; k++) {          // last operator","for (int k = i + 1; k < j; k++) {          // last operator"],["solve(k + 1, j, rt, rf);","solve(k, j, rt, rf);"],["f = (f + all - tt + MOD) % MOD;","f = (f + all + MOD) % MOD;"],["char op = e[2 * k + 1];","char op = e[2 * i + 1];"]]
+=== hints
+Every full parenthesization has a last operator, applied to the two parts on its sides. If you know how many ways each part can be true and false, you can count the ways for the whole expression with that last operator.
+---
+Let `T(i, j)` and `F(i, j)` be the counts for symbols `i..j`. For an operator between `k` and `k + 1`: `&` gives true in `T(i,k) * T(k+1,j)` ways, `|` gives false only in `F * F` ways, `^` gives true in `T * F + F * T` ways. Sum over all `k`.
+---
+There are only `m^2 / 2` intervals and each takes `O(m)` work: memoize the pair of counts per interval. Reduce modulo after every multiplication, and add `MOD` before reducing a difference.
+=== editorial
+Interval recursion with memoization. For the symbols `i..j`, choose the operator that is applied last, say between symbols `k` and `k + 1`. The left part `i..k` and the right part `k+1..j` are parenthesized independently, so the number of combined ways is a product of the counts of the parts. Keeping both `T(i, j)` (ways to get true) and `F(i, j)` (ways to get false) is enough for every operator: `&` needs both true, `|` is false only when both are false, `^` needs different values. `F` is the total `(T + F)(T + F)` minus the true ways.
+
+There are `O(m^2)` intervals, each combining `O(m)` split points: `O(m^3)`, about `4.5 * 10^6` steps for `m = 300`. The recursion depth is at most `m`. Without the memo the same intervals are recomputed exponentially often.
+
+Modular arithmetic needs care: products of two reduced values fit in 64 bits, but a difference must be shifted by `MOD` before the remainder, or C++ `%` returns a negative number.
+=== gen
+const ex = (m, ops) => { let s = r.pick(['T', 'F']); for (let i = 1; i < m; i++) s += r.pick(ops) + r.pick(['T', 'F']); return s + '\n'; };
+return [
+    'T|F&T^F\n',
+    'T\n',
+    'F\n',
+    'T^T\n',
+    'F|F|F|F\n',
+    ex(7, ['&', '|', '^']),
+    ex(20, ['^']),
+    ex(30, ['&', '|', '^']),
+    ex(150, ['&', '|', '^']),
+    ex(300, ['&', '|', '^']),
+    ex(300, ['|']),
+    ex(300, ['^', '&']),
+    'T' + '^T'.repeat(299) + '\n',
+];

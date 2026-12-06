@@ -1,0 +1,181 @@
+=== meta
+{"id":"josephus","title":"The last one standing","kg":20,"ch":"05","langs":["c","cpp"],"samples":1,"tl":3000}
+=== text
+`n` people stand in a circle, numbered `1` to `n` clockwise. Counting starts at person `1`: people are counted `1, 2, ..., k` clockwise, and the `k`-th person counted leaves the circle. Counting restarts from `1` at the next remaining person, and so on, until one person is left.
+
+For example, with `n = 5` and `k = 2` people leave in the order `2, 4, 1, 5`, and person `3` stays.
+
+Answer `Q` questions: who stays for given `n` and `k`?
+
+### Input
+
+The first line contains `Q` (`1 <= Q <= 10`). Each of the next `Q` lines contains `n` and `k` (`1 <= n <= 10^18`, `1 <= k <= 100 000`).
+
+### Output
+
+For each question print the number of the person who stays.
+
+### Notes
+
+With 0-based numbering, the survivor `J(n)` satisfies `J(1) = 0` and `J(n) = (J(n - 1) + k) mod n`. Using this formula directly takes `n` steps, and written as a recursion it is also `n` calls deep.
+
+When `k` is much smaller than `n`, a whole round of `floor(n / k)` removals can be done at once, leaving `n - floor(n / k)` people, so the number of people shrinks by a constant factor per step. That needs about `k * ln(n / k)` steps, a few million at most: still far too deep for recursion, so unwind the steps with a loop.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    std::vector<long long> sizes;
+    while (q--) {
+        long long n, k;
+        if (std::scanf("%lld %lld", &n, &k) != 2) return 1;
+        if (k == 1) { std::printf("%lld\n", n); continue; }
+        // forward: the sequence of circle sizes the recursion would visit
+        sizes.clear();
+        for (long long m = n; m > 1; ) {
+            sizes.push_back(m);
+            m = k > m ? m - 1 : m - m / k;
+        }
+        // backward: unwind from J(1) = 0
+        long long res = 0;
+        for (std::size_t i = sizes.size(); i-- > 0; ) {
+            long long m = sizes[i];
+            if (k > m) res = (res + k) % m;
+            else {
+                res -= m % k;
+                if (res < 0) res += m;
+                else res += res / (k - 1);
+            }
+        }
+        std::printf("%lld\n", res + 1);
+    }
+}
+=== wrong TL cpp
+#include <cstdio>
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        long long n, k;
+        if (std::scanf("%lld %lld", &n, &k) != 2) return 1;
+        long long res = 0;
+        for (long long m = 2; m <= n; m++) res = (res + k) % m;
+        std::printf("%lld\n", res + 1);
+    }
+}
+=== wrong RE cpp
+#include <cstdio>
+
+long long J(long long n, long long k) {
+    if (n == 1) return 0;
+    return (J(n - 1, k) + k) % n;
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        long long n, k;
+        if (std::scanf("%lld %lld", &n, &k) != 2) return 1;
+        std::printf("%lld\n", J(n, k) + 1);
+    }
+}
+=== wrong RE cpp
+#include <cstdio>
+
+long long J(long long n, long long k) {
+    if (n == 1) return 0;
+    if (k == 1) return n - 1;
+    if (k > n) return (J(n - 1, k) + k) % n;
+    long long cnt = n / k;
+    long long res = J(n - cnt, k);
+    res -= n % k;
+    if (res < 0) res += n;
+    else res += res / (k - 1);
+    return res;
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        long long n, k;
+        if (std::scanf("%lld %lld", &n, &k) != 2) return 1;
+        std::printf("%lld\n", J(n, k) + 1);
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    std::vector<long long> sizes;
+    while (q--) {
+        long long n, k;
+        if (std::scanf("%lld %lld", &n, &k) != 2) return 1;
+        if (k == 1) { std::printf("%lld\n", n); continue; }
+        sizes.clear();
+        for (long long m = n; m > 1; ) {
+            sizes.push_back(m);
+            m = k > m ? m - 1 : m - m / k;
+        }
+        long long res = 0;
+        for (std::size_t i = sizes.size(); i-- > 0; ) {
+            long long m = sizes[i];
+            if (k > m) res = (res + k) % m;
+            else {
+                res -= m % k;
+                if (res < 0) res += m;
+                else res += res / k;
+            }
+        }
+        std::printf("%lld\n", res + 1);
+    }
+}
+=== mutants
+[["if (k == 1) { std::printf(\"%lld\\n\", n); continue; }","if (k == 1) { std::printf(\"%lld\\n\", n - 1); continue; }"],["m = k > m ? m - 1 : m - m / k;","m = k > m ? m - 1 : m - m / k + (m > 1000000);"],["if (k > m) res = (res + k) % m;","if (k > m) res = (res + k - 1) % m;"],["res -= m % k;","res -= m % k + 1;"],["if (res < 0) res += m;","if (res < 0) res += m - 1;"],["else res += res / (k - 1);","else res += res / (k + 1);"],["std::printf(\"%lld\\n\", res + 1);","std::printf(\"%lld\\n\", res);"]]
+=== hints
+Number people from `0`. After the first removal the circle has `n - 1` people and counting starts right after the removed one, so `J(n) = (J(n - 1) + k) mod n`. This is correct but needs `n` steps.
+---
+If `k <= n`, one full pass around the circle removes people `k, 2k, ..., floor(n/k) * k` (0-based `k-1, 2k-1, ...`) before counting wraps around. Solve the smaller circle of `n - floor(n/k)` people, then map its answer back: shift by `n mod k`, and account for the removed people, every `k - 1` survivors were followed by one removed person.
+---
+The mapping back is `res -= n mod k; if (res < 0) res += n; else res += res / (k - 1);`. Record the sizes of the circles on the way down in a vector, then apply the mappings in reverse order with a loop: the chain can be millions of steps long.
+=== editorial
+The classic recurrence `J(n) = (J(n - 1) + k) mod n` (0-based) is linear in `n`. For `n` up to `10^18` we remove a whole round at once: in a circle of `n >= k` people the first pass removes `floor(n/k)` people, and the next count starts after the last removed one. The answer for the reduced circle `J(n - floor(n/k))` is then mapped back to the numbering of the full circle. Shifting by `n mod k` accounts for the start position, and `res / (k - 1)` adds back the removed people in front of the survivor. When `k > n`, a round removes only one person and the classic step is used.
+
+Each big step multiplies the circle size by about `1 - 1/k`, so the number of steps is about `k ln(n/k) + k`, up to roughly `3 * 10^6` for `k = 10^5`. As a recursion that would be `3 * 10^6` frames deep, which overflows the stack, so the reference stores the circle sizes in a vector and unwinds them in a loop. That is exactly the "explicit stack" conversion of a non-tail recursion. `k = 1` is special: the last person stays, and the formula would divide by `k - 1 = 0`.
+=== gen
+const big = () => BigInt(r.int(1, 999999)) * 1000000000000n + BigInt(r.int(0, 999999999999));
+const fmt = qs => `${qs.length}\n${qs.map(([n, k]) => `${n} ${k}`).join('\n')}\n`;
+const small = [];
+for (let n = 1; n <= 4; n++) for (let k = 1; k <= 5; k++) small.push([n, k]);
+return [
+    fmt([[5, 2], [7, 3], [1, 1], [6, 1]]),
+    fmt([[1, 100000]]),
+    fmt(small),
+    fmt(Array.from({ length: 10 }, () => [r.int(1, 2000), r.int(1, 3000)])),
+    fmt(Array.from({ length: 10 }, () => [r.int(100000, 1000000), r.int(1, 50)])),
+    fmt(Array.from({ length: 10 }, () => [r.int(100000000, 1000000000), r.int(2, 5)])),
+    fmt([[1000000000000000000n, 1], [1000000000000000000n, 2], [1000000000000000000n, 3], [999999999999999999n, 100000], [100000n, 100000], [99999n, 100000], [100001n, 100000], [2n, 100000], [3n, 2], [10n, 10]]),
+    fmt(Array.from({ length: 10 }, () => [big(), r.int(1, 100000)])),
+    fmt(Array.from({ length: 10 }, () => [1000000000000000000n - BigInt(r.int(0, 1000)), r.int(99000, 100000)])),
+];

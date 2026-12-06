@@ -1,0 +1,244 @@
+=== meta
+{"id":"floodfill","title":"Lakes on a map","kg":15,"ch":"12","langs":["c","cpp"],"samples":1,"tl":3000}
+=== text
+A map is a grid of `n` rows and `m` columns. Every cell is water (`.`) or land (`#`). Two water cells belong to the same lake if you can walk from one to the other through water cells, stepping only **up, down, left or right** (never diagonally).
+
+Count the lakes and find the sizes (numbers of cells) of the three largest ones.
+
+### Input
+
+The first line contains `n` and `m` (`1 <= n, m <= 1000`). Each of the next `n` lines contains `m` characters `.` or `#`.
+
+### Output
+
+On the first line print the number of lakes. On the second line print the sizes of the three largest lakes in non-increasing order, separated by spaces. If there are fewer than three lakes, print all of them; if there are none, leave the second line empty.
+
+### Example
+
+```
+4 6
+..#..#
+#.#.##
+..#...
+###.#.
+```
+
+There are two lakes, of `5` and `8` cells, so the output is `2` and then `8 5`.
+
+### Notes
+
+A lake can be a winding corridor of half a million cells. A recursive search that goes one call deeper for every cell needs half a million stack frames and crashes. Keep the cells to visit in a container of your own (a stack or a queue) instead.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+int main() {
+    int n, m;
+    if (std::scanf("%d %d", &n, &m) != 2) return 1;
+    std::vector<std::string> g(n);
+    static char buf[1005];
+    for (auto& row : g) { if (std::scanf("%1004s", buf) != 1) return 1; row = buf; }
+    const int dr[4] = {1, -1, 0, 0}, dc[4] = {0, 0, 1, -1};
+    std::vector<int> sizes;
+    std::vector<std::pair<int, int>> st;
+    for (int r0 = 0; r0 < n; r0++)
+        for (int c0 = 0; c0 < m; c0++) {
+            if (g[r0][c0] != '.') continue;
+            g[r0][c0] = '*';
+            st.push_back({r0, c0});
+            int size = 0;
+            while (!st.empty()) {
+                auto [r, c] = st.back();
+                st.pop_back();
+                size++;
+                for (int k = 0; k < 4; k++) {
+                    int nr = r + dr[k], nc = c + dc[k];
+                    if (nr < 0 || nc < 0 || nr >= n || nc >= m || g[nr][nc] != '.') continue;
+                    g[nr][nc] = '*';                 // mark when pushed
+                    st.push_back({nr, nc});
+                }
+            }
+            sizes.push_back(size);
+        }
+    std::sort(sizes.begin(), sizes.end(), std::greater<int>());
+    std::printf("%zu\n", sizes.size());
+    for (std::size_t i = 0; i < sizes.size() && i < 3; i++) std::printf(i ? " %d" : "%d", sizes[i]);
+    std::printf("\n");
+}
+=== wrong RE cpp
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <vector>
+
+int n, m;
+std::vector<std::string> g;
+
+int fill(int r, int c) {
+    if (r < 0 || c < 0 || r >= n || c >= m || g[r][c] != '.') return 0;
+    g[r][c] = '*';
+    return 1 + fill(r + 1, c) + fill(r - 1, c) + fill(r, c + 1) + fill(r, c - 1);
+}
+
+int main() {
+    if (std::scanf("%d %d", &n, &m) != 2) return 1;
+    g.resize(n);
+    static char buf[1005];
+    for (auto& row : g) { if (std::scanf("%1004s", buf) != 1) return 1; row = buf; }
+    std::vector<int> sizes;
+    for (int r = 0; r < n; r++)
+        for (int c = 0; c < m; c++)
+            if (g[r][c] == '.') sizes.push_back(fill(r, c));
+    std::sort(sizes.begin(), sizes.end(), std::greater<int>());
+    std::printf("%zu\n", sizes.size());
+    for (std::size_t i = 0; i < sizes.size() && i < 3; i++) std::printf(i ? " %d" : "%d", sizes[i]);
+    std::printf("\n");
+}
+=== wrong WA cpp
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+int main() {
+    int n, m;
+    if (std::scanf("%d %d", &n, &m) != 2) return 1;
+    std::vector<std::string> g(n);
+    static char buf[1005];
+    for (auto& row : g) { if (std::scanf("%1004s", buf) != 1) return 1; row = buf; }
+    std::vector<int> sizes;
+    std::vector<std::pair<int, int>> st;
+    for (int r0 = 0; r0 < n; r0++)
+        for (int c0 = 0; c0 < m; c0++) {
+            if (g[r0][c0] != '.') continue;
+            g[r0][c0] = '*';
+            st.push_back({r0, c0});
+            int size = 0;
+            while (!st.empty()) {
+                auto [r, c] = st.back();
+                st.pop_back();
+                size++;
+                for (int dr = -1; dr <= 1; dr++)
+                    for (int dc = -1; dc <= 1; dc++) {
+                        int nr = r + dr, nc = c + dc;
+                        if (nr < 0 || nc < 0 || nr >= n || nc >= m || g[nr][nc] != '.') continue;
+                        g[nr][nc] = '*';
+                        st.push_back({nr, nc});
+                    }
+            }
+            sizes.push_back(size);
+        }
+    std::sort(sizes.begin(), sizes.end(), std::greater<int>());
+    std::printf("%zu\n", sizes.size());
+    for (std::size_t i = 0; i < sizes.size() && i < 3; i++) std::printf(i ? " %d" : "%d", sizes[i]);
+    std::printf("\n");
+}
+=== wrong WA cpp
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+int main() {
+    int n, m;
+    if (std::scanf("%d %d", &n, &m) != 2) return 1;
+    std::vector<std::string> g(n);
+    static char buf[1005];
+    for (auto& row : g) { if (std::scanf("%1004s", buf) != 1) return 1; row = buf; }
+    const int dr[4] = {1, -1, 0, 0}, dc[4] = {0, 0, 1, -1};
+    std::vector<int> sizes;
+    std::vector<std::pair<int, int>> st;
+    for (int r0 = 0; r0 < n; r0++)
+        for (int c0 = 0; c0 < m; c0++) {
+            if (g[r0][c0] != '.') continue;
+            st.push_back({r0, c0});
+            int size = 0;
+            while (!st.empty()) {
+                auto [r, c] = st.back();
+                st.pop_back();
+                if (g[r][c] != '.') continue;
+                g[r][c] = '*';
+                size++;
+                for (int k = 0; k < 4; k++) {
+                    int nr = r + dr[k], nc = c + dc[k];
+                    if (nr < 0 || nc < 0 || nr >= n || nc >= m || g[nr][nc] != '.') continue;
+                    st.push_back({nr, nc});
+                }
+            }
+            sizes.push_back(size);
+        }
+    std::sort(sizes.begin(), sizes.end(), std::greater<int>());
+    std::printf("%zu\n", sizes.size());
+    sizes.resize(3, 0);
+    std::printf("%d %d %d\n", sizes[0], sizes[1], sizes[2]);
+}
+=== mutants
+[["g[nr][nc] = '*';                 // mark when pushed","g[nr][nc] = '.';"],["if (nr < 0 || nc < 0 || nr >= n || nc >= m || g[nr][nc] != '.') continue;","if (nr < 0 || nc < 0 || nr >= n - 1 || nc >= m || g[nr][nc] != '.') continue;"],["const int dr[4] = {1, -1, 0, 0}, dc[4] = {0, 0, 1, -1};","const int dr[4] = {1, -1, 0, 0}, dc[4] = {0, 0, 1, 1};"],["int size = 0;","int size = 1;"],["std::sort(sizes.begin(), sizes.end(), std::greater<int>());","std::sort(sizes.begin(), sizes.end());"],["i < sizes.size() && i < 3","i < sizes.size() && i < 2"]]
+=== hints
+Scan the grid. Every water cell not visited yet starts a new lake: visit all cells of that lake, count them, and mark them so that they are never counted again.
+---
+Recursion is the natural way to visit a lake, but its depth can reach the size of the lake. Use a `std::vector` of cells as an explicit stack: pop a cell, push its unvisited water neighbours.
+---
+Mark a cell as visited when you push it, not when you pop it. Then every cell enters the stack once, and the stack never holds more than `n * m` cells.
+=== editorial
+Each lake is a connected component of water cells under 4-neighbourhood. The scan over the grid starts a search from every water cell that has not been visited; the search marks and counts all cells of that lake. Every cell is visited once, so the total work is `O(nm)`.
+
+The recursive flood fill is correct but its depth equals the length of the longest chain of calls, which for a snake-shaped corridor is the size of the lake: about `5 * 10^5` frames here, far beyond the 8 MB stack (and frames are larger under AddressSanitizer). The reference replaces the call stack with a `std::vector` of coordinates on the heap. Marking cells when they are pushed guarantees that each cell is pushed exactly once; marking on pop also works if popped duplicates are skipped.
+
+Using 8 neighbours merges lakes that only touch diagonally, and the output must not pad missing lakes with zeros.
+=== gen
+const grid = (n, m, p) => Array.from({ length: n }, () => Array.from({ length: m }, () => (r.int(1, 1000) <= p ? '#' : '.')).join(''));
+const fmt = rows => `${rows.length} ${rows[0].length}\n${rows.join('\n')}\n`;
+const snake = (n, m) => {
+    const rows = [];
+    for (let i = 0; i < n; i++) {
+        if (i % 2 === 0) rows.push('.'.repeat(m));
+        else { const gap = (i >> 1) % 2 ? 0 : m - 1; rows.push(Array.from({ length: m }, (_, j) => (j === gap ? '.' : '#')).join('')); }
+    }
+    return rows;
+};
+const spiralish = (n, m) => {
+    const rows = snake(n, m).map(s => s.split(''));
+    for (let i = 0; i < n; i += 4) rows[i][r.int(1, m - 2)] = '#';
+    return rows.map(a => a.join(''));
+};
+const diag = n => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => ((i + j) % 2 ? '#' : '.')).join(''));
+return [
+    fmt(['..#..#', '#.#.##', '..#...', '###.#.']),
+    fmt(['#']),
+    fmt(['.']),
+    fmt(['##', '##']),
+    fmt(['.#', '#.']),
+    fmt(diag(6)),
+    fmt(grid(1, 1000, 300)),
+    fmt(grid(1000, 1, 300)),
+    fmt(grid(30, 40, 450)),
+    fmt(grid(1000, 1000, 0)),
+    fmt(grid(1000, 1000, 400)),
+    fmt(snake(1000, 1000)),
+    fmt(spiralish(999, 1000)),
+    fmt(grid(1000, 1000, 600)),
+];

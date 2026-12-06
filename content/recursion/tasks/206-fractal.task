@@ -1,0 +1,183 @@
+=== meta
+{"id":"fractal","title":"Turning tiles","kg":20,"ch":"12","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+A black and white picture `P(i)` of size `2^i x 2^i` is defined recursively.
+
+- `P(0)` is a single black cell.
+- `P(i)` for `i >= 1` is split into four quadrants of size `2^(i-1) x 2^(i-1)`, each a copy of `P(i-1)`:
+  - the **top-left** quadrant is `P(i-1)` unchanged;
+  - the **top-right** quadrant is `P(i-1)` with all colors inverted;
+  - the **bottom-left** quadrant is `P(i-1)` rotated by 90 degrees **clockwise**;
+  - the **bottom-right** quadrant is `P(i-1)` unchanged.
+
+Rows are numbered from `0` at the top, columns from `0` at the left. Here are `P(1)` and `P(2)` (`#` black, `.` white):
+
+```
+#.      #..#
+##      ##..
+        ###.
+        #.##
+```
+
+Answer `Q` questions: what is the color of the cell in row `r` and column `c` of `P(n)`?
+
+### Input
+
+The first line contains `Q` (`1 <= Q <= 100 000`). Each of the next `Q` lines contains `n`, `r` and `c` (`0 <= n <= 60`, `0 <= r, c < 2^n`).
+
+### Output
+
+For each question print `B` for black or `W` for white.
+
+### Notes
+
+`P(60)` has `2^120` cells. Find the quadrant that contains the cell, translate the coordinates into the coordinates of the corresponding cell of `P(n-1)`, and continue. Rotating an `h x h` picture by 90 degrees clockwise moves the cell from row `x`, column `y` to row `y`, column `h - 1 - x`.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+
+// true if cell (r, c) of P(n) is black
+bool black(int n, unsigned long long r, unsigned long long c) {
+    if (n == 0) return true;
+    unsigned long long h = 1ULL << (n - 1);
+    if (r < h && c < h) return black(n - 1, r, c);
+    if (r < h) return !black(n - 1, r, c - h);
+    if (c < h) return black(n - 1, h - 1 - c, r - h);   // undo the clockwise rotation
+    return black(n - 1, r - h, c - h);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int n;
+        unsigned long long r, c;
+        if (std::scanf("%d %llu %llu", &n, &r, &c) != 3) return 1;
+        std::puts(black(n, r, c) ? "B" : "W");
+    }
+}
+=== wrong TL cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    std::vector<char> cur(1 << 24), nxt(1 << 24);
+    while (q--) {
+        int n;
+        unsigned long long r, c;
+        if (std::scanf("%d %llu %llu", &n, &r, &c) != 3) return 1;
+        if (n > 12) { std::puts("B"); continue; }
+        // build the picture level by level in flat arrays
+        cur[0] = 1;
+        std::size_t h = 1;
+        for (int i = 1; i <= n; i++, h *= 2) {
+            std::size_t w = 2 * h;
+            for (std::size_t x = 0; x < h; x++)
+                for (std::size_t y = 0; y < h; y++) {
+                    char v = cur[x * h + y];
+                    nxt[x * w + y] = v;
+                    nxt[x * w + y + h] = !v;
+                    nxt[(y + h) * w + (h - 1 - x)] = v;
+                    nxt[(x + h) * w + y + h] = v;
+                }
+            cur.swap(nxt);
+        }
+        std::puts(cur[r * h + c] ? "B" : "W");
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+
+bool black(int n, unsigned long long r, unsigned long long c) {
+    if (n == 0) return true;
+    unsigned long long h = 1ULL << (n - 1);
+    if (r < h && c < h) return black(n - 1, r, c);
+    if (r < h) return !black(n - 1, r, c - h);
+    if (c < h) return black(n - 1, c, h - 1 - (r - h));   // rotation undone the wrong way
+    return black(n - 1, r - h, c - h);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int n;
+        unsigned long long r, c;
+        if (std::scanf("%d %llu %llu", &n, &r, &c) != 3) return 1;
+        std::puts(black(n, r, c) ? "B" : "W");
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+
+bool black(int n, unsigned long long r, unsigned long long c) {
+    if (n == 0) return true;
+    unsigned long long h = 1ULL << (n - 1);
+    if (r < h && c < h) return black(n - 1, r, c);
+    if (r < h) return !black(n - 1, r, c - h);
+    if (c < h) return black(n - 1, r - h, c);              // rotation ignored
+    return black(n - 1, r - h, c - h);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int n;
+        unsigned long long r, c;
+        if (std::scanf("%d %llu %llu", &n, &r, &c) != 3) return 1;
+        std::puts(black(n, r, c) ? "B" : "W");
+    }
+}
+=== mutants
+[["if (n == 0) return true;","if (n == 0) return false;"],["if (r < h) return !black(n - 1, r, c - h);","if (r < h) return black(n - 1, r, c - h);"],["if (c < h) return black(n - 1, h - 1 - c, r - h);","if (c < h) return black(n - 1, c, r - h);"],["if (c < h) return black(n - 1, h - 1 - c, r - h);","if (c < h) return !black(n - 1, h - 1 - c, r - h);"],["return black(n - 1, r - h, c - h);","return !black(n - 1, r - h, c - h);"],["unsigned long long h = 1ULL << (n - 1);","unsigned long long h = 1ULL << (n - 1 - (n > 40));"]]
+=== hints
+Let `h = 2^(n-1)`. Comparing `r` and `c` with `h` tells you which quadrant the cell is in. Three quadrants are plain copies of `P(n-1)` (one of them inverted), so you subtract `h` from the coordinates and continue with `n - 1`.
+---
+For the bottom-left quadrant, let `x = r - h` and `y = c` be the coordinates inside it. The rotation sent the cell at row `a`, column `b` of `P(n-1)` to row `b`, column `h - 1 - a`. Solve `x = b`, `y = h - 1 - a` for `a` and `b`.
+---
+The original cell is at row `h - 1 - y`, column `x`. Use 64-bit unsigned integers and `1ULL << (n - 1)`. The recursion is at most `60` levels deep.
+=== editorial
+The picture is never built. For a cell of `P(n)` with `h = 2^(n-1)`:
+
+- top-left: same cell of `P(n-1)`;
+- top-right: inverted cell `(r, c - h)` of `P(n-1)`;
+- bottom-left: inside the quadrant the cell is at `(x, y) = (r - h, c)`. A clockwise rotation moves `(a, b)` to `(b, h - 1 - a)`, so the source cell is `(a, b) = (h - 1 - y, x)`;
+- bottom-right: cell `(r - h, c - h)` of `P(n-1)`.
+
+Each step lowers `n` by one, so a question takes at most `60` steps and `10^5` questions take `6 * 10^6`. The base case `P(0)` is black; inversions along the path flip the result.
+
+Building `P(n)` costs `4^n` per question, which is already `10^7` cells for `n = 12`. Getting the direction of the rotation wrong (or ignoring it) changes the bottom-left quadrant from `P(2)` on.
+=== gen
+const big = n => { if (n <= 30) return BigInt(r.int(0, 2 ** n - 1)); return (BigInt(r.int(0, 2 ** (n - 30) - 1)) << 30n) | BigInt(r.int(0, 2 ** 30 - 1)); };
+const fmt = qs => `${qs.length}\n${qs.map(([n, a, b]) => `${n} ${a} ${b}`).join('\n')}\n`;
+const all = [];
+for (let n = 0; n <= 3; n++) for (let a = 0; a < 2 ** n; a++) for (let b = 0; b < 2 ** n; b++) all.push([n, a, b]);
+const rnd = (c, lo, hi) => Array.from({ length: c }, () => { const n = r.int(lo, hi); return [n, big(n), big(n)]; });
+const corners = [];
+for (const n of [31, 32, 33, 59, 60]) { const m = (1n << BigInt(n)) - 1n, h = 1n << BigInt(n - 1); for (const a of [0n, h - 1n, h, m]) for (const b of [0n, h - 1n, h, m]) corners.push([n, a, b]); }
+return [
+    fmt([[1, 0, 1], [2, 2, 2], [2, 0, 3], [0, 0, 0]]),
+    fmt([[0, 0, 0]]),
+    fmt(all),
+    fmt(rnd(2000, 4, 8)),
+    fmt(rnd(3000, 10, 12)),
+    fmt(corners),
+    fmt(rnd(100000, 0, 60)),
+    fmt(rnd(100000, 55, 60)),
+];

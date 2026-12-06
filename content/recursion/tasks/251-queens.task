@@ -1,0 +1,215 @@
+=== meta
+{"id":"queens","title":"Queens on a damaged board","kg":25,"ch":"08","langs":["c","cpp"],"samples":1,"tl":3000}
+=== text
+Some cells of an `n x n` chessboard are damaged (`#`), the others are fine (`.`). Count the ways to place `n` queens on fine cells so that no two queens attack each other. Queens attack along rows, columns and both diagonals, and **damaged cells do not block attacks**: a damaged cell between two queens on a diagonal does not protect them.
+
+### Input
+
+The first line contains `T` (`1 <= T <= 2`). Each test case starts with a line containing `n` (`1 <= n <= 14`), followed by `n` lines of `n` characters `.` or `#`.
+
+### Output
+
+For each test case print the number of placements.
+
+### Example
+
+```
+2
+4
+....
+....
+....
+....
+4
+.#..
+....
+....
+....
+```
+
+The empty `4 x 4` board has `2` placements. The damaged cell at row `1`, column `2` is used by one of them, so the second answer is `1`.
+
+### Notes
+
+A board with no damaged cells and `n = 14` has `365 596` placements. There is exactly one queen per row, so place them row by row and give up on a branch as soon as a row has no free cell. Keep the attacked columns and diagonals in bitmasks: then the free cells of a row are one expression, and the lowest of them is `x & -x`.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+
+int n;
+unsigned blocked[14];
+unsigned full;
+
+long long place(int row, unsigned cols, unsigned ld, unsigned rd) {
+    if (row == n) return 1;
+    long long total = 0;
+    unsigned free = full & ~(cols | ld | rd | blocked[row]);
+    while (free) {
+        unsigned bit = free & -free;
+        free ^= bit;
+        total += place(row + 1, cols | bit, (ld | bit) << 1, (rd | bit) >> 1);
+    }
+    return total;
+}
+
+int main() {
+    int T;
+    if (std::scanf("%d", &T) != 1) return 1;
+    while (T--) {
+        if (std::scanf("%d", &n) != 1) return 1;
+        static char line[32];
+        for (int r = 0; r < n; r++) {
+            if (std::scanf("%31s", line) != 1) return 1;
+            blocked[r] = 0;
+            for (int c = 0; c < n; c++) if (line[c] == '#') blocked[r] |= 1u << c;
+        }
+        full = (1u << n) - 1;
+        std::printf("%lld\n", place(0, 0, 0, 0));
+    }
+}
+=== wrong TL cpp
+#include <algorithm>
+#include <cstdio>
+#include <numeric>
+#include <vector>
+
+int main() {
+    int T;
+    if (std::scanf("%d", &T) != 1) return 1;
+    while (T--) {
+        int n;
+        if (std::scanf("%d", &n) != 1) return 1;
+        std::vector<std::vector<char>> g(n, std::vector<char>(n));
+        static char line[32];
+        for (int r = 0; r < n; r++) {
+            if (std::scanf("%31s", line) != 1) return 1;
+            for (int c = 0; c < n; c++) g[r][c] = line[c];
+        }
+        // every permutation of columns, checked afterwards
+        std::vector<int> p(n);
+        std::iota(p.begin(), p.end(), 0);
+        long long total = 0;
+        do {
+            bool ok = true;
+            for (int r = 0; r < n && ok; r++) {
+                if (g[r][p[r]] == '#') ok = false;
+                for (int s = 0; s < r && ok; s++)
+                    if (r - s == p[r] - p[s] || r - s == p[s] - p[r]) ok = false;
+            }
+            if (ok) total++;
+        } while (std::next_permutation(p.begin(), p.end()));
+        std::printf("%lld\n", total);
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+
+int n;
+char g[14][32];
+bool col[14], d1[28], d2[28];
+
+// damaged cells treated as walls that stop diagonal attacks
+bool attacked(int r, int c) {
+    if (col[c]) return true;
+    for (int i = r - 1, j = c - 1; i >= 0 && j >= 0; i--, j--) { if (g[i][j] == '#') break; if (g[i][j] == 'Q') return true; }
+    for (int i = r - 1, j = c + 1; i >= 0 && j < n; i--, j++) { if (g[i][j] == '#') break; if (g[i][j] == 'Q') return true; }
+    return false;
+}
+
+long long place(int r) {
+    if (r == n) return 1;
+    long long total = 0;
+    for (int c = 0; c < n; c++) {
+        if (g[r][c] == '#' || attacked(r, c)) continue;
+        g[r][c] = 'Q'; col[c] = true;
+        total += place(r + 1);
+        g[r][c] = '.'; col[c] = false;
+    }
+    return total;
+}
+
+int main() {
+    int T;
+    if (std::scanf("%d", &T) != 1) return 1;
+    while (T--) {
+        if (std::scanf("%d", &n) != 1) return 1;
+        for (int r = 0; r < n; r++) if (std::scanf("%31s", g[r]) != 1) return 1;
+        std::printf("%lld\n", place(0));
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+
+int n;
+unsigned blocked[14];
+unsigned full;
+
+long long place(int row, unsigned cols, unsigned ld, unsigned rd) {
+    if (row == n) return 1;
+    long long total = 0;
+    unsigned free = full & ~(cols | ld | rd | blocked[row]);
+    while (free) {
+        unsigned bit = free & -free;
+        free ^= bit;
+        total += place(row + 1, cols | bit, (ld | bit) << 1, (rd | bit) << 1);
+    }
+    return total;
+}
+
+int main() {
+    int T;
+    if (std::scanf("%d", &T) != 1) return 1;
+    while (T--) {
+        if (std::scanf("%d", &n) != 1) return 1;
+        static char line[32];
+        for (int r = 0; r < n; r++) {
+            if (std::scanf("%31s", line) != 1) return 1;
+            blocked[r] = 0;
+            for (int c = 0; c < n; c++) if (line[c] == '#') blocked[r] |= 1u << c;
+        }
+        full = (1u << n) - 1;
+        std::printf("%lld\n", place(0, 0, 0, 0));
+    }
+}
+=== mutants
+[["if (row == n) return 1;","if (row == n - 1) return 1;"],["unsigned free = full & ~(cols | ld | rd | blocked[row]);","unsigned free = full & ~(cols | ld | rd);"],["total += place(row + 1, cols | bit, (ld | bit) << 1, (rd | bit) >> 1);","total += place(row + 1, cols | bit, ld << 1, (rd | bit) >> 1);"],["total += place(row + 1, cols | bit, (ld | bit) << 1, (rd | bit) >> 1);","total += place(row + 1, cols | bit, (ld | bit) << 1, rd >> 1);"],["full = (1u << n) - 1;","full = (1u << n) - 2;"],["if (line[c] == '#') blocked[r] |= 1u << c;","if (line[c] == '#') blocked[r] |= 1u << ((c + 1) % n);"]]
+=== hints
+Every row holds exactly one queen. Recurse over rows and, in each row, try every column that is not damaged and not attacked by the queens above.
+---
+Keep three bitmasks: attacked columns, attacked diagonals going down-right, attacked diagonals going down-left. Moving to the next row shifts the two diagonal masks by one bit in opposite directions. The free cells of the row are `full & ~(cols | ld | rd | damaged[row])`.
+---
+Pass the masks by value; then there is nothing to undo. Take the lowest free bit with `free & -free`, remove it from `free`, recurse. Damaged cells only remove cells from the choice; they never stop the diagonal masks.
+=== editorial
+Backtracking row by row. The state after placing queens in rows `0..row-1` is three bitmasks: occupied columns, and the columns attacked in the current row along the two diagonal directions. When moving to the next row a down-right diagonal moves one column right and a down-left diagonal one column left, so the masks are shifted by one in opposite directions. Damaged cells are removed from the candidates of their row only; since they do not block attacks, they never touch the masks.
+
+The masks fit in machine words and are passed by value, so there is no undo step, and `free & -free` iterates over the candidates directly. For an empty `14 x 14` board the search visits about `2.7 * 10^7` nodes. Checking all `14!` permutations is `8.7 * 10^10` permutations. Treating damaged cells as walls on the diagonals gives more placements than the correct count.
+=== gen
+const board = (n, p) => Array.from({ length: n }, () => Array.from({ length: n }, () => (r.int(1, 1000) <= p ? '#' : '.')).join(''));
+const t = bs => `${bs.length}\n${bs.map(b => `${b.length}\n${b.join('\n')}`).join('\n')}\n`;
+const all = n => Array.from({ length: n }, () => '.'.repeat(n));
+const diag = n => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j && i > 0 && i < n - 1 ? '#' : '.')).join(''));
+return [
+    t([all(4), ['.#..', '....', '....', '....']]),
+    t([['.']]),
+    t([['#']]),
+    t([all(2), all(3)]),
+    t([diag(8), board(8, 100)]),
+    t([board(10, 50), board(11, 150)]),
+    t([diag(12), board(13, 30)]),
+    t([all(14)]),
+    t([board(14, 20), all(13)]),
+    t([board(14, 5), board(14, 60)]),
+];

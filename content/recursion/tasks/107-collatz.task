@@ -1,0 +1,153 @@
+=== meta
+{"id":"collatz","title":"Longest hailstone","kg":10,"ch":"09","langs":["c","cpp"],"samples":1,"tl":3000}
+=== text
+Take a positive integer `x` and repeat: if `x` is even, replace it with `x / 2`; if it is odd and not `1`, replace it with `3x + 1`. Stop when `x` becomes `1`. The **length** of the start value is the number of values in this sequence, counting the start and the final `1`.
+
+For example, `6 -> 3 -> 10 -> 5 -> 16 -> 8 -> 4 -> 2 -> 1` has length `9`, and the length of `1` is `1`. For every start value up to the limits of this problem the sequence reaches `1`.
+
+Answer `Q` questions: among the start values `1, 2, ..., N`, which one has the greatest length? If several have the same greatest length, choose the smallest of them.
+
+### Input
+
+The first line contains `Q` (`1 <= Q <= 100 000`). Each of the next `Q` lines contains `N` (`1 <= N <= 3 000 000`).
+
+### Output
+
+For each question print the best start value and its length, separated by a space.
+
+### Notes
+
+- Intermediate values grow far beyond `2^31` (the sequence of `159487` climbs above `1.7 * 10^10`): use a 64-bit type for them.
+- Recomputing all sequences for each question is too slow. The length of `x` is `1` plus the length of the next value, and once a sequence drops below its start value, that length is already known.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    const int LIM = 3000000;
+    std::vector<int> len(LIM + 1, 0);
+    len[1] = 1;
+    for (int x = 2; x <= LIM; x++) {
+        long long y = x;
+        int steps = 0;
+        while (y >= x) { y = y % 2 ? 3 * y + 1 : y / 2; steps++; }   // until a known value
+        len[x] = steps + len[y];
+    }
+    std::vector<int> best(LIM + 1, 1);
+    for (int x = 2; x <= LIM; x++) best[x] = len[x] > len[best[x - 1]] ? x : best[x - 1];
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int n;
+        if (std::scanf("%d", &n) != 1) return 1;
+        std::printf("%d %d\n", best[n], len[best[n]]);
+    }
+}
+=== wrong TL cpp
+#include <cstdio>
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int n;
+        if (std::scanf("%d", &n) != 1) return 1;
+        int arg = 1, best = 1;
+        for (int x = 1; x <= n; x++) {
+            long long y = x;
+            int l = 1;
+            while (y != 1) { y = y % 2 ? 3 * y + 1 : y / 2; l++; }
+            if (l > best) { best = l; arg = x; }
+        }
+        std::printf("%d %d\n", arg, best);
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    const int LIM = 3000000;
+    std::vector<int> len(LIM + 1, 0);
+    len[1] = 1;
+    for (int x = 2; x <= LIM; x++) {
+        long long y = x;
+        int steps = 0;
+        while (y >= x) { y = y % 2 ? 3 * y + 1 : y / 2; steps++; }
+        len[x] = steps + len[y];
+    }
+    std::vector<int> best(LIM + 1, 1);
+    for (int x = 2; x <= LIM; x++) best[x] = len[x] >= len[best[x - 1]] ? x : best[x - 1];
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int n;
+        if (std::scanf("%d", &n) != 1) return 1;
+        std::printf("%d %d\n", best[n], len[best[n]]);
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <vector>
+
+int main() {
+    const int LIM = 3000000;
+    std::vector<int> len(LIM + 1, 0);
+    len[1] = 1;
+    for (int x = 2; x <= LIM; x++) {
+        long long y = x;
+        int steps = 0;
+        while (y >= x) { y = y % 2 ? 3 * y + 1 : y / 2; steps++; }
+        len[x] = steps + len[y];
+    }
+    std::vector<int> best(LIM + 1, 1);
+    for (int x = 2; x <= LIM; x++) best[x] = len[x] > len[best[x - 1]] ? x : best[x - 1];
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int n;
+        if (std::scanf("%d", &n) != 1) return 1;
+        std::printf("%d %d\n", best[n], len[best[n]] - 1);
+    }
+}
+=== mutants
+[["len[1] = 1;","len[1] = 0;"],["while (y >= x)","while (y > x)"],["len[x] = steps + len[y];","len[x] = steps + len[y] + 1;"],["best[x] = len[x] > len[best[x - 1]] ? x : best[x - 1];","best[x] = len[x] >= len[best[x - 1]] ? x : best[x - 1];"],["std::printf(\"%d %d\\n\", best[n], len[best[n]]);","std::printf(\"%d %d\\n\", best[n], len[n]);"],["y = y % 2 ? 3 * y + 1 : y / 2;","y = y % 2 ? 3 * y - 1 : y / 2;"]]
+=== hints
+`len(x) = 1 + len(next(x))` with `len(1) = 1`. If you store `len` for every value up to `3 * 10^6`, each value is computed once.
+---
+Values above the limit cannot be stored in the array, but you do not need them: follow the sequence from `x` only until it drops below `x`, where the length is already known. Use a 64-bit type for the sequence.
+---
+After all lengths are known, a prefix maximum answers each question in `O(1)`: `best[n]` is `n` if `len(n)` is strictly greater than `len(best[n - 1])`, else `best[n - 1]`.
+=== editorial
+The length satisfies the recursion `len(x) = 1 + len(next(x))`, `len(1) = 1`, so memoization applies: compute `len` once for every `x` up to `3 * 10^6` and store it. Many next values are larger than the limit, so instead of recursing into them the reference follows the sequence from `x` until it first falls below `x` and adds the stored length of that value. On average this takes only a handful of steps per `x`.
+
+Then `best[n]`, the smallest start value with the greatest length among `1..n`, is a prefix maximum that keeps the earlier index on ties (strict `>`). Each question is answered by a lookup.
+
+Recomputing every sequence from scratch for each question costs about `3 * 10^8` steps per question. The sequences climb above `2^31`, so a 32-bit `int` for `y` overflows.
+=== gen
+const fmt = xs => `${xs.length}\n${xs.join('\n')}\n`;
+return [
+    fmt([1, 6, 10, 27, 1000]),
+    fmt([1]),
+    fmt([3000000]),
+    fmt(Array.from({ length: 100 }, (_, i) => i + 1)),
+    fmt([2, 3, 7, 9, 97, 871, 6171, 77031, 837799, 2999999, 3000000, 159487, 159486]),
+    fmt(Array.from({ length: 1000 }, () => r.int(1, 1000))),
+    fmt(Array.from({ length: 50000 }, () => r.int(1, 3000000))),
+    fmt(Array.from({ length: 100000 }, () => r.int(2900000, 3000000))),
+    fmt(Array.from({ length: 100000 }, () => r.int(1, 3000000))),
+];

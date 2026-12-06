@@ -1,0 +1,184 @@
+=== meta
+{"id":"nested","title":"Weighted nested list","kg":10,"ch":"11","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+A nested list is written in the usual bracket notation: a list is `[`, then zero or more elements separated by commas, then `]`. An element is either an integer or another list. There are no spaces. For example:
+
+```
+[1,[2,-3],[[4]],[]]
+```
+
+The outermost list has **depth 1**, a list directly inside it has depth 2, and so on. An integer has the depth of the list that directly contains it.
+
+Print two numbers:
+
+1. the **weighted sum**: the sum of every integer multiplied by its depth;
+2. the **maximum depth** of any list, including empty lists.
+
+For the example the weighted sum is `1*1 + 2*2 + (-3)*2 + 4*3 = 11` and the maximum depth is `3`.
+
+### Input
+
+One line with the nested list, at most `1 000 000` characters long. It is always well formed. Every integer is written in decimal, possibly with a leading `-`, and its absolute value is at most `10^9`. The nesting depth is at most `2000`.
+
+### Output
+
+Print the weighted sum and the maximum depth separated by a space.
+
+### Notes
+
+The weighted sum can exceed `2^31` and needs a 64-bit type. A solution that recounts the brackets in front of each integer to find its depth is quadratic and too slow for a long input: one pass over the string is enough.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <string>
+
+std::string s;
+std::size_t pos = 0;
+int maxDepth = 0;
+
+// parses the list that starts at s[pos] == '[' and has the given depth; returns its weighted sum
+long long parse_list(int depth) {
+    if (depth > maxDepth) maxDepth = depth;
+    pos++;                                       // '['
+    long long sum = 0;
+    while (s[pos] != ']') {
+        if (s[pos] == ',') { pos++; continue; }
+        if (s[pos] == '[') { sum += parse_list(depth + 1); continue; }
+        bool neg = s[pos] == '-';
+        if (neg) pos++;
+        long long v = 0;
+        while (s[pos] >= '0' && s[pos] <= '9') v = v * 10 + (s[pos++] - '0');
+        sum += (neg ? -v : v) * depth;
+    }
+    pos++;                                       // ']'
+    return sum;
+}
+
+int main() {
+    std::cin >> s;
+    long long sum = parse_list(1);
+    std::cout << sum << ' ' << maxDepth << '\n';
+}
+=== wrong TL cpp
+#include <iostream>
+#include <string>
+
+int main() {
+    std::string s;
+    std::cin >> s;
+    long long sum = 0;
+    int best = 0, d = 0;
+    for (char ch : s) { if (ch == '[') d++; if (ch == ']') d--; if (d > best) best = d; }
+    for (std::size_t i = 0; i < s.size(); ) {
+        if (s[i] == '-' || (s[i] >= '0' && s[i] <= '9')) {
+            int depth = 0;
+            for (std::size_t j = 0; j < i; j++) depth += s[j] == '[' ? 1 : s[j] == ']' ? -1 : 0;
+            bool neg = s[i] == '-';
+            if (neg) i++;
+            long long v = 0;
+            while (i < s.size() && s[i] >= '0' && s[i] <= '9') v = v * 10 + (s[i++] - '0');
+            sum += (neg ? -v : v) * depth;
+        } else i++;
+    }
+    std::cout << sum << ' ' << best << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+
+int main() {
+    std::string s;
+    std::cin >> s;
+    long long sum = 0;
+    int depth = 0, best = 0;
+    for (std::size_t i = 0; i < s.size(); ) {
+        if (s[i] == '[') { depth++; i++; }
+        else if (s[i] == ']') { depth--; i++; }
+        else if (s[i] == ',') i++;
+        else {
+            bool neg = s[i] == '-';
+            if (neg) i++;
+            long long v = 0;
+            while (s[i] >= '0' && s[i] <= '9') v = v * 10 + (s[i++] - '0');
+            sum += (neg ? -v : v) * depth;
+            if (depth > best) best = depth;   // only lists that hold a number
+        }
+    }
+    std::cout << sum << ' ' << best << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+
+int main() {
+    std::string s;
+    std::cin >> s;
+    long long sum = 0;
+    int depth = 0, best = 0;
+    for (std::size_t i = 0; i < s.size(); ) {
+        if (s[i] == '[') { depth++; if (depth > best) best = depth; i++; }
+        else if (s[i] == ']') { depth--; i++; }
+        else if (s[i] == ',') i++;
+        else {
+            long long v = 0;
+            if (s[i] == '-') i++;
+            while (s[i] >= '0' && s[i] <= '9') v = v * 10 + (s[i++] - '0');
+            sum += v * depth;
+        }
+    }
+    std::cout << sum << ' ' << best << '\n';
+}
+=== mutants
+[["if (depth > maxDepth) maxDepth = depth;","if (depth > maxDepth && s[pos + 1] != ']') maxDepth = depth;"],["sum += parse_list(depth + 1);","sum += parse_list(depth);"],["sum += (neg ? -v : v) * depth;","sum += (neg ? -v : v);"],["long long sum = parse_list(1);","long long sum = parse_list(0);"],["v = v * 10 + (s[pos++] - '0');","v = v * 10 + (s[pos++] - '1');"],["bool neg = s[pos] == '-';","bool neg = false;"]]
+=== hints
+Think of a function `parse_list(depth)` that reads one list starting at `[`, calls itself for every inner list with `depth + 1`, and returns the weighted sum of everything inside.
+---
+Keep the current position in a variable shared by all calls, so that each character is read exactly once. Update the maximum depth on entry to every list, also an empty one.
+---
+Equivalently, scan the string once with a counter: `[` increases the depth, `]` decreases it, and a number is multiplied by the current counter.
+=== editorial
+The grammar is recursive: `list = '[' [element {',' element}] ']'`, `element = integer | list`. A function `parse_list(depth)` consumes one list and returns the weighted sum of its contents, calling itself with `depth + 1` for nested lists. The position in the string is shared, so every character is read once and the whole parse is `O(L)` for a string of length `L`. The recursion is at most `2000` levels deep, which is safe.
+
+The maximum depth is updated when a list is entered, so empty lists such as `[[[]]]` count. A solution that only looks at depths where integers appear gets `1` there instead of `3`.
+
+The same result comes from a single loop with a depth counter, which is what the recursion does implicitly with its call stack. The quadratic approach recounts the prefix for every integer: with half a million integers that is about `10^11` steps.
+=== gen
+const build = (L, maxD) => {
+    const out = ['['];
+    let len = 1, depth = 1, needComma = false;
+    while (len < L) {
+        const x = r.int(1, 100);
+        if (x <= 25 && depth < maxD) { const t = (needComma ? ',' : '') + '['; out.push(t); len += t.length; depth++; needComma = false; }
+        else if (x <= 45 && depth > 1) { out.push(']'); len++; depth--; needComma = true; }
+        else { const v = r.pick([r.int(-9, 9), r.int(-1000000000, 1000000000), r.int(0, 100)]); const t = (needComma ? ',' : '') + v; out.push(t); len += t.length; needComma = true; }
+    }
+    out.push(']'.repeat(depth));
+    return out.join('');
+};
+const deep = (d, inner) => '['.repeat(d) + inner + ']'.repeat(d);
+return [
+    '[1,[2,-3],[[4]],[]]\n',
+    '[]\n',
+    '[-1000000000]\n',
+    '[[[[]]]]\n',
+    deep(2000, '1000000000') + '\n',
+    '[' + Array.from({ length: 50 }, () => deep(r.int(1, 30), '')).join(',') + ']\n',
+    build(200, 6) + '\n',
+    build(5000, 50) + '\n',
+    '[' + Array.from({ length: 30000 }, () => '[[[[1000000000]]],[-1000000000]]').join(',') + ']\n',
+    deep(1000, Array.from({ length: 90000 }, () => '1000000000').join(',')) + '\n',
+    build(990000, 2000) + '\n',
+];

@@ -1,0 +1,267 @@
+=== meta
+{"id":"ksplit","title":"Equal teams","kg":15,"ch":"08","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+There are `n` players with positive strengths `w_1, ..., w_n`. They must be divided into exactly `k` teams so that every player is in exactly one team and all teams have the **same total strength**. Teams are not numbered: two divisions are the same if they consist of the same groups of players.
+
+Count the different divisions. Players are distinct even if their strengths are equal.
+
+### Input
+
+The first line contains `T` (`1 <= T <= 5`), the number of test cases. Each test case consists of a line with `n` and `k` (`1 <= k <= n <= 16`) and a line with `n` integers `w_i` (`1 <= w_i <= 10^6`).
+
+### Output
+
+For each test case print the number of divisions on its own line. It fits in a signed 64-bit integer.
+
+### Example
+
+Input:
+
+```
+3
+4 2
+1 2 3 4
+4 3
+1 1 1 1
+6 3
+2 2 2 2 2 2
+```
+
+Output:
+
+```
+1
+0
+15
+```
+
+In the first case the only division is `{1, 4}, {2, 3}`. In the third every team gets two of the six players: `5 * 3 * 1 = 15` ways.
+
+### Notes
+
+Trying every way to give each player a team number takes up to `16^16` steps. Count divisions directly: the team of the first player who is not placed yet is some group of the remaining players with the right total strength, and the rest is a smaller problem of the same kind that depends only on the set of remaining players.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+#include <vector>
+
+int n, k, full;
+long long target;
+std::vector<long long> sum;          // sum[mask] = total strength of the players in mask
+std::vector<std::vector<int>> groups; // groups[i] = masks with sum == target whose lowest player is i
+std::vector<long long> memo;
+
+// number of ways to divide the players in `rest` into teams of strength target
+long long ways(int rest) {
+    if (rest == 0) return 1;
+    long long& res = memo[rest];
+    if (res != -1) return res;
+    int low = __builtin_ctz(rest);
+    res = 0;
+    for (int g : groups[low])
+        if ((g & rest) == g) res += ways(rest ^ g);
+    return res;
+}
+
+int main() {
+    int T;
+    if (std::scanf("%d", &T) != 1) return 1;
+    while (T--) {
+        if (std::scanf("%d %d", &n, &k) != 2) return 1;
+        std::vector<long long> w(n);
+        long long total = 0;
+        for (auto& x : w) { if (std::scanf("%lld", &x) != 1) return 1; total += x; }
+        if (total % k != 0) { std::printf("0\n"); continue; }
+        target = total / k;
+        full = (1 << n) - 1;
+        sum.assign(1 << n, 0);
+        groups.assign(n, {});
+        for (int mask = 1; mask <= full; mask++) {
+            int low = __builtin_ctz(mask);
+            sum[mask] = sum[mask & (mask - 1)] + w[low];
+            if (sum[mask] == target) groups[low].push_back(mask);
+        }
+        memo.assign(1 << n, -1);
+        std::printf("%lld\n", ways(full));
+    }
+}
+=== wrong TL cpp
+#include <cstdio>
+#include <vector>
+
+int n, k;
+std::vector<long long> w, load;
+long long target, found;
+
+void assign(int i) {
+    if (i == n) {
+        for (long long x : load) if (x != target) return;
+        found++;
+        return;
+    }
+    for (int t = 0; t < k; t++) {
+        load[t] += w[i];
+        assign(i + 1);
+        load[t] -= w[i];
+    }
+}
+
+int main() {
+    int T;
+    if (std::scanf("%d", &T) != 1) return 1;
+    while (T--) {
+        if (std::scanf("%d %d", &n, &k) != 2) return 1;
+        w.assign(n, 0);
+        long long total = 0;
+        for (auto& x : w) { if (std::scanf("%lld", &x) != 1) return 1; total += x; }
+        if (total % k != 0) { std::printf("0\n"); continue; }
+        target = total / k;
+        load.assign(k, 0);
+        found = 0;
+        assign(0);
+        long long kf = 1;
+        for (int i = 2; i <= k; i++) kf *= i;
+        std::printf("%lld\n", found / kf);
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <vector>
+
+int n, k;
+long long target;
+std::vector<long long> sum, memo;
+std::vector<int> good;
+
+long long ways(int rest) {
+    if (rest == 0) return 1;
+    long long& res = memo[rest];
+    if (res != -1) return res;
+    res = 0;
+    for (int g : good)
+        if ((g & rest) == g) res += ways(rest ^ g);
+    return res;
+}
+
+int main() {
+    int T;
+    if (std::scanf("%d", &T) != 1) return 1;
+    while (T--) {
+        if (std::scanf("%d %d", &n, &k) != 2) return 1;
+        std::vector<long long> w(n);
+        long long total = 0;
+        for (auto& x : w) { if (std::scanf("%lld", &x) != 1) return 1; total += x; }
+        if (total % k != 0) { std::printf("0\n"); continue; }
+        target = total / k;
+        sum.assign(1 << n, 0);
+        good.clear();
+        for (int mask = 1; mask < (1 << n); mask++) {
+            int low = __builtin_ctz(mask);
+            sum[mask] = sum[mask & (mask - 1)] + w[low];
+            if (sum[mask] == target) good.push_back(mask);
+        }
+        memo.assign(1 << n, -1);
+        std::printf("%lld\n", ways((1 << n) - 1));
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <vector>
+
+int n, k, full;
+long long target;
+std::vector<long long> sum;
+std::vector<std::vector<int>> groups;
+std::vector<long long> memo;
+
+long long ways(int rest) {
+    if (rest == 0) return 1;
+    long long& res = memo[rest];
+    if (res != -1) return res;
+    int low = __builtin_ctz(rest);
+    res = 0;
+    for (int g : groups[low])
+        if ((g & rest) == g) res += ways(rest ^ g);
+    return res;
+}
+
+int main() {
+    int T;
+    if (std::scanf("%d", &T) != 1) return 1;
+    while (T--) {
+        if (std::scanf("%d %d", &n, &k) != 2) return 1;
+        std::vector<int> w(n);
+        int total = 0;
+        for (auto& x : w) { if (std::scanf("%d", &x) != 1) return 1; total += x; }
+        target = total / k;
+        full = (1 << n) - 1;
+        sum.assign(1 << n, 0);
+        groups.assign(n, {});
+        for (int mask = 1; mask <= full; mask++) {
+            int low = __builtin_ctz(mask);
+            sum[mask] = sum[mask & (mask - 1)] + w[low];
+            if (sum[mask] == target) groups[low].push_back(mask);
+        }
+        memo.assign(1 << n, -1);
+        std::printf("%lld\n", ways(full));
+    }
+}
+=== mutants
+[["if (rest == 0) return 1;","if (rest == 0) return 0;"],["int low = __builtin_ctz(rest);","int low = 31 - __builtin_clz(rest);"],["if ((g & rest) == g) res += ways(rest ^ g);","if ((g & rest) != 0) res += ways(rest & ~g);"],["if (total % k != 0) { std::printf(\"0\\n\"); continue; }","if (total % k != 0 && k > 2) { std::printf(\"0\\n\"); continue; }"],["if (sum[mask] == target) groups[low].push_back(mask);","if (sum[mask] == target && mask != full) groups[low].push_back(mask);"],["sum[mask] = sum[mask & (mask - 1)] + w[low];","sum[mask] = sum[mask & (mask - 1)] + w[low] % 1000;"]]
+=== hints
+Every team must have strength `total / k`, so if `total` is not divisible by `k` the answer is `0`. Precompute the strength of every subset of players (`2^16` subsets).
+---
+To avoid counting the same division several times in different orders, always decide the team of the **lowest-numbered** player still unplaced. Its team is a subset that contains that player, has the target strength, and lies inside the remaining players.
+---
+The number of ways to finish depends only on the set of remaining players, a bitmask: memoize it. The recursion depth is at most `k`.
+=== editorial
+All teams have strength `S = total / k`. Let `ways(rest)` be the number of divisions of the player set `rest` into teams of strength `S`. Teams are unordered, so fix a canonical order: the lowest player in `rest` must be in some team `g` with `sum(g) = S`, `g` a subset of `rest`. Then `ways(rest) = sum over such g of ways(rest \ g)`, with `ways(empty) = 1`. Every division is counted exactly once, because the team of the lowest player is determined by the division. The number of teams is automatically `k`, since each has strength `total / k`.
+
+Subset sums for all `2^n` masks are computed in `O(2^n)` from the mask without its lowest bit. Grouping the masks of strength `S` by their lowest player keeps the loop short. With memoization over `rest` every state is computed once; in practice only few states are reachable. Counting labeled assignments (`k^n` of them) and dividing by `k!` is correct but does not finish, and iterating over all good subsets instead of those containing the lowest player counts each division `k!` times.
+=== gen
+const t = cases => `${cases.length}\n${cases.map(([k, w]) => `${w.length} ${k}\n${w.join(' ')}`).join('\n')}\n`;
+const rnd = (n, k, maxW) => {
+    const w = Array.from({ length: n }, () => r.int(1, maxW));
+    const total = w.reduce((a, b) => a + b, 0), rem = total % k;
+    if (rem) w[0] += k - rem;
+    return [k, w];
+};
+const planted = (n, k, maxW) => {
+    const owner = Array.from({ length: n }, (_, i) => (i < k ? i : r.int(0, k - 1)));
+    const w = new Array(n).fill(0), S = maxW * n;
+    const cnt = new Array(k).fill(0);
+    for (const o of owner) cnt[o]++;
+    const left = new Array(k).fill(S);
+    for (let i = 0; i < n; i++) {
+        const o = owner[i];
+        cnt[o]--;
+        w[i] = cnt[o] === 0 ? left[o] : r.int(1, Math.max(1, Math.floor(left[o] / (cnt[o] + 1))));
+        left[o] -= w[i];
+    }
+    for (let i = n - 1; i > 0; i--) { const j = r.int(0, i); [w[i], w[j]] = [w[j], w[i]]; }
+    return [k, w];
+};
+return [
+    t([[2, [1, 2, 3, 4]], [3, [1, 1, 1, 1]], [3, [2, 2, 2, 2, 2, 2]]]),
+    t([[1, [7]], [2, [1, 1, 1]], [2, [3, 1, 1, 2]]]),
+    t([[1, Array.from({ length: 16 }, () => r.int(1, 1000000))], [16, new Array(16).fill(5)], [16, [1, ...new Array(15).fill(2)]]]),
+    t([[4, new Array(16).fill(1)], [8, new Array(16).fill(3)], [2, new Array(16).fill(1000000)], [5, new Array(15).fill(1)], [2, new Array(16).fill(1)]]),
+    t([[2, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]], [4, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]], [8, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]], [3, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]], [2, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17]]]),
+    t([rnd(8, 2, 10), rnd(10, 3, 5), rnd(12, 4, 4), rnd(16, 2, 3), rnd(16, 4, 2)]),
+    t([planted(16, 4, 100), planted(16, 3, 1000), planted(16, 5, 50), planted(16, 2, 1000000 / 16), planted(15, 6, 20)]),
+    t([planted(16, 8, 6), planted(16, 4, 4), planted(16, 6, 5), planted(16, 7, 3), planted(16, 5, 4)]),
+    t([rnd(16, 4, 3), rnd(16, 8, 2), rnd(16, 2, 2), rnd(16, 4, 1), rnd(16, 3, 2)]),
+];

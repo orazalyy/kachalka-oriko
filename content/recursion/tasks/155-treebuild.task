@@ -1,0 +1,228 @@
+=== meta
+{"id":"treebuild","title":"Tree from two walks","kg":15,"ch":"10","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+A binary tree has `n` nodes with **distinct** integer keys. You are given two walks of the tree:
+
+- **preorder**: the root, then the preorder of the left subtree, then the preorder of the right subtree;
+- **inorder**: the inorder of the left subtree, then the root, then the inorder of the right subtree.
+
+These two walks determine the tree uniquely. Print its **postorder** (left subtree, right subtree, root) and its **height**: the number of nodes on the longest path from the root down to a leaf. The empty tree has height `0`, a single node has height `1`.
+
+### Input
+
+The first line contains `n` (`0 <= n <= 200 000`). The second line contains the preorder, the third line the inorder: `n` distinct integers each, with absolute values at most `10^9`. When `n = 0` both lines are empty.
+
+The height of the tree is at most `3000`.
+
+### Output
+
+On the first line print the postorder, keys separated by spaces (an empty line for `n = 0`). On the second line print the height.
+
+### Example
+
+```
+6
+4 2 1 3 6 7
+1 2 3 4 6 7
+```
+
+The root is `4`; `1 2 3` form its left subtree and `6 7` its right one. The output is `1 3 2 7 6 4` and then `3`.
+
+### Notes
+
+The trees can be long and thin. Searching for each root in the inorder sequence position by position costs up to `n` steps per node, `4 * 10^10` in total. Find positions in `O(1)` instead.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <algorithm>
+#include <cstdio>
+#include <unordered_map>
+#include <vector>
+
+std::vector<int> pre, in, post;
+std::unordered_map<int, int> where;          // key -> index in inorder
+
+// the subtree whose preorder starts at p and whose inorder is in[lo, hi); returns its height
+int build(int p, int lo, int hi) {
+    if (lo >= hi) return 0;
+    int root = pre[p], m = where[root];
+    int hl = build(p + 1, lo, m);
+    int hr = build(p + 1 + (m - lo), m + 1, hi);
+    post.push_back(root);
+    return 1 + std::max(hl, hr);
+}
+
+int main() {
+    int n;
+    if (std::scanf("%d", &n) != 1) return 1;
+    pre.resize(n);
+    in.resize(n);
+    for (auto& x : pre) if (std::scanf("%d", &x) != 1) return 1;
+    for (auto& x : in) if (std::scanf("%d", &x) != 1) return 1;
+    where.reserve(2 * n + 1);
+    for (int i = 0; i < n; i++) where[in[i]] = i;
+    int h = build(0, 0, n);
+    for (int i = 0; i < n; i++) std::printf(i ? " %d" : "%d", post[i]);
+    std::printf("\n%d\n", h);
+}
+=== wrong TL cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+std::vector<int> pre, in, post;
+
+int build(int p, int lo, int hi) {
+    if (lo >= hi) return 0;
+    int root = pre[p];
+    int m = (int)(std::find(in.begin(), in.end(), root) - in.begin());
+    int hl = build(p + 1, lo, m);
+    int hr = build(p + 1 + (m - lo), m + 1, hi);
+    post.push_back(root);
+    return 1 + std::max(hl, hr);
+}
+
+int main() {
+    int n;
+    if (std::scanf("%d", &n) != 1) return 1;
+    pre.resize(n);
+    in.resize(n);
+    for (auto& x : pre) if (std::scanf("%d", &x) != 1) return 1;
+    for (auto& x : in) if (std::scanf("%d", &x) != 1) return 1;
+    int h = build(0, 0, n);
+    for (int i = 0; i < n; i++) std::printf(i ? " %d" : "%d", post[i]);
+    std::printf("\n%d\n", h);
+}
+=== wrong WA cpp
+#include <algorithm>
+#include <cstdio>
+#include <unordered_map>
+#include <vector>
+
+std::vector<int> pre, in, post;
+std::unordered_map<int, int> where;
+
+int build(int p, int lo, int hi) {
+    if (lo >= hi) return -1;
+    int root = pre[p], m = where[root];
+    int hl = build(p + 1, lo, m);
+    int hr = build(p + 1 + (m - lo), m + 1, hi);
+    post.push_back(root);
+    return 1 + std::max(hl, hr);
+}
+
+int main() {
+    int n;
+    if (std::scanf("%d", &n) != 1) return 1;
+    pre.resize(n);
+    in.resize(n);
+    for (auto& x : pre) if (std::scanf("%d", &x) != 1) return 1;
+    for (auto& x : in) if (std::scanf("%d", &x) != 1) return 1;
+    for (int i = 0; i < n; i++) where[in[i]] = i;
+    int h = build(0, 0, n);
+    for (int i = 0; i < n; i++) std::printf(i ? " %d" : "%d", post[i]);
+    std::printf("\n%d\n", h < 0 ? 0 : h);
+}
+=== wrong WA cpp
+#include <algorithm>
+#include <cstdio>
+#include <unordered_map>
+#include <vector>
+
+std::vector<int> pre, in, post;
+std::unordered_map<int, int> where;
+
+int build(int p, int lo, int hi) {
+    if (lo >= hi) return 0;
+    int root = pre[p], m = where[root];
+    int hl = build(p + 1, lo, m);
+    int hr = build(p + 1 + (m - lo), m + 1, hi);
+    post.push_back(root);
+    return 1 + std::max(hl, hr);
+}
+
+int main() {
+    int n;
+    if (std::scanf("%d", &n) != 1) return 1;
+    pre.resize(n);
+    in.resize(n);
+    for (auto& x : pre) if (std::scanf("%d", &x) != 1) return 1;
+    for (auto& x : in) if (std::scanf("%d", &x) != 1) return 1;
+    for (int i = 0; i < n; i++) where[in[i]] = i;
+    int h = build(0, 0, n);
+    std::reverse(post.begin(), post.end());
+    for (int i = 0; i < n; i++) std::printf(i ? " %d" : "%d", post[i]);
+    std::printf("\n%d\n", h);
+}
+=== mutants
+[["int hr = build(p + 1 + (m - lo), m + 1, hi);","int hr = build(p + (m - lo), m + 1, hi);"],["int hl = build(p + 1, lo, m);","int hl = build(p + 1, lo, m - 1);"],["return 1 + std::max(hl, hr);","return 1 + std::min(hl, hr);"],["post.push_back(root);","post.push_back(pre[lo]);"],["if (lo >= hi) return 0;","if (lo >= hi) return 1;"],["int hr = build(p + 1 + (m - lo), m + 1, hi);","int hr = build(p + 1 + (m - lo), m, hi);"]]
+=== hints
+The first key of the preorder is the root. Its position `m` in the inorder splits the inorder into the left subtree (before `m`) and the right subtree (after `m`). The left subtree has `m - lo` nodes, which tells you where its preorder ends.
+---
+Write `build(p, lo, hi)`: the subtree whose preorder starts at index `p` and whose inorder is `in[lo, hi)`. It recurses into both halves, then outputs its root (that is the postorder), and returns its height.
+---
+Store the position of every key in the inorder in a hash map or a sorted array before the recursion. A linear search for each root is quadratic on a chain-shaped tree.
+=== editorial
+In preorder the root comes first; in inorder it separates the two subtrees. If the root sits at index `m` of the inorder range `[lo, hi)`, the left subtree has `m - lo` keys: its preorder is the next `m - lo` keys after the root, and the right subtree's preorder follows. The recursion `build(p, lo, hi)` handles one subtree, recurses into the left and right parts, then appends the root, which produces exactly the postorder. Returning `1 + max(hl, hr)` with `0` for an empty range gives the height in nodes.
+
+With a hash map from key to inorder index, every node costs `O(1)`, so the whole build is `O(n)`. The recursion depth equals the tree height, at most `3000`, which is safe. Searching the root with `std::find` costs `O(n)` per node and `O(n^2)` overall on chain-like trees.
+=== gen
+const make = (n, H, chainBias) => {
+    if (n === 0) return '0\n\n\n';
+    const L = new Int32Array(n).fill(-1), R = new Int32Array(n).fill(-1), D = new Int32Array(n);
+    const open = [0];
+    let last = 0;
+    for (let i = 1; i < n; i++) {
+        let at;
+        for (;;) {
+            const k = r.int(1, 100) <= chainBias ? open.length - 1 : r.int(0, open.length - 1);
+            at = open[k];
+            if (D[at] + 1 >= H || (L[at] !== -1 && R[at] !== -1)) { open[k] = open[open.length - 1]; open.pop(); continue; }
+            break;
+        }
+        const left = L[at] === -1 && (R[at] !== -1 || r.int(0, 1) === 0);
+        if (left) L[at] = i; else R[at] = i;
+        D[i] = D[at] + 1;
+        open.push(i);
+        last = i;
+    }
+    const keys = new Set();
+    while (keys.size < n) keys.add(r.int(-1000000000, 1000000000));
+    const K = [...keys];
+    const pre = [], ino = [];
+    const st = [[0, 0]];
+    while (st.length) {
+        const top = st[st.length - 1];
+        const [v, phase] = top;
+        if (phase === 0) { pre.push(K[v]); top[1] = 1; if (L[v] !== -1) st.push([L[v], 0]); }
+        else if (phase === 1) { ino.push(K[v]); top[1] = 2; if (R[v] !== -1) st.push([R[v], 0]); }
+        else st.pop();
+    }
+    return `${n}\n${pre.join(' ')}\n${ino.join(' ')}\n`;
+};
+return [
+    '6\n4 2 1 3 6 7\n1 2 3 4 6 7\n',
+    '0\n\n\n',
+    '1\n-1000000000\n-1000000000\n',
+    '3\n1 2 3\n3 2 1\n',
+    '3\n1 2 3\n1 2 3\n',
+    make(10, 5, 30),
+    make(1000, 3000, 50),
+    make(3000, 3000, 100),
+    make(200000, 25, 0),
+    make(200000, 3000, 97),
+    make(200000, 3000, 100),
+    make(199999, 3000, 80),
+];

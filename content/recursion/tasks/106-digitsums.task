@@ -1,0 +1,161 @@
+=== meta
+{"id":"digitsums","title":"All the digits up to N","kg":10,"ch":"09","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Write down every integer from `0` to `N` in decimal and add up all the digits you wrote. For example, for `N = 12` the digits are `0, 1, ..., 9, 1, 0, 1, 1, 1, 2`, and their total is `45 + 1 + 2 + 3 = 51`.
+
+Answer `Q` such questions. Because the totals are huge, print each one modulo `1 000 000 007`.
+
+### Input
+
+The first line contains `Q` (`1 <= Q <= 100 000`). Each of the next `Q` lines contains one integer `N` (`0 <= N <= 10^18`).
+
+### Output
+
+For each `N` print one line: the total of the digits of all integers from `0` to `N`, modulo `1 000 000 007`.
+
+### Notes
+
+Going over the numbers one by one is impossible for `N = 10^18`. Split the range by the leading digit of `N`: the numbers below `d * 10^k` form `d` full blocks of `10^k` numbers each, and the total for a full block is easy to compute. What remains is a smaller question of the same kind.
+
+The exact total for `N = 10^18` does not fit in 64 bits, so take remainders as you go.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+
+const long long MOD = 1000000007;
+
+// total of digits of 0..n, modulo MOD
+long long total(unsigned long long n) {
+    if (n < 10) return (long long)(n * (n + 1) / 2);
+    unsigned long long p = 1;
+    int k = 0;
+    while (n / p >= 10) { p *= 10; k++; }           // p = 10^k, n has k + 1 digits
+    unsigned long long lead = n / p, rest = n % p;
+    long long pm = (long long)(p % MOD);
+    // one full block 0 .. 10^k - 1 has digit total 45 * k * 10^(k-1)
+    long long block = 45LL * k % MOD * (long long)((p / 10) % MOD) % MOD;
+    long long res = (long long)(lead % MOD) * block % MOD;                     // lower digits of full blocks
+    res = (res + (long long)(lead * (lead - 1) / 2 % MOD) * pm) % MOD;          // leading digits 0..lead-1
+    res = (res + (long long)(lead % MOD) * (long long)((rest + 1) % MOD)) % MOD; // leading digit of lead*p..n
+    return (res + total(rest)) % MOD;
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        unsigned long long n;
+        if (std::scanf("%llu", &n) != 1) return 1;
+        std::printf("%lld\n", total(n));
+    }
+}
+=== wrong TL cpp
+#include <cstdio>
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        unsigned long long n;
+        if (std::scanf("%llu", &n) != 1) return 1;
+        long long s = 0;
+        for (unsigned long long x = 1; x <= n; x++)
+            for (unsigned long long y = x; y; y /= 10) s = (s + y % 10) % 1000000007;
+        std::printf("%lld\n", s);
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+
+unsigned long long total(unsigned long long n) {
+    if (n < 10) return n * (n + 1) / 2;
+    unsigned long long p = 1;
+    int k = 0;
+    while (n / p >= 10) { p *= 10; k++; }
+    unsigned long long lead = n / p, rest = n % p;
+    unsigned long long block = 45ULL * k * (p / 10);
+    return lead * block + lead * (lead - 1) / 2 * p + lead * (rest + 1) + total(rest);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        unsigned long long n;
+        if (std::scanf("%llu", &n) != 1) return 1;
+        std::printf("%llu\n", total(n) % 1000000007);
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+
+const long long MOD = 1000000007;
+
+long long total(unsigned long long n) {
+    if (n < 10) return (long long)(n * (n + 1) / 2);
+    unsigned long long p = 1;
+    int k = 0;
+    while (n / p >= 10) { p *= 10; k++; }
+    unsigned long long lead = n / p, rest = n % p;
+    long long pm = (long long)(p % MOD);
+    long long block = 45LL * k % MOD * (long long)((p / 10) % MOD) % MOD;
+    long long res = (long long)(lead % MOD) * block % MOD;
+    res = (res + (long long)(lead * (lead - 1) / 2 % MOD) * pm) % MOD;
+    res = (res + (long long)(lead % MOD) * (long long)(rest % MOD)) % MOD;
+    return (res + total(rest)) % MOD;
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        unsigned long long n;
+        if (std::scanf("%llu", &n) != 1) return 1;
+        std::printf("%lld\n", total(n));
+    }
+}
+=== mutants
+[["if (n < 10) return (long long)(n * (n + 1) / 2);","if (n < 10) return (long long)(n * (n - 1) / 2);"],["long long block = 45LL * k % MOD * (long long)((p / 10) % MOD) % MOD;","long long block = 45LL * k % MOD * (long long)(p % MOD) % MOD;"],["(long long)(lead * (lead - 1) / 2 % MOD) * pm","(long long)(lead * (lead + 1) / 2 % MOD) * pm"],["(long long)((rest + 1) % MOD)","(long long)((rest + 2) % MOD)"],["return (res + total(rest)) % MOD;","return (res + total(rest / 10)) % MOD;"],["while (n / p >= 10) { p *= 10; k++; }","while (n / p > 10) { p *= 10; k++; }"]]
+=== hints
+Let `n` have `k + 1` digits, leading digit `d`, and let `rest` be `n` without its leading digit. The numbers `0 .. d * 10^k - 1` are `d` full blocks of `10^k` numbers; the numbers `d * 10^k .. n` all start with `d`.
+---
+In one full block `0 .. 10^k - 1` every one of the `k` lower positions shows each digit `10^(k-1)` times, so the lower digits add up to `45 * k * 10^(k-1)`. The leading digits of the `d` blocks contribute `(0 + 1 + ... + (d - 1)) * 10^k`.
+---
+The tail `d * 10^k .. n` contributes `d * (rest + 1)` for its leading digits plus `total(rest)` for the other digits: a recursive call on a number with fewer digits.
+=== editorial
+Let `n = d * 10^k + rest` with leading digit `d` and `0 <= rest < 10^k`. Split `0 .. n` into three parts:
+
+- the lower `k` digits of the `d` full blocks `t * 10^k .. t * 10^k + 10^k - 1` for `t < d`: each block contributes `45 * k * 10^(k-1)`;
+- the leading digits of those blocks: `(0 + 1 + ... + (d - 1)) * 10^k`;
+- the numbers `d * 10^k .. n`: the leading digit `d` appears `rest + 1` times, and the remaining digits run over `0 .. rest`, which is `total(rest)`.
+
+The recursion removes at least one digit per call, so each query takes at most `19` calls, `O(Q * 19)` in total. All products are taken modulo `10^9 + 7` after reducing each factor, so every product stays below `2^63`. Without the modulo the exact total for `N = 10^18` is about `8 * 10^19` and wraps around in 64-bit arithmetic.
+=== gen
+const big = () => String(BigInt(r.int(0, 999999)) * 1000000000000n + BigInt(r.int(0, 999999999999)));
+const fmt = xs => `${xs.length}\n${xs.join('\n')}\n`;
+const nines = Array.from({ length: 18 }, (_, i) => '9'.repeat(i + 1));
+const tens = Array.from({ length: 19 }, (_, i) => '1' + '0'.repeat(i));
+return [
+    fmt(['12', '0', '9', '100']),
+    fmt(['0']),
+    fmt(['1000000000000000000']),
+    fmt(Array.from({ length: 1000 }, (_, i) => String(i))),
+    fmt([...nines, ...tens, ...tens.map(t => String(BigInt(t) - 1n)), ...tens.map(t => String(BigInt(t) + 1n))]),
+    fmt(Array.from({ length: 2000 }, () => String(r.int(0, 100000)))),
+    fmt(Array.from({ length: 5000 }, () => big())),
+    fmt(Array.from({ length: 100000 }, () => r.pick([big(), String(r.int(0, 999999999))]))),
+    fmt(Array.from({ length: 100000 }, () => '9'.repeat(r.int(15, 18)))),
+];

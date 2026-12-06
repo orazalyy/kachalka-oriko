@@ -1,0 +1,279 @@
+=== meta
+{"id":"kthparens","title":"Bracket dictionary","kg":20,"ch":"09","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+A bracket string of length `2n` is **balanced** if it has `n` opening and `n` closing brackets and no prefix has more `)` than `(`. Sort all balanced strings of length `2n` in dictionary order, where `(` comes before `)`, and number them from `1`. For `n = 3`:
+
+| rank | string |
+|---|---|
+| 1 | `((()))` |
+| 2 | `(()())` |
+| 3 | `(())()` |
+| 4 | `()(())` |
+| 5 | `()()()` |
+
+Answer `Q` queries of two kinds:
+
+- `1 n k`: print the string with rank `k` among balanced strings of length `2n`, or `-1` if there are fewer than `k` of them;
+- `2 s`: `s` is a string of `(` and `)`; print its rank among the balanced strings of its length, or `-1` if `s` is not balanced.
+
+### Input
+
+The first line contains `Q` (`1 <= Q <= 10 000`). Each of the next `Q` lines is a query. In queries of the first kind `1 <= n <= 30` and `1 <= k <= 10^18`. In queries of the second kind `s` has length from `1` to `60`.
+
+### Output
+
+One line per query.
+
+### Notes
+
+There are `3 814 986 502 092 304` balanced strings of length `60`, so you cannot list them. Let `ways(len, open)` be the number of ways to finish a string when `len` characters remain and `open` brackets are open. Knowing `ways`, decide the characters one by one: put `(` if at least `k` completions start with it, otherwise subtract that number from `k` and put `)`.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+#include <cstring>
+
+long long memo[61][62];
+
+// ways to complete a string: len characters left, open brackets currently open
+long long ways(int len, int open) {
+    if (open < 0 || open > len) return 0;
+    if (len == 0) return 1;
+    long long& r = memo[len][open];
+    if (r != -1) return r;
+    return r = ways(len - 1, open + 1) + ways(len - 1, open - 1);
+}
+
+int main() {
+    std::memset(memo, -1, sizeof memo);
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    static char s[128];
+    while (q--) {
+        int type;
+        if (std::scanf("%d", &type) != 1) return 1;
+        if (type == 1) {
+            int n;
+            long long k;
+            if (std::scanf("%d %lld", &n, &k) != 2) return 1;
+            if (k > ways(2 * n, 0)) { std::printf("-1\n"); continue; }
+            int open = 0;
+            for (int i = 0; i < 2 * n; i++) {
+                long long w = ways(2 * n - i - 1, open + 1);
+                if (k <= w) { s[i] = '('; open++; }
+                else { k -= w; s[i] = ')'; open--; }
+            }
+            s[2 * n] = '\0';
+            std::printf("%s\n", s);
+        } else {
+            if (std::scanf("%127s", s) != 1) return 1;
+            int len = (int)std::strlen(s), open = 0;
+            bool ok = true;
+            long long rank = 0;
+            for (int i = 0; i < len && ok; i++) {
+                if (s[i] == '(') open++;
+                else { rank += ways(len - i - 1, open + 1); open--; }
+                if (open < 0) ok = false;
+            }
+            if (!ok || open != 0) std::printf("-1\n");
+            else std::printf("%lld\n", rank + 1);
+        }
+    }
+}
+=== wrong TL cpp
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+long long counter, target;
+std::string found;
+int N;
+
+void gen(std::string& cur, int open, int close) {
+    if (!found.empty()) return;
+    if ((int)cur.size() == 2 * N) { if (++counter == target) found = cur; return; }
+    if (open < N) { cur += '('; gen(cur, open + 1, close); cur.pop_back(); }
+    if (close < open) { cur += ')'; gen(cur, open, close + 1); cur.pop_back(); }
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    static char s[128];
+    while (q--) {
+        int type;
+        if (std::scanf("%d", &type) != 1) return 1;
+        if (type == 1) {
+            long long k;
+            if (std::scanf("%d %lld", &N, &k) != 2) return 1;
+            counter = 0; target = k; found.clear();
+            std::string cur;
+            gen(cur, 0, 0);
+            std::printf("%s\n", found.empty() ? "-1" : found.c_str());
+        } else {
+            if (std::scanf("%127s", s) != 1) return 1;
+            int len = (int)std::strlen(s), bal = 0;
+            bool ok = len % 2 == 0;
+            for (int i = 0; i < len; i++) { bal += s[i] == '(' ? 1 : -1; if (bal < 0) ok = false; }
+            if (!ok || bal != 0) { std::printf("-1\n"); continue; }
+            N = len / 2;
+            long long c = 0;
+            // walk the list until the string appears
+            counter = 0; target = -1; found.clear();
+            std::string want = s, cur;
+            struct W { static void go(std::string& cur, int open, int close, const std::string& want, long long& c, bool& done) {
+                if (done) return;
+                if ((int)cur.size() == 2 * N) { c++; if (cur == want) done = true; return; }
+                if (open < N) { cur += '('; go(cur, open + 1, close, want, c, done); cur.pop_back(); }
+                if (close < open) { cur += ')'; go(cur, open, close + 1, want, c, done); cur.pop_back(); }
+            } };
+            bool done = false;
+            W::go(cur, 0, 0, want, c, done);
+            std::printf("%lld\n", c);
+        }
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <cstring>
+
+long long memo[61][62];
+
+long long ways(int len, int open) {
+    if (open < 0 || open > len) return 0;
+    if (len == 0) return 1;
+    long long& r = memo[len][open];
+    if (r != -1) return r;
+    return r = ways(len - 1, open + 1) + ways(len - 1, open - 1);
+}
+
+int main() {
+    std::memset(memo, -1, sizeof memo);
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    static char s[128];
+    while (q--) {
+        int type;
+        if (std::scanf("%d", &type) != 1) return 1;
+        if (type == 1) {
+            int n;
+            long long k;
+            if (std::scanf("%d %lld", &n, &k) != 2) return 1;
+            if (k > ways(2 * n, 0)) { std::printf("-1\n"); continue; }
+            int open = 0;
+            for (int i = 0; i < 2 * n; i++) {
+                long long w = ways(2 * n - i - 1, open + 1);
+                if (k <= w) { s[i] = '('; open++; }
+                else { k -= w; s[i] = ')'; open--; }
+            }
+            s[2 * n] = '\0';
+            std::printf("%s\n", s);
+        } else {
+            if (std::scanf("%127s", s) != 1) return 1;
+            int len = (int)std::strlen(s), open = 0;
+            long long rank = 0;
+            for (int i = 0; i < len; i++) {
+                if (s[i] == '(') open++;
+                else { rank += ways(len - i - 1, open + 1); open--; }
+            }
+            if (open != 0) std::printf("-1\n");
+            else std::printf("%lld\n", rank + 1);
+        }
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+
+long long ways[61][62];
+
+int main() {
+    // completions counted only by remaining length: Catalan-like guess
+    for (int len = 0; len <= 60; len++)
+        for (int open = 0; open <= 61; open++)
+            ways[len][open] = (open > len) ? 0 : (len == 0 ? 1 : 0);
+    for (int len = 1; len <= 60; len++)
+        for (int open = 0; open <= len; open++)
+            ways[len][open] = ways[len - 1][open + 1] + (open > 0 ? ways[len - 1][open - 1] : 0);
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    static char s[128];
+    while (q--) {
+        int type;
+        if (std::scanf("%d", &type) != 1) return 1;
+        if (type == 1) {
+            int n;
+            long long k;
+            if (std::scanf("%d %lld", &n, &k) != 2) return 1;
+            if (k > ways[2 * n][0]) { std::printf("-1\n"); continue; }
+            int open = 0;
+            for (int i = 0; i < 2 * n; i++) {
+                long long w = ways[2 * n - i - 1][open + 1];
+                if (k < w) { s[i] = '('; open++; }
+                else { k -= w; s[i] = ')'; open--; }
+            }
+            s[2 * n] = '\0';
+            std::printf("%s\n", s);
+        } else {
+            if (std::scanf("%127s", s) != 1) return 1;
+            int len = 0, open = 0;
+            bool ok = true;
+            long long rank = 0;
+            while (s[len]) len++;
+            for (int i = 0; i < len && ok; i++) {
+                if (s[i] == '(') open++;
+                else { rank += ways[len - i - 1][open + 1]; open--; }
+                if (open < 0) ok = false;
+            }
+            if (!ok || open != 0) std::printf("-1\n");
+            else std::printf("%lld\n", rank + 1);
+        }
+    }
+}
+=== mutants
+[["if (open < 0 || open > len) return 0;","if (open < 0) return 0;"],["if (k <= w) { s[i] = '('; open++; }","if (k < w) { s[i] = '('; open++; }"],["else { rank += ways(len - i - 1, open + 1); open--; }","else { rank += ways(len - i - 1, open); open--; }"],["if (k > ways(2 * n, 0)) { std::printf(\"-1\\n\"); continue; }","if (k > ways(2 * n, 0) + 1) { std::printf(\"-1\\n\"); continue; }"],["if (!ok || open != 0) std::printf(\"-1\\n\");","if (!ok) std::printf(\"-1\\n\");"],["else std::printf(\"%lld\\n\", rank + 1);","else std::printf(\"%lld\\n\", rank);"],["long long w = ways(2 * n - i - 1, open + 1);","long long w = ways(2 * n - i, open + 1);"]]
+=== hints
+`ways(len, open)` = number of strings of `len` more characters that, started with `open` unmatched `(`, end balanced without going below zero. It satisfies `ways(len, open) = ways(len - 1, open + 1) + ways(len - 1, open - 1)`, with `ways(0, 0) = 1` and `0` for `open < 0` or `open > len`. There are only `61 * 62` states: memoize.
+---
+To build the `k`-th string, at each position count the completions that put `(` here: `w = ways(remaining - 1, open + 1)`. If `k <= w` the character is `(`; otherwise subtract `w` from `k` and put `)`.
+---
+For the rank, add `ways(remaining - 1, open + 1)` at every position where `s` has `)`: all strings with `(` there come earlier. Check first that `s` is balanced; a string of odd length or with a negative prefix gets `-1`.
+=== editorial
+Counting first, then constructing. The memoized recursion `ways(len, open)` counts completions of a prefix that has `open` unmatched brackets when `len` characters remain: the next character is `(` or `)`, so `ways(len, open) = ways(len - 1, open + 1) + ways(len - 1, open - 1)`, with the obvious base cases. There are at most `61 * 62` states, each computed once; `ways(60, 0)` is the Catalan number `C(30)`.
+
+Strings starting with a given prefix form a contiguous block in dictionary order, and `(` blocks come before `)` blocks. So the `k`-th string is found greedily: at each position, if `k` is within the number of completions after `(`, put `(`; otherwise skip that whole block by subtracting its size and put `)`. The rank is the reverse: at each `)` add the size of the skipped `(` block. Both take `O(length)` per query.
+
+Generating strings one by one costs up to `3.8 * 10^15` steps. A rank computation that does not validate the string, or a `k <= w` written as `k < w`, are the usual mistakes.
+=== gen
+const C = [1n];
+for (let n = 1; n <= 30; n++) C.push(C[n - 1] * 2n * BigInt(2 * n - 1) / BigInt(n + 1));
+const bal = n => { let s = '', open = 0, closeLeft = n, openLeft = n; while (openLeft || closeLeft) { if (openLeft && (open === 0 || r.int(0, 1))) { s += '('; open++; openLeft--; } else { s += ')'; open--; closeLeft--; } } return s; };
+const junk = len => Array.from({ length: len }, () => r.pick(['(', ')'])).join('');
+const rk = n => { const c = C[n]; const x = (BigInt(r.int(0, 2 ** 30)) * BigInt(r.int(1, 2 ** 30)) * BigInt(r.int(1, 2 ** 20)) + BigInt(r.int(0, 2 ** 30))) % c; return x + 1n; };
+const q1 = (n, k) => `1 ${n} ${k}`, q2 = s => `2 ${s}`;
+const fmt = qs => `${qs.length}\n${qs.join('\n')}\n`;
+const small = [];
+for (let n = 1; n <= 4; n++) for (let k = 1n; k <= C[n] + 1n; k++) small.push(q1(n, k));
+small.push(q2('()'), q2(')('), q2('('), q2(')'), q2('(()'), q2('())('), q2('()()()'), q2('((()))'), q2('(())()'));
+const edges = [q1(30, 1n), q1(30, C[30]), q1(30, C[30] + 1n), q1(30, 1000000000000000000n), q1(1, 1n), q1(1, 2n), q2('('.repeat(30) + ')'.repeat(30)), q2('()'.repeat(30)), q2('('.repeat(30) + ')'.repeat(29)), q2(')' + '('.repeat(30) + ')'.repeat(29))];
+const rnd = (c, lo, hi) => Array.from({ length: c }, () => { const n = r.int(lo, hi), t = r.int(0, 4); return t < 2 ? q1(n, rk(n)) : t < 4 ? q2(bal(n)) : q2(junk(r.int(1, 60))); });
+return [
+    fmt([q1(3, 4n), q2('(())()'), q1(2, 3n), q2('())(')]),
+    fmt([q2('()')]),
+    fmt(small),
+    fmt(edges),
+    fmt(rnd(1000, 1, 10)),
+    fmt(rnd(10000, 20, 30)),
+    fmt(rnd(10000, 1, 30)),
+];

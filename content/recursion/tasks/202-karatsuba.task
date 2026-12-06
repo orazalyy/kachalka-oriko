@@ -1,0 +1,224 @@
+=== meta
+{"id":"karatsuba","title":"Long multiplication, faster","kg":20,"ch":"06","langs":["c","cpp"],"samples":1,"tl":4000}
+=== text
+Multiply two non-negative integers `A` and `B` written in decimal and print the product.
+
+### Input
+
+Two lines, one number on each. Each number has from `1` to `200 000` digits and no leading zeros, except for the number `0` itself.
+
+### Output
+
+Print `A * B` in decimal without leading zeros.
+
+### Example
+
+```
+1234
+5678
+```
+
+The answer is `7006652`.
+
+### Notes
+
+Long multiplication as taught at school takes `n^2` digit products: `4 * 10^10` for two numbers of `200 000` digits. Even with groups of four digits per array element it is `2.5 * 10^9` operations, too slow.
+
+Split each number into a high and a low half: `A = A1 * X + A0`, `B = B1 * X + B0`. Then `A * B = A1 B1 X^2 + (A1 B0 + A0 B1) X + A0 B0`, and the middle term equals `(A1 + A0)(B1 + B0) - A1 B1 - A0 B0`. Three half-size products instead of four give about `n^1.585` operations.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+typedef long long ll;
+const int BASE = 10000;
+
+// r[0, 2n) = a[0, n) * b[0, n), coefficients not normalized; tmp needs 4n cells
+void kmul(const ll* a, const ll* b, int n, ll* r, ll* tmp) {
+    if (n <= 32) {
+        for (int i = 0; i < 2 * n; i++) r[i] = 0;
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++) r[i + j] += a[i] * b[j];
+        return;
+    }
+    int h = n / 2;
+    kmul(a, b, h, r, tmp);                       // low * low into r[0, n)
+    kmul(a + h, b + h, h, r + n, tmp);           // high * high into r[n, 2n)
+    ll* as = tmp;
+    ll* bs = tmp + h;
+    ll* mid = tmp + n;
+    for (int i = 0; i < h; i++) { as[i] = a[i] + a[i + h]; bs[i] = b[i] + b[i + h]; }
+    kmul(as, bs, h, mid, tmp + 2 * n);
+    for (int i = 0; i < n; i++) mid[i] -= r[i] + r[n + i];
+    for (int i = 0; i < n; i++) r[h + i] += mid[i];
+}
+
+std::vector<ll> limbs(const std::string& s) {           // lowest limb first
+    std::vector<ll> v;
+    for (int end = (int)s.size(); end > 0; end -= 4) {
+        int start = end >= 4 ? end - 4 : 0;
+        v.push_back(std::stoll(s.substr(start, end - start)));
+    }
+    return v;
+}
+
+int main() {
+    static char buf[200005];
+    std::string sa, sb;
+    if (std::scanf("%200004s", buf) != 1) return 1;
+    sa = buf;
+    if (std::scanf("%200004s", buf) != 1) return 1;
+    sb = buf;
+    std::vector<ll> a = limbs(sa), b = limbs(sb);
+    int n = 1;
+    while (n < (int)a.size() || n < (int)b.size()) n *= 2;
+    a.resize(n, 0);
+    b.resize(n, 0);
+    std::vector<ll> r(2 * n), tmp(4 * n);
+    kmul(a.data(), b.data(), n, r.data(), tmp.data());
+    ll carry = 0;
+    for (int i = 0; i < 2 * n; i++) { r[i] += carry; carry = r[i] / BASE; r[i] %= BASE; }
+    int top = 2 * n - 1;
+    while (top > 0 && r[top] == 0) top--;
+    std::string out = std::to_string(r[top]);
+    char cell[8];
+    for (int i = top - 1; i >= 0; i--) { std::snprintf(cell, sizeof cell, "%04lld", r[i]); out += cell; }
+    std::printf("%s\n", out.c_str());
+}
+=== wrong TL cpp
+#include <cstdio>
+#include <string>
+#include <vector>
+
+typedef long long ll;
+
+std::vector<ll> limbs(const std::string& s) {
+    std::vector<ll> v;
+    for (int end = (int)s.size(); end > 0; end -= 4) {
+        int start = end >= 4 ? end - 4 : 0;
+        v.push_back(std::stoll(s.substr(start, end - start)));
+    }
+    return v;
+}
+
+int main() {
+    static char buf[200005];
+    if (std::scanf("%200004s", buf) != 1) return 1;
+    std::string sa = buf;
+    if (std::scanf("%200004s", buf) != 1) return 1;
+    std::string sb = buf;
+    std::vector<ll> a = limbs(sa), b = limbs(sb), r(a.size() + b.size() + 1, 0);
+    for (std::size_t i = 0; i < a.size(); i++)
+        for (std::size_t j = 0; j < b.size(); j++) r[i + j] += a[i] * b[j];
+    ll carry = 0;
+    for (auto& x : r) { x += carry; carry = x / 10000; x %= 10000; }
+    int top = (int)r.size() - 1;
+    while (top > 0 && r[top] == 0) top--;
+    std::string out = std::to_string(r[top]);
+    char cell[8];
+    for (int i = top - 1; i >= 0; i--) { std::snprintf(cell, sizeof cell, "%04lld", r[i]); out += cell; }
+    std::printf("%s\n", out.c_str());
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <string>
+#include <vector>
+
+typedef long long ll;
+const int BASE = 10000;
+
+void kmul(const ll* a, const ll* b, int n, ll* r, ll* tmp) {
+    if (n <= 32) {
+        for (int i = 0; i < 2 * n; i++) r[i] = 0;
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++) r[i + j] += a[i] * b[j];
+        return;
+    }
+    int h = n / 2;
+    kmul(a, b, h, r, tmp);
+    kmul(a + h, b + h, h, r + n, tmp);
+    ll* as = tmp;
+    ll* bs = tmp + h;
+    ll* mid = tmp + n;
+    for (int i = 0; i < h; i++) { as[i] = a[i] + a[i + h]; bs[i] = b[i] + b[i + h]; }
+    kmul(as, bs, h, mid, tmp + 2 * n);
+    for (int i = 0; i < n; i++) mid[i] -= r[i] + r[n + i];
+    for (int i = 0; i < n; i++) r[h + i] += mid[i];
+}
+
+std::vector<ll> limbs(const std::string& s) {
+    std::vector<ll> v;
+    for (int end = (int)s.size(); end > 0; end -= 4) {
+        int start = end >= 4 ? end - 4 : 0;
+        v.push_back(std::stoll(s.substr(start, end - start)));
+    }
+    return v;
+}
+
+int main() {
+    static char buf[200005];
+    if (std::scanf("%200004s", buf) != 1) return 1;
+    std::string sa = buf;
+    if (std::scanf("%200004s", buf) != 1) return 1;
+    std::string sb = buf;
+    std::vector<ll> a = limbs(sa), b = limbs(sb);
+    int n = 1;
+    while (n < (int)a.size() || n < (int)b.size()) n *= 2;
+    a.resize(n, 0);
+    b.resize(n, 0);
+    std::vector<ll> r(2 * n), tmp(4 * n);
+    kmul(a.data(), b.data(), n, r.data(), tmp.data());
+    ll carry = 0;
+    for (int i = 0; i < 2 * n; i++) { r[i] += carry; carry = r[i] / BASE; r[i] %= BASE; }
+    int top = 2 * n - 1;
+    while (top > 0 && r[top] == 0) top--;
+    std::string out;
+    for (int i = top; i >= 0; i--) out += std::to_string(r[i]);
+    std::printf("%s\n", out.c_str());
+}
+=== mutants
+[["for (int i = 0; i < n; i++) mid[i] -= r[i] + r[n + i];","for (int i = 0; i < n; i++) mid[i] -= r[i];"],["for (int i = 0; i < n; i++) r[h + i] += mid[i];","for (int i = 0; i < n; i++) r[n + i] += mid[i];"],["as[i] = a[i] + a[i + h]; bs[i] = b[i] + b[i + h];","as[i] = a[i] + a[i + h]; bs[i] = b[i];"],["while (top > 0 && r[top] == 0) top--;","while (top > 1 && r[top] == 0) top--;"],["carry = r[i] / BASE; r[i] %= BASE;","carry = r[i] / BASE; r[i] %= BASE + 1;"],["v.push_back(std::stoll(s.substr(start, end - start)));","v.push_back(std::stoll(s.substr(start, 4)));"],["for (int i = 0; i < 2 * n; i++) r[i] = 0;","for (int i = 0; i < 2 * n - 1; i++) r[i] = 0;"]]
+=== hints
+Store each number as an array of groups of 4 decimal digits, lowest group first, padded with zeros to a power of two length. Multiply the arrays as polynomials and propagate carries only at the very end.
+---
+For length `n`, compute `low = a0 * b0` and `high = a1 * b1` recursively, and `mid = (a0 + a1)(b0 + b1) - low - high`. The result is `low + mid * X^(n/2) + high * X^n`. Below about 32 groups, the plain quadratic loop is faster than another recursion level.
+---
+Allocate scratch memory once and pass pointers into it; allocating vectors in every call is slow. When printing, every group except the highest needs exactly four digits, with leading zeros.
+=== editorial
+With `n` groups of four digits and halves `a = a1 X + a0`, `b = b1 X + b0` where `X = 10000^(n/2)`, Karatsuba computes `low = a0 b0`, `high = a1 b1` and `mid = (a0 + a1)(b0 + b1) - low - high = a1 b0 + a0 b1`, then adds `mid` shifted by `n/2` groups. That is `T(n) = 3T(n/2) + O(n) = O(n^log2 3)`. For `200 000` digits, `n = 65 536` groups after padding, and with a quadratic base case of `32` groups the work is about `2 * 10^8` multiply-adds.
+
+The reference keeps all coefficients unnormalized during the recursion: sums of groups grow at most by a factor of two per level, and every coefficient stays far below `2^63`. Carries are propagated once at the end, and every group except the highest is printed with exactly four digits.
+
+The schoolbook product of the group arrays is `2.5 * 10^9` multiplications and does not fit in the time limit.
+=== gen
+const digits = (n, first) => { let s = String(first ?? r.int(1, 9)); for (let i = 1; i < n; i++) s += r.int(0, 9); return s; };
+return [
+    '1234\n5678\n',
+    '0\n0\n',
+    '0\n' + digits(200000) + '\n',
+    '1\n' + digits(200000) + '\n',
+    '9999\n9999\n',
+    '10000\n10000\n',
+    '9'.repeat(1000) + '\n' + '9'.repeat(999) + '\n',
+    digits(150) + '\n' + digits(37) + '\n',
+    '1' + '0'.repeat(199999) + '\n' + '1' + '0'.repeat(199999) + '\n',
+    digits(5000) + '\n' + digits(7000) + '\n',
+    '9'.repeat(200000) + '\n' + '9'.repeat(200000) + '\n',
+    digits(200000) + '\n' + digits(200000) + '\n',
+    digits(131073) + '\n' + digits(3) + '\n',
+];

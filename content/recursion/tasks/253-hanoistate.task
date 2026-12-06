@@ -1,0 +1,208 @@
+=== meta
+{"id":"hanoistate","title":"Where are we in the puzzle?","kg":25,"ch":"04","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+In the towers puzzle there are three pegs `A`, `B`, `C` and `n` disks numbered `1` (smallest) to `n` (largest). At the start all disks are on `A`. A move takes the top disk of one peg and puts it on another peg, never on a smaller disk. The goal is to move all disks to `C`.
+
+The shortest solution is unique and has `2^n - 1` moves: move disks `1..n-1` from `A` to `B` (the shortest way, using `C`), move disk `n` from `A` to `C`, then move disks `1..n-1` from `B` to `C` (using `A`).
+
+Any assignment of disks to pegs is a legal position, because disks on one peg are always stacked by size. You are given a position. Determine after how many moves of the shortest solution it appears (`0` for the start), or report that it never appears.
+
+### Input
+
+The first line contains `T` (`1 <= T <= 10 000`). Each of the next `T` lines contains `n` (`1 <= n <= 60`) and a string of `n` letters `A`, `B` or `C`: the `i`-th letter is the peg of disk `i`.
+
+### Output
+
+For each position print the number of moves, or `-1`.
+
+### Example
+
+```
+4
+2 AA
+2 BC
+3 BCC
+3 CBA
+```
+
+For `n = 2` the positions of the shortest solution are `AA, BA, BC, CC` (the letters give the pegs of disks `1` and `2`), so `AA` appears after `0` moves and `BC` after `2`. For `n = 3` the positions are `AAA, CAA, CBA, BBA, BBC, ABC, ACC, CCC`: `CBA` appears after `2` moves, and `BCC` never appears. The output is:
+
+```
+0
+2
+-1
+2
+```
+
+### Notes
+
+Simulating up to `2^60` moves is impossible. Look at the largest disk first: it moves exactly once. If it is still on the starting peg, the position belongs to the first half of the solution; if it is on the target peg, to the second half; otherwise the position never appears. Then continue with the smaller disks and the pegs they are travelling between.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+
+const char* pos;
+
+// moves of the shortest transfer of disks 1..m from src to dst after which disks 1..m are as in pos; -1 if never
+long long when(int m, char src, char aux, char dst) {
+    if (m == 0) return 0;
+    char peg = pos[m - 1];
+    if (peg == src) return when(m - 1, src, dst, aux);          // still in the first half
+    if (peg == dst) {
+        long long rest = when(m - 1, aux, src, dst);              // second half
+        return rest < 0 ? -1 : (1LL << (m - 1)) + rest;
+    }
+    return -1;                                                    // disk m never stands on aux
+}
+
+int main() {
+    int t;
+    if (std::scanf("%d", &t) != 1) return 1;
+    static char buf[80];
+    while (t--) {
+        int n;
+        if (std::scanf("%d %79s", &n, buf) != 2) return 1;
+        pos = buf;
+        std::printf("%lld\n", when(n, 'A', 'B', 'C'));
+    }
+}
+=== wrong TL cpp
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+int main() {
+    int t;
+    if (std::scanf("%d", &t) != 1) return 1;
+    static char buf[80];
+    while (t--) {
+        int n;
+        if (std::scanf("%d %79s", &n, buf) != 2) return 1;
+        // simulate the shortest solution move by move (iterative form: the smallest disk cycles)
+        std::vector<char> at(n, 'A');
+        std::vector<std::vector<int>> peg(3);
+        for (int d = n; d >= 1; d--) peg[0].push_back(d);
+        auto same = [&] { for (int i = 0; i < n; i++) if (at[i] != buf[i]) return false; return true; };
+        long long moves = 0, total = (1LL << n) - 1, found = same() ? 0 : -1;
+        int dir = n % 2 ? 2 : 1, small = 0;
+        while (found < 0 && moves < total) {
+            if (moves % 2 == 0) {
+                int to = (small + dir) % 3;
+                peg[small].pop_back(); peg[to].push_back(1); at[0] = char('A' + to); small = to;
+            } else {
+                int a = (small + 1) % 3, b = (small + 2) % 3;
+                int ta = peg[a].empty() ? 1 << 30 : peg[a].back(), tb = peg[b].empty() ? 1 << 30 : peg[b].back();
+                if (ta < tb) { peg[a].pop_back(); peg[b].push_back(ta); at[ta - 1] = char('A' + b); }
+                else { peg[b].pop_back(); peg[a].push_back(tb); at[tb - 1] = char('A' + a); }
+            }
+            moves++;
+            if (same()) found = moves;
+        }
+        std::printf("%lld\n", found);
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+
+const char* pos;
+
+long long when(int m, char src, char aux, char dst) {
+    if (m == 0) return 0;
+    char peg = pos[m - 1];
+    if (peg == dst) {
+        long long rest = when(m - 1, aux, src, dst);
+        return rest < 0 ? -1 : (1LL << (m - 1)) + rest;
+    }
+    return when(m - 1, src, dst, aux);         // aux is treated like src
+}
+
+int main() {
+    int t;
+    if (std::scanf("%d", &t) != 1) return 1;
+    static char buf[80];
+    while (t--) {
+        int n;
+        if (std::scanf("%d %79s", &n, buf) != 2) return 1;
+        pos = buf;
+        std::printf("%lld\n", when(n, 'A', 'B', 'C'));
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+
+const char* pos;
+
+long long when(int m, char src, char aux, char dst) {
+    if (m == 0) return 0;
+    char peg = pos[m - 1];
+    if (peg == src) return when(m - 1, src, dst, aux);
+    if (peg == dst) {
+        long long rest = when(m - 1, src, aux, dst);
+        return rest < 0 ? -1 : (1LL << (m - 1)) + rest;
+    }
+    return -1;
+}
+
+int main() {
+    int t;
+    if (std::scanf("%d", &t) != 1) return 1;
+    static char buf[80];
+    while (t--) {
+        int n;
+        if (std::scanf("%d %79s", &n, buf) != 2) return 1;
+        pos = buf;
+        std::printf("%lld\n", when(n, 'A', 'B', 'C'));
+    }
+}
+=== mutants
+[["if (peg == src) return when(m - 1, src, dst, aux);","if (peg == src) return when(m - 1, src, aux, dst);"],["long long rest = when(m - 1, aux, src, dst);","long long rest = when(m - 1, aux, dst, src);"],["return rest < 0 ? -1 : (1LL << (m - 1)) + rest;","return rest < 0 ? -1 : (1LL << m) - 1 + rest;"],["return rest < 0 ? -1 : (1LL << (m - 1)) + rest;","return (1LL << (m - 1)) + rest;"],["return -1;                                                    // disk m","return 0;                                                    // disk m"],["std::printf(\"%lld\\n\", when(n, 'A', 'B', 'C'));","std::printf(\"%lld\\n\", when(n, 'A', 'C', 'B'));"]]
+=== hints
+Moving disks `1..m` from `src` to `dst` via `aux`: during the first `2^(m-1) - 1` moves disk `m` stays on `src` while the smaller disks go from `src` to `aux`; then disk `m` jumps to `dst`; then the smaller disks go from `aux` to `dst`. Disk `m` is never on `aux`.
+---
+So read the peg of the largest disk. On `src`: the answer is the answer for disks `1..m-1` travelling from `src` to `aux` (via `dst`). On `dst`: it is `2^(m-1)` plus the answer for disks `1..m-1` travelling from `aux` to `dst` (via `src`). On `aux`: `-1`.
+---
+The base case is `m = 0` with answer `0`. A `-1` from a smaller level must be passed up. Use `1LL << (m - 1)`.
+=== editorial
+The recursive description of the shortest solution also describes every intermediate position. While disks `1..m` move from `src` to `dst`, disk `m` sits on `src` during the first `2^(m-1)` positions (moves `0 .. 2^(m-1) - 1`), and on `dst` during the remaining ones. In the first half the smaller disks perform the transfer `src -> aux`, in the second half the transfer `aux -> dst`, shifted by `2^(m-1)` moves. Disk `m` never stands on `aux`.
+
+So `when(m, src, aux, dst)` looks at disk `m` only and descends one level: `O(n)` per position, `6 * 10^5` steps for all input. Positions where some disk stands on the "wrong" peg for its level get `-1`; ignoring that case maps them to some unrelated move count. Mixing up the roles of the pegs in the recursive calls (the second half moves from `aux`, not from `src`) gives wrong counts from `n = 2` on. Simulation needs up to `2^60` moves.
+=== gen
+const state = (n, k) => {
+    const out = new Array(n);
+    let src = 'A', aux = 'B', dst = 'C';
+    for (let m = n; m >= 1; m--) {
+        const half = 1n << BigInt(m - 1);
+        if (k < half) { out[m - 1] = src; [aux, dst] = [dst, aux]; }
+        else { out[m - 1] = dst; k -= half; [src, aux] = [aux, src]; }
+    }
+    return out.join('');
+};
+const bigK = n => { const lim = 1n << BigInt(n); const x = n <= 30 ? BigInt(r.int(0, 2 ** n - 1)) : ((BigInt(r.int(0, 2 ** (n - 30) - 1)) << 30n) | BigInt(r.int(0, 2 ** 30 - 1))); return x % lim; };
+const junk = n => Array.from({ length: n }, () => r.pick(['A', 'B', 'C'])).join('');
+const fmt = xs => `${xs.length}\n${xs.map(s => `${s.length} ${s}`).join('\n')}\n`;
+const all = [];
+for (let n = 1; n <= 3; n++) for (let k = 0n; k < 1n << BigInt(n); k++) all.push(state(n, k));
+for (let n = 1; n <= 4; n++) for (let i = 0; i < 3 ** n; i++) { let s = '', x = i; for (let j = 0; j < n; j++) { s += 'ABC'[x % 3]; x = Math.floor(x / 3); } all.push(s); }
+const edges = ['A', 'B', 'C', 'A'.repeat(60), 'C'.repeat(60), 'B'.repeat(60), state(60, (1n << 59n) - 1n), state(60, 1n << 59n), state(60, (1n << 60n) - 2n), state(59, 12345678901234567n)];
+return [
+    fmt(['AA', 'BC', 'BCC', 'CBA']),
+    fmt(['A']),
+    fmt(all),
+    fmt(edges),
+    fmt(Array.from({ length: 2000 }, () => { const n = r.int(1, 25); return r.int(0, 2) ? state(n, bigK(n)) : junk(n); })),
+    fmt(Array.from({ length: 10000 }, () => { const n = r.int(40, 60); return r.int(0, 4) ? state(n, bigK(n)) : junk(n); })),
+    fmt(Array.from({ length: 10000 }, () => { const n = r.int(1, 60); const s = state(n, bigK(n)).split(''); if (r.int(0, 1)) s[r.int(0, n - 1)] = r.pick(['A', 'B', 'C']); return s.join(''); })),
+];

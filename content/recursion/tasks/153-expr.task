@@ -1,0 +1,312 @@
+=== meta
+{"id":"expr","title":"Calculator","kg":15,"ch":"11","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Evaluate an arithmetic expression. It consists of non-negative integer literals, the binary operators `+`, `-`, `*`, `/`, the unary minus, and parentheses. There are no spaces.
+
+The rules are the usual ones:
+
+- `*` and `/` bind tighter than `+` and `-`;
+- binary operators of the same priority are applied **from left to right**: `8-3-2` is `(8-3)-2 = 3`;
+- a unary minus applies to the number, parenthesized expression or other unary minus right after it: `-2*3` is `(-2)*3`, and `2--3` is `2-(-3) = 5`;
+- division **truncates toward zero**, like `/` on integers in C and C++: `-7/2 = -3`.
+
+If any division by zero happens anywhere in the expression, print `ERROR` instead of a value.
+
+### Input
+
+One line with the expression, `1` to `1 000 000` characters long. It is well formed. Literals are at most `10^18`. Parentheses are nested at most `1000` deep. It is guaranteed that every intermediate result (with a division by zero counted as `0`) has absolute value at most `10^18`.
+
+### Output
+
+Print the value of the expression, or `ERROR`.
+
+### Examples
+
+| input | output |
+|---|---|
+| `2+3*4` | `14` |
+| `8-3-2` | `3` |
+| `(1+2)*-(3-7)` | `12` |
+| `-7/2` | `-3` |
+| `5/(3-3)+1` | `ERROR` |
+
+### Notes
+
+Repeatedly finding the innermost pair of parentheses, evaluating it and rewriting the string costs `O(length)` per pair and is too slow for a long input. Read the expression once from left to right with one function per priority level.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <string>
+
+std::string s;
+std::size_t pos = 0;
+bool divByZero = false;
+
+long long expr();
+
+long long factor() {
+    if (s[pos] == '-') { pos++; return -factor(); }
+    if (s[pos] == '(') {
+        pos++;
+        long long v = expr();
+        pos++;                                   // ')'
+        return v;
+    }
+    long long v = 0;
+    while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') v = v * 10 + (s[pos++] - '0');
+    return v;
+}
+
+long long term() {
+    long long v = factor();
+    while (pos < s.size() && (s[pos] == '*' || s[pos] == '/')) {
+        char op = s[pos++];
+        long long r = factor();
+        if (op == '*') v *= r;
+        else if (r == 0) { divByZero = true; v = 0; }
+        else v /= r;
+    }
+    return v;
+}
+
+long long expr() {
+    long long v = term();
+    while (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) {
+        char op = s[pos++];
+        long long r = term();
+        v = op == '+' ? v + r : v - r;
+    }
+    return v;
+}
+
+int main() {
+    std::cin >> s;
+    long long v = expr();
+    if (divByZero) std::cout << "ERROR\n";
+    else std::cout << v << '\n';
+}
+=== wrong TL cpp
+#include <iostream>
+#include <string>
+
+std::string s;
+std::size_t pos = 0;
+bool divByZero = false;
+
+long long expr();
+long long factor() {
+    if (s[pos] == '-') { pos++; return -factor(); }
+    long long v = 0;
+    while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') v = v * 10 + (s[pos++] - '0');
+    return v;
+}
+long long term() {
+    long long v = factor();
+    while (pos < s.size() && (s[pos] == '*' || s[pos] == '/')) {
+        char op = s[pos++];
+        long long r = factor();
+        if (op == '*') v *= r;
+        else if (r == 0) { divByZero = true; v = 0; }
+        else v /= r;
+    }
+    return v;
+}
+long long expr() {
+    long long v = term();
+    while (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) {
+        char op = s[pos++];
+        long long r = term();
+        v = op == '+' ? v + r : v - r;
+    }
+    return v;
+}
+long long flat(const std::string& t) { s = t; pos = 0; return expr(); }
+
+int main() {
+    std::string e;
+    std::cin >> e;
+    for (;;) {
+        std::size_t close = e.find(')');
+        if (close == std::string::npos) break;
+        std::size_t open = e.rfind('(', close);
+        long long v = flat(e.substr(open + 1, close - open - 1));
+        e.replace(open, close - open + 1, std::to_string(v));
+    }
+    long long v = flat(e);
+    if (divByZero) std::cout << "ERROR\n";
+    else std::cout << v << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+
+std::string s;
+std::size_t pos = 0;
+bool divByZero = false;
+
+long long expr();
+
+long long factor() {
+    if (s[pos] == '-') { pos++; return -factor(); }
+    if (s[pos] == '(') { pos++; long long v = expr(); pos++; return v; }
+    long long v = 0;
+    while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') v = v * 10 + (s[pos++] - '0');
+    return v;
+}
+
+long long term() {
+    long long v = factor();
+    if (pos < s.size() && (s[pos] == '*' || s[pos] == '/')) {
+        char op = s[pos++];
+        long long r = term();                    // right to left
+        if (op == '*') return v * r;
+        if (r == 0) { divByZero = true; return 0; }
+        return v / r;
+    }
+    return v;
+}
+
+long long expr() {
+    long long v = term();
+    if (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) {
+        char op = s[pos++];
+        long long r = expr();                    // right to left
+        return op == '+' ? v + r : v - r;
+    }
+    return v;
+}
+
+int main() {
+    std::cin >> s;
+    long long v = expr();
+    if (divByZero) std::cout << "ERROR\n";
+    else std::cout << v << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+
+std::string s;
+std::size_t pos = 0;
+bool divByZero = false;
+
+long long expr();
+
+long long factor() {
+    if (s[pos] == '-') { pos++; return -expr(); }
+    if (s[pos] == '(') { pos++; long long v = expr(); pos++; return v; }
+    long long v = 0;
+    while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9') v = v * 10 + (s[pos++] - '0');
+    return v;
+}
+
+long long term() {
+    long long v = factor();
+    while (pos < s.size() && (s[pos] == '*' || s[pos] == '/')) {
+        char op = s[pos++];
+        long long r = factor();
+        if (op == '*') v *= r;
+        else if (r == 0) { divByZero = true; v = 0; }
+        else v /= r;
+    }
+    return v;
+}
+
+long long expr() {
+    long long v = term();
+    while (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) {
+        char op = s[pos++];
+        long long r = term();
+        v = op == '+' ? v + r : v - r;
+    }
+    return v;
+}
+
+int main() {
+    std::cin >> s;
+    long long v = expr();
+    if (divByZero) std::cout << "ERROR\n";
+    else std::cout << v << '\n';
+}
+=== mutants
+[["if (s[pos] == '-') { pos++; return -factor(); }","if (s[pos] == '-') { pos++; return factor(); }"],["v = op == '+' ? v + r : v - r;","v = op == '+' ? v + r : r - v;"],["else v /= r;","else v = (v - (v % r + r) % r) / r;"],["if (divByZero) std::cout << \"ERROR\\n\";","if (divByZero && v != 0) std::cout << \"ERROR\\n\";"],["while (pos < s.size() && (s[pos] == '*' || s[pos] == '/')) {","while (pos < s.size() && (s[pos] == '*')) {"],["long long r = term();\n        v = op","long long r = factor();\n        v = op"]]
+=== hints
+Write three functions: `expr` handles `+` and `-` between terms, `term` handles `*` and `/` between factors, `factor` handles a number, a parenthesized `expr`, or a unary minus followed by another factor. All of them advance one shared position in the string.
+---
+Left-to-right application comes from loops: `v = term(); while (next is + or -) { op; r = term(); combine }`. Writing `v op expr()` recursively instead groups `8-3-2` as `8-(3-2)`.
+---
+On division by zero remember it in a flag and continue with `0`; after the whole expression is read, print `ERROR` if the flag is set. Integer division in C++ already truncates toward zero.
+=== editorial
+The grammar has one rule per priority level: `expr = term {(+|-) term}`, `term = factor {(*|/) factor}`, `factor = number | '(' expr ')' | '-' factor`. A recursive descent parser implements each rule as a function and shares the position in the string, so every character is read once: `O(L)` time. Recursion happens only on parentheses and unary minus, so the depth is proportional to the nesting (at most `1000` levels times a few frames).
+
+The loops inside `expr` and `term` combine operands from left to right, which makes `-` and `/` left associative. The unary minus belongs to `factor`, so it binds tighter than any binary operator: `-2*3` is `(-2)*3`. Treating it as negating a whole `expr` changes `-1+2` from `1` into `-3`.
+
+Division by zero sets a flag; the evaluation continues with `0` so the rest of the input is still consumed. The quadratic alternative, which repeatedly evaluates the innermost parentheses and rebuilds the string, copies up to `10^6` characters for each of up to `10^5` pairs.
+=== gen
+const LIM = 100000000000000000n;
+const lit = () => BigInt(r.pick([r.int(0, 9), r.int(0, 1000), r.int(0, 1000000000)]));
+const abs = x => x < 0n ? -x : x;
+const wrap = (n, prec) => n.prec < prec ? '(' + n.s + ')' : n.s;
+const build = (size, extra) => {
+    if (size <= 1) {
+        const v = lit();
+        const node = { s: String(v), v, prec: 3 };
+        if (r.int(1, 12) === 1) return { s: '-' + node.s, v: -v, prec: 3 };
+        return node;
+    }
+    const ls = r.int(1, size - 1);
+    const L = build(ls, extra), R = build(size - ls, extra);
+    let op = r.pick(['+', '-', '*', '/', '+', '-']);
+    let v;
+    if (op === '/' && R.v === 0n) op = '-';
+    if (op === '*') { v = L.v * R.v; if (abs(v) > LIM) op = '+'; }
+    if (op === '/') v = R.v === 0n ? 0n : L.v / R.v;
+    if (op === '+') v = L.v + R.v;
+    if (op === '-') v = L.v - R.v;
+    if (abs(v) > LIM) return L;
+    const prec = op === '+' || op === '-' ? 1 : 2;
+    let s = wrap(L, prec) + op + (R.prec <= prec ? '(' + R.s + ')' : R.s);
+    let node = { s, v, prec };
+    if (extra && r.int(1, 20) === 1) node = { s: '(' + s + ')', v, prec: 3 };
+    if (r.int(1, 40) === 1) node = { s: '-' + (node.prec === 3 ? node.s : '(' + node.s + ')'), v: -v, prec: 3 };
+    return node;
+};
+const make = (size, extra) => { let n; do { n = build(size, extra); } while (n.s.length > 1000000); return n.s + '\n'; };
+let chain = '1';
+for (let i = 2; i <= 1000; i++) chain = '(' + chain + (i % 3 ? '+' : '-') + i + ')';
+let chain2 = '7';
+for (let i = 0; i < 999; i++) chain2 = '-(' + chain2 + '*2/3)';
+return [
+    '(1+2)*-(3-7)\n',
+    '0\n',
+    '1000000000000000000\n',
+    '-1000000000000000000\n',
+    '8-3-2\n',
+    '100/7/2*3-50/-8\n',
+    '5/(3-3)+1\n',
+    '2--3*--2\n',
+    '1/0\n',
+    '-(4-2*2)/(0)*7\n',
+    chain + '\n',
+    chain2 + '\n',
+    make(30, true),
+    make(3000, true),
+    make(3000, true).trim() + '-(5/(1-1))\n',
+    Array.from({ length: 120000 }, () => '(' + r.int(0, 99999) + ')').join(r.pick(['+', '-'])) + '\n',
+    Array.from({ length: 120000 }, (_, i) => '(-' + r.int(0, 999) + (i % 2 ? '*' : '/') + r.int(1, 9) + ')').join('+').slice(0, 999990).replace(/[+][^+]*$/, '') + '\n',
+    make(90000, false),
+    make(90000, true),
+];

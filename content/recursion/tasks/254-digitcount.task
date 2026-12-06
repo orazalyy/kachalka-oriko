@@ -1,0 +1,214 @@
+=== meta
+{"id":"digitcount","title":"Numbers with a digit sum","kg":25,"ch":"09","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+Answer `Q` questions. Each question gives `L`, `R`, `S` and `d`: count the integers `x` with `L <= x <= R` whose decimal digits add up to exactly `S` and which are divisible by `d`.
+
+### Input
+
+The first line contains `Q` (`1 <= Q <= 20`). Each of the next `Q` lines contains `L`, `R`, `S`, `d` (`0 <= L <= R <= 10^18`, `0 <= S <= 162`, `1 <= d <= 100`).
+
+### Output
+
+For each question print the count.
+
+### Example
+
+```
+3
+1 100 5 1
+0 1000 10 7
+0 0 0 5
+```
+
+There are `6` numbers up to `100` with digit sum `5` (`5, 14, 23, 32, 41, 50`). Among the numbers up to `1000` with digit sum `10`, `10` are divisible by `7`. The number `0` has digit sum `0` and is divisible by `5`. Output:
+
+```
+6
+10
+1
+```
+
+### Notes
+
+Count `f(N)`, the answer for the range `[0, N]`, and print `f(R) - f(L - 1)`. Build the number digit by digit from the left. While the prefix equals the prefix of `N`, the next digit is limited by the digit of `N`; once it is smaller, the remaining digits are free, and the count then depends only on how many positions remain, which digit sum is still needed, and the remainder of the prefix modulo `d`. Memoize exactly those free states.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+int S, D;
+std::string N;
+long long memo[20][172][100];          // [positions left][digit sum still needed][remainder so far]
+
+long long go(int pos, int need, int rem, bool tight) {
+    if (need < 0) return 0;
+    int left = (int)N.size() - pos;
+    if (need > 9 * left) return 0;
+    if (left == 0) return need == 0 && rem == 0;
+    if (!tight && memo[left][need][rem] != -1) return memo[left][need][rem];
+    int lim = tight ? N[pos] - '0' : 9;
+    long long r = 0;
+    for (int dgt = 0; dgt <= lim; dgt++)
+        r += go(pos + 1, need - dgt, (rem * 10 + dgt) % D, tight && dgt == lim);
+    if (!tight) memo[left][need][rem] = r;
+    return r;
+}
+
+long long upto(long long n) {               // count in [0, n]
+    if (n < 0) return 0;
+    N = std::to_string(n);
+    return go(0, S, 0, true);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        long long L, R;
+        if (std::scanf("%lld %lld %d %d", &L, &R, &S, &D) != 4) return 1;
+        std::memset(memo, -1, sizeof memo);
+        std::printf("%lld\n", upto(R) - upto(L - 1));
+    }
+}
+=== wrong TL cpp
+#include <cstdio>
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        long long L, R;
+        int S, D;
+        if (std::scanf("%lld %lld %d %d", &L, &R, &S, &D) != 4) return 1;
+        long long cnt = 0;
+        for (long long x = L; x <= R; x++) {
+            if (x % D) continue;
+            int s = 0;
+            for (long long y = x; y; y /= 10) s += (int)(y % 10);
+            if (s == S) cnt++;
+        }
+        std::printf("%lld\n", cnt);
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+int S, D;
+std::string N;
+long long memo[20][172][100];
+
+long long go(int pos, int need, int rem, bool tight) {
+    if (need < 0) return 0;
+    int left = (int)N.size() - pos;
+    if (need > 9 * left) return 0;
+    if (left == 0) return need == 0 && rem == 0;
+    if (memo[left][need][rem] != -1) return memo[left][need][rem];   // tight states share the memo
+    int lim = tight ? N[pos] - '0' : 9;
+    long long r = 0;
+    for (int dgt = 0; dgt <= lim; dgt++)
+        r += go(pos + 1, need - dgt, (rem * 10 + dgt) % D, tight && dgt == lim);
+    memo[left][need][rem] = r;
+    return r;
+}
+
+long long upto(long long n) {
+    if (n < 0) return 0;
+    N = std::to_string(n);
+    std::memset(memo, -1, sizeof memo);
+    return go(0, S, 0, true);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        long long L, R;
+        if (std::scanf("%lld %lld %d %d", &L, &R, &S, &D) != 4) return 1;
+        std::printf("%lld\n", upto(R) - upto(L - 1));
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+int S, D;
+std::string N;
+long long memo[20][172][100];
+
+long long go(int pos, int need, int rem, bool tight) {
+    if (need < 0) return 0;
+    int left = (int)N.size() - pos;
+    if (need > 9 * left) return 0;
+    if (left == 0) return need == 0 && rem == 0;
+    if (!tight && memo[left][need][rem] != -1) return memo[left][need][rem];
+    int lim = tight ? N[pos] - '0' : 9;
+    long long r = 0;
+    for (int dgt = 0; dgt <= lim; dgt++)
+        r += go(pos + 1, need - dgt, (rem * 10 + dgt) % D, tight && dgt == lim);
+    if (!tight) memo[left][need][rem] = r;
+    return r;
+}
+
+long long upto(long long n) {
+    N = std::to_string(n);
+    return go(0, S, 0, true);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        long long L, R;
+        if (std::scanf("%lld %lld %d %d", &L, &R, &S, &D) != 4) return 1;
+        std::memset(memo, -1, sizeof memo);
+        std::printf("%lld\n", upto(R) - (L > 0 ? upto(L) : 0));
+    }
+}
+=== mutants
+[["if (left == 0) return need == 0 && rem == 0;","if (left == 0) return need == 0;"],["if (need < 0) return 0;","if (need < 0) return 1;"],["int lim = tight ? N[pos] - '0' : 9;","int lim = tight ? N[pos] - '0' : 8;"],["r += go(pos + 1, need - dgt, (rem * 10 + dgt) % D, tight && dgt == lim);","r += go(pos + 1, need - dgt, (rem + dgt) % D, tight && dgt == lim);"],["r += go(pos + 1, need - dgt, (rem * 10 + dgt) % D, tight && dgt == lim);","r += go(pos + 1, need - dgt, (rem * 10 + dgt) % D, tight);"],["std::printf(\"%lld\\n\", upto(R) - upto(L - 1));","std::printf(\"%lld\\n\", upto(R) - upto(L));"],["if (!tight) memo[left][need][rem] = r;","if (!tight) memo[left][need][(rem + 1) % D] = r;"]]
+=== hints
+Compute `f(N)` = count in `[0, N]` and answer `f(R) - f(L - 1)`, with `f(-1) = 0`. Write `N` as a digit string and choose digits from the left with a recursive function `go(pos, need, rem, tight)`.
+---
+`need` is the digit sum still missing, `rem` is the prefix modulo `d` (appending digit `g` makes it `(rem * 10 + g) mod d`), and `tight` says whether the prefix still equals the prefix of `N`. If `tight`, the next digit is at most the digit of `N`, otherwise at most `9`.
+---
+Memoize only non-tight states, keyed by the number of remaining positions, `need` and `rem`; then the table stays valid for both `f(R)` and `f(L - 1)` within one question. There are about `20 * 163 * 100` states with `10` transitions each. Reset the table when `S` or `d` changes.
+=== editorial
+Digit recursion. A number not exceeding `N` is built from the most significant digit; the state is the number of remaining positions, the digit sum still needed, the remainder of the prefix modulo `d`, and the flag `tight`. Leading zeros are harmless: they add nothing to the digit sum or the remainder, so shorter numbers are counted as numbers with leading zeros.
+
+When the prefix is already smaller than the prefix of `N`, the remaining digits are free and the answer depends only on `(left, need, rem)`. Those states are memoized; tight states form a single path of at most `19` nodes and are never stored. Storing tight states under the same key is the classic bug: a tight state has fewer completions than the free state with the same key, and whichever is computed first poisons the other.
+
+Per question there are at most `20 * 163 * 100` free states with `10` transitions each, pruned by `need <= 9 * left`, so `20` questions fit easily. The range is handled as `f(R) - f(L - 1)`; with `L = 0` the second term is `0`.
+=== gen
+const big = () => BigInt(r.int(0, 999999)) * 1000000000000n + BigInt(r.int(0, 999999999999));
+const line = (L, R, S, d) => `${L} ${R} ${S} ${d}`;
+const fmt = qs => `${qs.length}\n${qs.join('\n')}\n`;
+const pair = () => { let a = big(), b = big(); if (a > b) [a, b] = [b, a]; return [a, b]; };
+const small = [];
+for (let i = 0; i < 20; i++) { const L = r.int(0, 3000), R = L + r.int(0, 3000); small.push(line(L, R, r.int(0, 30), r.int(1, 30))); }
+return [
+    fmt([line(1, 100, 5, 1), line(0, 1000, 10, 7), line(0, 0, 0, 5)]),
+    fmt([line(0, 0, 0, 1)]),
+    fmt([line(0, 0, 1, 1), line(1, 1, 1, 1), line(10, 10, 1, 2), line(0, 9, 9, 3), line(5, 5, 5, 100)]),
+    fmt(small),
+    fmt([line(0, '1000000000000000000', 1, 1), line(0, '1000000000000000000', 162, 1), line(0, '999999999999999999', 162, 1), line('999999999999999999', '1000000000000000000', 1, 1), line(0, '1000000000000000000', 81, 100), line(0, '1000000000000000000', 0, 1), line('123456789012345678', '987654321098765432', 90, 97)]),
+    fmt(Array.from({ length: 20 }, () => { const [a, b] = pair(); return line(a, b, r.int(0, 162), r.int(1, 100)); })),
+    fmt(Array.from({ length: 20 }, () => { const [a, b] = pair(); return line(a, b, r.int(60, 100), r.int(90, 100)); })),
+    fmt(Array.from({ length: 20 }, () => line(0, 1000000000000000000n - BigInt(r.int(0, 1000)), r.int(70, 90), r.int(95, 100)))),
+];

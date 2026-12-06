@@ -1,0 +1,219 @@
+=== meta
+{"id":"gray","title":"Reflected codes","kg":15,"ch":"07","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+The **reflected code list** of `n` bits is defined recursively:
+
+- for `n = 1` the list is `0`, `1`;
+- for `n > 1`, take the list for `n - 1` bits and put `0` in front of every string; then take the same list **in reverse order** and put `1` in front of every string; the result is the first part followed by the second.
+
+For `n = 3` the list is `000, 001, 011, 010, 110, 111, 101, 100`. Neighbouring strings differ in exactly one bit. The list for `n` bits has `2^n` strings, numbered from `0`.
+
+Answer `Q` queries:
+
+- `1 n i`: print string number `i` of the list for `n` bits (`0 <= i < 2^n`);
+- `2 n s`: `s` is a string of `n` characters `0` and `1`; print its number in the list for `n` bits.
+
+### Input
+
+The first line contains `Q` (`1 <= Q <= 100 000`). Each of the next `Q` lines is a query, with `1 <= n <= 62`.
+
+### Output
+
+One line per query: the string for a query of the first kind, the number for a query of the second kind.
+
+### Notes
+
+The lists are far too long to build. Decide the first character from the definition (is `i` in the first half or the second?) and continue with a list of `n - 1` bits, remembering that the second half is reversed. Each query must take `O(n)` steps.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+#include <string>
+
+// string number i of the n-bit list
+void code(int n, unsigned long long i, std::string& out) {
+    if (n == 0) return;
+    unsigned long long half = 1ULL << (n - 1);
+    if (i < half) { out += '0'; code(n - 1, i, out); }
+    else { out += '1'; code(n - 1, 2 * half - 1 - i, out); }   // second half is reversed
+}
+
+// number of string s[pos..] in the list of its length
+unsigned long long rank(const char* s, int n) {
+    if (n == 0) return 0;
+    unsigned long long half = 1ULL << (n - 1);
+    if (s[0] == '0') return rank(s + 1, n - 1);
+    return 2 * half - 1 - rank(s + 1, n - 1);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    static char buf[80];
+    while (q--) {
+        int type, n;
+        if (std::scanf("%d %d", &type, &n) != 2) return 1;
+        if (type == 1) {
+            unsigned long long i;
+            if (std::scanf("%llu", &i) != 1) return 1;
+            std::string out;
+            code(n, i, out);
+            std::printf("%s\n", out.c_str());
+        } else {
+            if (std::scanf("%79s", buf) != 1) return 1;
+            std::printf("%llu\n", rank(buf, n));
+        }
+    }
+}
+=== wrong TL cpp
+#include <cstdio>
+#include <string>
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    static char buf[80];
+    while (q--) {
+        int type, n;
+        if (std::scanf("%d %d", &type, &n) != 2) return 1;
+        if (type == 1) {
+            unsigned long long i;
+            if (std::scanf("%llu", &i) != 1) return 1;
+            unsigned long long g = i ^ (i >> 1);
+            std::string out;
+            for (int b = n - 1; b >= 0; b--) out += char('0' + (g >> b & 1));
+            std::printf("%s\n", out.c_str());
+        } else {
+            if (std::scanf("%79s", buf) != 1) return 1;
+            unsigned long long want = 0;
+            for (int b = 0; b < n; b++) want = want * 2 + (buf[b] - '0');
+            unsigned long long i = 0;
+            while ((i ^ (i >> 1)) != want) i++;      // search along the list
+            std::printf("%llu\n", i);
+        }
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <string>
+
+void code(int n, unsigned long long i, std::string& out) {
+    if (n == 0) return;
+    unsigned long long half = 1ULL << (n - 1);
+    if (i < half) { out += '0'; code(n - 1, i, out); }
+    else { out += '1'; code(n - 1, i - half, out); }
+}
+
+unsigned long long rank(const char* s, int n) {
+    if (n == 0) return 0;
+    unsigned long long half = 1ULL << (n - 1);
+    if (s[0] == '0') return rank(s + 1, n - 1);
+    return half + rank(s + 1, n - 1);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    static char buf[80];
+    while (q--) {
+        int type, n;
+        if (std::scanf("%d %d", &type, &n) != 2) return 1;
+        if (type == 1) {
+            unsigned long long i;
+            if (std::scanf("%llu", &i) != 1) return 1;
+            std::string out;
+            code(n, i, out);
+            std::printf("%s\n", out.c_str());
+        } else {
+            if (std::scanf("%79s", buf) != 1) return 1;
+            std::printf("%llu\n", rank(buf, n));
+        }
+    }
+}
+=== wrong RE cpp
+#include <cstdio>
+#include <string>
+
+void code(int n, long long i, std::string& out) {
+    if (n == 0) return;
+    long long half = 1 << (n - 1);
+    if (i < half) { out += '0'; code(n - 1, i, out); }
+    else { out += '1'; code(n - 1, 2 * half - 1 - i, out); }
+}
+
+long long rank(const char* s, int n) {
+    if (n == 0) return 0;
+    long long half = 1 << (n - 1);
+    if (s[0] == '0') return rank(s + 1, n - 1);
+    return 2 * half - 1 - rank(s + 1, n - 1);
+}
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    static char buf[80];
+    while (q--) {
+        int type, n;
+        if (std::scanf("%d %d", &type, &n) != 2) return 1;
+        if (type == 1) {
+            long long i;
+            if (std::scanf("%lld", &i) != 1) return 1;
+            std::string out;
+            code(n, i, out);
+            std::printf("%s\n", out.c_str());
+        } else {
+            if (std::scanf("%79s", buf) != 1) return 1;
+            std::printf("%lld\n", rank(buf, n));
+        }
+    }
+}
+=== mutants
+[["code(n - 1, 2 * half - 1 - i, out);","code(n - 1, 2 * half - i, out);"],["code(n - 1, 2 * half - 1 - i, out);","code(n - 1, i - half, out);"],["if (i < half)","if (i <= half)"],["return 2 * half - 1 - rank(s + 1, n - 1);","return half + rank(s + 1, n - 1);"],["if (s[0] == '0') return rank(s + 1, n - 1);","if (s[0] == '0') return rank(s + 1, n - 1) + 1;"],["if (i < half) { out += '0';","if (i < half) { out += '1';"]]
+=== hints
+The first half of the `n`-bit list (numbers `0 .. 2^(n-1) - 1`) starts with `0` and continues with the `(n-1)`-bit list in normal order. The second half starts with `1` and continues with the `(n-1)`-bit list in reverse order.
+---
+In a reversed list of length `L`, position `j` holds the element that had position `L - 1 - j`. So for `i >= half` the rest of the string is element `2 * half - 1 - i` of the `(n-1)`-bit list.
+---
+For the reverse query: if the string starts with `0`, the number equals the number of the rest; if it starts with `1`, it equals `2^n - 1` minus the number of the rest. Use `1ULL << k` for powers of two.
+=== editorial
+Let `half = 2^(n-1)`. By definition, element `i < half` of the `n`-bit list is `0` followed by element `i` of the `(n-1)`-bit list, and element `i >= half` is `1` followed by element `2 * half - 1 - i` of the `(n-1)`-bit list, because the second half is the reversed shorter list. One character is decided per call: `O(n)` per query.
+
+The inverse runs the same recursion backwards: a leading `0` keeps the number of the rest, a leading `1` maps rest number `j` to `2^n - 1 - j`.
+
+This list is the binary reflected Gray code: element `i` is `i XOR (i >> 1)`, and the inverse is a prefix XOR of the bits. Treating the second half as a normal copy (`i - half`) gives plain binary numbers, which is wrong from the third string of `n = 2` on. Searching the list for the reverse query takes up to `2^62` steps.
+=== gen
+const big = n => { if (n <= 30) return BigInt(r.int(0, 2 ** n - 1)); const hi = BigInt(r.int(0, 2 ** (n - 30) - 1)); return (hi << 30n) | BigInt(r.int(0, 2 ** 30 - 1)); };
+const bits = n => Array.from({ length: n }, () => r.int(0, 1)).join('');
+const q1 = (n, i) => `1 ${n} ${i}`, q2 = s => `2 ${s.length} ${s}`;
+const fmt = qs => `${qs.length}\n${qs.join('\n')}\n`;
+const small = [];
+for (let n = 1; n <= 4; n++) for (let i = 0; i < 2 ** n; i++) small.push(q1(n, i), q2(i.toString(2).padStart(n, '0')));
+const edges = [q1(1, 0), q1(1, 1), q2('0'), q2('1')];
+for (const n of [31, 32, 33, 61, 62]) {
+    const len = 1n << BigInt(n), half = len / 2n;
+    for (const i of [0n, half - 1n, half, len - 1n]) edges.push(q1(n, i));
+    edges.push(q2('1' + '0'.repeat(n - 1)), q2('1'.repeat(n)), q2('0'.repeat(n)), q2('0' + '1'.repeat(n - 1)));
+}
+const rnd = (c, lo, hi) => Array.from({ length: c }, () => { const n = r.int(lo, hi); return r.int(0, 1) ? q1(n, big(n)) : q2(bits(n)); });
+return [
+    fmt([q1(3, 3), q1(3, 7), q2('110'), q2('100')]),
+    fmt([q2('0')]),
+    fmt([q2('1'.repeat(62))]),
+    fmt(small),
+    fmt(edges),
+    fmt(rnd(1000, 1, 20)),
+    fmt(rnd(5000, 40, 62)),
+    fmt(rnd(100000, 1, 62)),
+];

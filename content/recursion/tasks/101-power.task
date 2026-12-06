@@ -1,0 +1,139 @@
+=== meta
+{"id":"power","title":"Power modulo m","kg":10,"ch":"06","langs":["c","cpp"],"tl":2000}
+=== text
+Implement the function
+
+```c
+uint64_t power_mod(uint64_t a, uint64_t b, uint64_t m);
+```
+
+declared in `power.h`. It returns `a^b mod m`, the remainder of `a` raised to the power `b` divided by `m`.
+
+- `0 <= a <= 10^18`, `0 <= b <= 10^18`, `1 <= m <= 10^9`.
+- `a^0` is `1` for every `a`, including `a = 0`, so the result for `b = 0` is `1 mod m`. In particular, for `m = 1` every result is `0`.
+
+The grader calls your function up to `200 000` times and prints the results. Your file must not contain `main`.
+
+### Limits
+
+`b` can be `10^18`, so multiplying `a` by itself `b` times is far too slow: each call must take `O(log b)` multiplications.
+
+`a` itself can be close to `10^18`, so `a * a` does not fit in 64 bits. A product of two numbers that are both smaller than `m <= 10^9` is smaller than `10^18` and does fit.
+
+### Example
+
+| call | result |
+|---|---|
+| `power_mod(2, 10, 1000)` | `24` |
+| `power_mod(7, 0, 5)` | `1` |
+| `power_mod(0, 0, 1)` | `0` |
+| `power_mod(10^18, 2, 13)` | `9` |
+=== header power.h
+#ifndef POWER_H
+#define POWER_H
+#include <stdint.h>
+uint64_t power_mod(uint64_t a, uint64_t b, uint64_t m);
+#endif
+=== starter c
+#include "power.h"
+
+uint64_t power_mod(uint64_t a, uint64_t b, uint64_t m) {
+
+    return 0;
+}
+=== starter cpp
+#include "power.h"
+
+uint64_t power_mod(uint64_t a, uint64_t b, uint64_t m) {
+
+    return 0;
+}
+=== grader
+#include "power.h"
+#ifdef __cplusplus
+#include "solution.cpp"
+#else
+#include "solution.c"
+#endif
+#include <stdio.h>
+
+int main(void) {
+    int q;
+    if (scanf("%d", &q) != 1) return 1;
+    for (int i = 0; i < q; i++) {
+        unsigned long long a, b, m;
+        if (scanf("%llu %llu %llu", &a, &b, &m) != 3) return 1;
+        printf("%llu\n", (unsigned long long)power_mod(a, b, m));
+    }
+    return 0;
+}
+=== solution c
+#include "power.h"
+
+uint64_t power_mod(uint64_t a, uint64_t b, uint64_t m) {
+    if (b == 0) return 1 % m;
+    uint64_t half = power_mod(a, b / 2, m);
+    uint64_t r = half * half % m;
+    if (b % 2 == 1) r = r * (a % m) % m;
+    return r;
+}
+=== wrong TL c
+#include "power.h"
+
+uint64_t power_mod(uint64_t a, uint64_t b, uint64_t m) {
+    uint64_t r = 1 % m;
+    a %= m;
+    for (uint64_t i = 0; i < b; i++) r = r * a % m;
+    return r;
+}
+=== wrong WA c
+#include "power.h"
+
+uint64_t power_mod(uint64_t a, uint64_t b, uint64_t m) {
+    if (b == 0) return 1 % m;
+    uint64_t half = power_mod(a, b / 2, m);
+    uint64_t r = half * half % m;
+    if (b % 2 == 1) r = r * a % m;
+    return r;
+}
+=== wrong WA cpp
+#include "power.h"
+
+uint64_t power_mod(uint64_t a, uint64_t b, uint64_t m) {
+    if (b == 0) return 1;
+    uint64_t half = power_mod(a, b / 2, m);
+    uint64_t r = half * half % m;
+    if (b % 2 == 1) r = r * (a % m) % m;
+    return r;
+}
+=== mutants
+[["return 1 % m;","return 1;"],["r = r * (a % m) % m;","r = r * a % m;"],["if (b % 2 == 1)","if (b % 2 == 0)"],["power_mod(a, b / 2, m)","power_mod(a % m, b / 3, m)"],["uint64_t r = half * half % m;","uint64_t r = half * half;"],["if (b == 0) return 1 % m;","if (b <= 1) return 1 % m;"]]
+=== hints
+`a^b = (a^(b/2))^2` when `b` is even, and `a^b = a * (a^(b/2))^2` when `b` is odd (with `b/2` rounded down). Each step halves `b`.
+---
+Compute `power_mod(a, b / 2, m)` once and store it. Calling it twice makes the algorithm linear in `b` again.
+---
+Reduce `a` modulo `m` before multiplying: `a` can be `10^18`, and `10^18 * 10^9` overflows 64 bits. And `b = 0` must give `1 % m`, not `1`.
+=== editorial
+Fast exponentiation by squaring: `power_mod(a, b, m)` computes `h = power_mod(a, b / 2, m)` once, squares it modulo `m`, and multiplies by `a mod m` once more if `b` is odd. The base case `b = 0` returns `1 % m`, which is `0` when `m = 1`.
+
+The exponent halves at every level, so the recursion is at most `60` levels deep and each call does `O(log b)` multiplications. All intermediate values are below `m <= 10^9` before a multiplication, so every product is below `10^18` and fits in `uint64_t`.
+
+The two classic bugs are multiplying by the raw `a` (which overflows when `a` is close to `10^18`) and returning `1` for `b = 0` (wrong for `m = 1`). Calling the recursion twice instead of storing `h` gives `T(b) = 2T(b/2) + O(1) = O(b)` and times out.
+=== gen
+const line = (a, b, m) => `${a} ${b} ${m}`;
+const big = () => String(BigInt(r.int(1, 999999)) * 1000000000000n + BigInt(r.int(0, 999999999999)));
+const fmt = qs => `${qs.length}\n${qs.join('\n')}\n`;
+const out = [];
+out.push(fmt([line(2, 10, 1000), line(7, 0, 5), line(0, 0, 1), line('1000000000000000000', 2, 13)]));
+out.push(fmt([line(0, 0, 1), line(5, 0, 1), line(5, 3, 1), line(0, 5, 7), line(0, 0, 7), line(1, '1000000000000000000', 1000000000)]));
+out.push(fmt([line('1000000000000000000', '1000000000000000000', 1000000000), line('999999999999999999', '999999999999999999', 999999937), line(1000000000, 1, 1000000000)]));
+const small = [];
+for (let a = 0; a <= 6; a++) for (let b = 0; b <= 6; b++) for (const m of [1, 2, 3, 7, 10]) small.push(line(a, b, m));
+out.push(fmt(small));
+const mix = n => Array.from({ length: n }, () => line(r.pick([big(), r.int(0, 1000), r.int(0, 1000000000)]), r.pick([big(), r.int(0, 100)]), r.pick([r.int(1, 1000000000), 1000000007 - 7, r.int(1, 10)])));
+out.push(fmt(mix(1000)));
+out.push(fmt(Array.from({ length: 5000 }, () => line(big(), big(), r.int(999000000, 1000000000)))));
+out.push(fmt(mix(100000)));
+out.push(fmt(Array.from({ length: 200000 }, () => line(big(), big(), r.int(1, 1000000000)))));
+return out;

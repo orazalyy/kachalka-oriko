@@ -1,0 +1,241 @@
+=== meta
+{"id":"combos","title":"Cheap baskets","kg":15,"ch":"07","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+A shop sells `n` items with different prices. You want to buy exactly `k` different items and spend at most `S` in total. List every such basket.
+
+Write each basket as its prices in increasing order. Print the baskets in **lexicographic order** of these sequences (compare the first prices, then the second ones, and so on), and after them print the number of baskets.
+
+### Input
+
+The first line contains `n`, `k` and `S` (`1 <= k <= n <= 40`, `1 <= S <= 10^9`). The second line contains `n` **distinct** prices `p_i` (`1 <= p_i <= 10^6`) in arbitrary order.
+
+It is guaranteed that there are at most `50 000` baskets.
+
+### Output
+
+Print each basket on its own line, the prices separated by single spaces. On the last line print the number of baskets (it can be `0`).
+
+### Example
+
+Input:
+
+```
+5 2 7
+4 1 6 2 3
+```
+
+Output:
+
+```
+1 2
+1 3
+1 4
+1 6
+2 3
+2 4
+3 4
+7
+```
+
+### Notes
+
+There are `2^40` subsets of `40` items, so you cannot look at all of them. Build baskets item by item in increasing price order and stop exploring as soon as even the cheapest way to finish the basket costs more than `S`. Then every branch you enter leads to at least one basket.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+int n, k;
+long long S;
+std::vector<long long> p, pre;     // pre[i] = p[0] + ... + p[i-1]
+std::vector<int> cur;
+long long found = 0;
+
+void go(int start, long long spent) {
+    int need = k - (int)cur.size();
+    if (need == 0) {
+        for (std::size_t i = 0; i < cur.size(); i++) std::printf(i ? " %lld" : "%lld", p[cur[i]]);
+        std::printf("\n");
+        found++;
+        return;
+    }
+    for (int v = start; v + need <= n; v++) {
+        // the cheapest completion takes p[v .. v+need-1]
+        if (spent + pre[v + need] - pre[v] > S) break;
+        cur.push_back(v);
+        go(v + 1, spent + p[v]);
+        cur.pop_back();
+    }
+}
+
+int main() {
+    if (std::scanf("%d %d %lld", &n, &k, &S) != 3) return 1;
+    p.resize(n);
+    for (auto& x : p) if (std::scanf("%lld", &x) != 1) return 1;
+    std::sort(p.begin(), p.end());
+    pre.assign(n + 1, 0);
+    for (int i = 0; i < n; i++) pre[i + 1] = pre[i] + p[i];
+    go(0, 0);
+    std::printf("%lld\n", found);
+}
+=== wrong TL cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+int main() {
+    int n, k;
+    long long S;
+    if (std::scanf("%d %d %lld", &n, &k, &S) != 3) return 1;
+    std::vector<long long> p(n);
+    for (auto& x : p) if (std::scanf("%lld", &x) != 1) return 1;
+    std::sort(p.begin(), p.end());
+    // every mask with k bits, in lexicographic order of the chosen prices
+    std::vector<std::vector<int>> baskets;
+    for (unsigned long long mask = 0; mask < (1ULL << n); mask++) {
+        if (__builtin_popcountll(mask) != k) continue;
+        long long s = 0;
+        std::vector<int> b;
+        for (int i = 0; i < n; i++) if (mask >> i & 1) { s += p[i]; b.push_back(i); }
+        if (s <= S) baskets.push_back(b);
+    }
+    std::sort(baskets.begin(), baskets.end());
+    for (auto& b : baskets) {
+        for (std::size_t i = 0; i < b.size(); i++) std::printf(i ? " %lld" : "%lld", p[b[i]]);
+        std::printf("\n");
+    }
+    std::printf("%zu\n", baskets.size());
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <vector>
+
+int n, k;
+long long S;
+std::vector<long long> p;
+std::vector<int> cur;
+long long found = 0;
+
+void go(int start, long long spent) {
+    if ((int)cur.size() == k) {
+        for (std::size_t i = 0; i < cur.size(); i++) std::printf(i ? " %lld" : "%lld", p[cur[i]]);
+        std::printf("\n");
+        found++;
+        return;
+    }
+    for (int v = start; v < n; v++) {
+        if (spent + p[v] > S) continue;
+        cur.push_back(v);
+        go(v + 1, spent + p[v]);
+        cur.pop_back();
+    }
+}
+
+int main() {
+    if (std::scanf("%d %d %lld", &n, &k, &S) != 3) return 1;
+    p.resize(n);
+    for (auto& x : p) if (std::scanf("%lld", &x) != 1) return 1;
+    go(0, 0);
+    std::printf("%lld\n", found);
+}
+=== wrong TL cpp
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+int n, k;
+long long S;
+std::vector<long long> p;
+std::vector<int> cur;
+long long found = 0;
+
+void go(int start, long long spent) {
+    if ((int)cur.size() == k) {
+        if (spent > S) return;
+        for (std::size_t i = 0; i < cur.size(); i++) std::printf(i ? " %lld" : "%lld", p[cur[i]]);
+        std::printf("\n");
+        found++;
+        return;
+    }
+    for (int v = start; v < n; v++) {
+        cur.push_back(v);
+        go(v + 1, spent + p[v]);
+        cur.pop_back();
+    }
+}
+
+int main() {
+    if (std::scanf("%d %d %lld", &n, &k, &S) != 3) return 1;
+    p.resize(n);
+    for (auto& x : p) if (std::scanf("%lld", &x) != 1) return 1;
+    std::sort(p.begin(), p.end());
+    go(0, 0);
+    std::printf("%lld\n", found);
+}
+=== mutants
+[["if (spent + pre[v + need] - pre[v] > S) break;","if (spent + pre[v + need] - pre[v] >= S) break;"],["for (int v = start; v + need <= n; v++)","for (int v = start; v + need < n; v++)"],["go(v + 1, spent + p[v]);","go(v, spent + p[v]);"],["std::sort(p.begin(), p.end());","std::sort(p.begin(), p.end() - 1);"],["for (int i = 0; i < n; i++) pre[i + 1] = pre[i] + p[i];","for (int i = 0; i < n; i++) pre[i + 1] = pre[i] + p[i] / 2;"],["if (need == 0) {","if (need <= 1) {"]]
+=== hints
+Sort the prices. Then a basket in increasing order is a sequence of increasing indices, and choosing indices in increasing order with smaller ones tried first produces the baskets in lexicographic order.
+---
+When `need` items are still missing and the next one is chosen at index `v`, the cheapest way to finish costs `p[v] + p[v+1] + ... + p[v+need-1]`. Prefix sums give it in `O(1)`.
+---
+If that cheapest completion exceeds the budget, no larger `v` can work either, so `break` out of the loop. Then every call you make leads to at least one basket.
+=== editorial
+After sorting, the recursion picks indices in increasing order: `go(start, spent)` tries every `v >= start` as the next item. Trying smaller `v` first prints the baskets in lexicographic order.
+
+The pruning: with `need` items still to choose, starting at `v`, the cheapest completion is the block `p[v..v+need-1]`, whose sum comes from prefix sums. If `spent` plus that block exceeds `S`, then every larger `v` is even more expensive, so the loop stops. Conversely, if the block fits, the branch contains at least one basket. So the number of calls is at most `k` times the number of baskets, and the running time is proportional to the output.
+
+Without pruning, the recursion visits all `C(40, k)` combinations (about `1.4 * 10^11` for `k = 20`), and enumerating bitmasks visits `2^40`. Skipping only items that alone exceed the budget, without sorting, also breaks the order of the output.
+=== gen
+const make = (n, k, maxP, frac) => {
+    const set = new Set();
+    while (set.size < n) set.add(r.int(1, maxP));
+    const p = [...set];
+    const s = [...p].sort((a, b) => a - b);
+    const lo = s.slice(0, k).reduce((a, b) => a + b, 0), hi = s.slice(n - k).reduce((a, b) => a + b, 0);
+    let S = Math.max(1, Math.floor(lo + (hi - lo) * frac));
+    const count = (S, cap) => {
+        let c = 0;
+        const go = (start, need, spent) => {
+            if (c > cap) return;
+            if (need === 0) { c++; return; }
+            for (let v = start; v + need <= n; v++) {
+                let low = spent; for (let j = v; j < v + need; j++) low += s[j];
+                if (low > S) break;
+                go(v + 1, need - 1, spent + s[v]);
+            }
+        };
+        go(0, k, 0);
+        return c;
+    };
+    while (count(S, 50000) > 50000) S = Math.floor(lo + (S - lo) * 0.8);
+    return `${n} ${k} ${S}\n${p.join(' ')}\n`;
+};
+return [
+    '5 2 7\n4 1 6 2 3\n',
+    '1 1 1\n1\n',
+    '1 1 1\n2\n',
+    '3 3 6\n3 1 2\n',
+    '40 1 1000000000\n' + Array.from({ length: 40 }, (_, i) => 1000000 - i * 7).join(' ') + '\n',
+    '40 20 1\n' + Array.from({ length: 40 }, (_, i) => i + 1).join(' ') + '\n',
+    make(10, 4, 50, 0.6),
+    make(40, 20, 1000000, 0.0005),
+    make(40, 3, 1000000, 0.2),
+    make(40, 30, 100, 0.05),
+    make(40, 10, 1000000, 0.02),
+    make(40, 20, 40, 0.15),
+];

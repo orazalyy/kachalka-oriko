@@ -1,0 +1,239 @@
+=== meta
+{"id":"kthperm","title":"Permutation by number","kg":15,"ch":"07","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+List all permutations of the numbers `1, 2, ..., n` in lexicographic order and number them from `1`. For `n = 3` the list is:
+
+| rank | permutation |
+|---|---|
+| 1 | `1 2 3` |
+| 2 | `1 3 2` |
+| 3 | `2 1 3` |
+| 4 | `2 3 1` |
+| 5 | `3 1 2` |
+| 6 | `3 2 1` |
+
+Answer `Q` queries of two kinds:
+
+- `1 n k`: print the permutation with rank `k`;
+- `2 n a_1 a_2 ... a_n`: the numbers form a permutation of `1..n`; print its rank.
+
+### Input
+
+The first line contains `Q` (`1 <= Q <= 10 000`). Each of the next `Q` lines is a query. In every query `1 <= n <= 20`; in queries of the first kind `1 <= k <= n!`.
+
+### Output
+
+For a query of the first kind print the permutation, the numbers separated by spaces. For a query of the second kind print the rank.
+
+### Notes
+
+`20! = 2 432 902 008 176 640 000` fits in an unsigned 64-bit integer (and even in a signed one), but stepping through the list one permutation at a time does not finish. Count how many permutations start with each possible first number and skip whole groups at once.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <cstdio>
+#include <vector>
+
+unsigned long long fact[21];
+
+int main() {
+    fact[0] = 1;
+    for (int i = 1; i <= 20; i++) fact[i] = fact[i - 1] * i;
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int type, n;
+        if (std::scanf("%d %d", &type, &n) != 2) return 1;
+        if (type == 1) {
+            unsigned long long k;
+            if (std::scanf("%llu", &k) != 1) return 1;
+            k--;                                   // 0-based
+            std::vector<int> pool;
+            for (int i = 1; i <= n; i++) pool.push_back(i);
+            for (int left = n; left >= 1; left--) {
+                unsigned long long block = fact[left - 1];
+                int idx = (int)(k / block);
+                std::printf(left == n ? "%d" : " %d", pool[idx]);
+                pool.erase(pool.begin() + idx);
+                k %= block;
+            }
+            std::printf("\n");
+        } else {
+            std::vector<int> a(n);
+            for (auto& x : a) if (std::scanf("%d", &x) != 1) return 1;
+            std::vector<bool> used(n + 1, false);
+            unsigned long long rank = 0;
+            for (int i = 0; i < n; i++) {
+                int smaller = 0;                   // unused values below a[i]
+                for (int v = 1; v < a[i]; v++) if (!used[v]) smaller++;
+                rank += smaller * fact[n - 1 - i];
+                used[a[i]] = true;
+            }
+            std::printf("%llu\n", rank + 1);
+        }
+    }
+}
+=== wrong TL cpp
+#include <algorithm>
+#include <cstdio>
+#include <numeric>
+#include <vector>
+
+int main() {
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int type, n;
+        if (std::scanf("%d %d", &type, &n) != 2) return 1;
+        std::vector<int> p(n);
+        std::iota(p.begin(), p.end(), 1);
+        if (type == 1) {
+            unsigned long long k;
+            if (std::scanf("%llu", &k) != 1) return 1;
+            for (unsigned long long i = 1; i < k; i++) std::next_permutation(p.begin(), p.end());
+            for (int i = 0; i < n; i++) std::printf(i ? " %d" : "%d", p[i]);
+            std::printf("\n");
+        } else {
+            std::vector<int> a(n);
+            for (auto& x : a) if (std::scanf("%d", &x) != 1) return 1;
+            unsigned long long rank = 1;
+            while (p != a) { std::next_permutation(p.begin(), p.end()); rank++; }
+            std::printf("%llu\n", rank);
+        }
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <vector>
+
+unsigned long long fact[21];
+
+int main() {
+    fact[0] = 1;
+    for (int i = 1; i <= 20; i++) fact[i] = fact[i - 1] * i;
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int type, n;
+        if (std::scanf("%d %d", &type, &n) != 2) return 1;
+        if (type == 1) {
+            unsigned long long k;
+            if (std::scanf("%llu", &k) != 1) return 1;
+            k--;
+            std::vector<int> pool;
+            for (int i = 1; i <= n; i++) pool.push_back(i);
+            for (int left = n; left >= 1; left--) {
+                unsigned long long block = fact[left - 1];
+                int idx = (int)(k / block);
+                std::printf(left == n ? "%d" : " %d", pool[idx]);
+                pool.erase(pool.begin() + idx);
+                k %= block;
+            }
+            std::printf("\n");
+        } else {
+            std::vector<int> a(n);
+            for (auto& x : a) if (std::scanf("%d", &x) != 1) return 1;
+            unsigned long long rank = 0;
+            for (int i = 0; i < n; i++) {
+                int smaller = a[i] - 1;            // forgets values used earlier
+                rank += smaller * fact[n - 1 - i];
+            }
+            std::printf("%llu\n", rank + 1);
+        }
+    }
+}
+=== wrong WA cpp
+#include <cstdio>
+#include <vector>
+
+long long fact[21];
+
+int main() {
+    fact[0] = 1;
+    for (int i = 1; i <= 20; i++) fact[i] = fact[i - 1] * i;
+    int q;
+    if (std::scanf("%d", &q) != 1) return 1;
+    while (q--) {
+        int type, n;
+        if (std::scanf("%d %d", &type, &n) != 2) return 1;
+        if (type == 1) {
+            long long k;
+            if (std::scanf("%lld", &k) != 1) return 1;
+            std::vector<int> pool;
+            for (int i = 1; i <= n; i++) pool.push_back(i);
+            for (int left = n; left >= 1; left--) {
+                long long block = fact[left - 1];
+                int idx = (int)((k - 1) / block);
+                std::printf(left == n ? "%d" : " %d", pool[idx]);
+                pool.erase(pool.begin() + idx);
+                k = k % block;
+                if (k == 0) k = block;
+            }
+            std::printf("\n");
+        } else {
+            std::vector<int> a(n);
+            for (auto& x : a) if (std::scanf("%d", &x) != 1) return 1;
+            std::vector<bool> used(n + 1, false);
+            long long rank = 0;
+            for (int i = 0; i < n; i++) {
+                int smaller = 0;
+                for (int v = 1; v < a[i]; v++) if (!used[v]) smaller++;
+                rank += smaller * fact[n - 1 - i];
+                used[a[i]] = true;
+            }
+            std::printf("%lld\n", rank);
+        }
+    }
+}
+=== mutants
+[["k--;                                   // 0-based","k += 0;"],["unsigned long long block = fact[left - 1];","unsigned long long block = fact[left];"],["k %= block;","k -= block;"],["for (int v = 1; v < a[i]; v++) if (!used[v]) smaller++;","for (int v = 1; v <= a[i]; v++) if (!used[v]) smaller++;"],["rank += smaller * fact[n - 1 - i];","rank += smaller * fact[n - i];"],["std::printf(\"%llu\\n\", rank + 1);","std::printf(\"%llu\\n\", rank);"],["used[a[i]] = true;","used[a[i]] = false;"]]
+=== hints
+Exactly `(n-1)!` permutations start with each first number. So with a 0-based rank `k`, the first number is the `(k / (n-1)!)`-th smallest of all numbers, and the rest is the permutation with rank `k mod (n-1)!` of the remaining ones.
+---
+Repeat this for every position with the numbers not used yet. Converting the rank to 0-based before dividing removes all off-by-one trouble.
+---
+For the reverse query, for each position count how many unused numbers are smaller than `a_i`: each of them starts a block of `(n-1-i)!` permutations that come before.
+=== editorial
+Among permutations of `m` remaining numbers, each possible first number starts a contiguous block of `(m-1)!` permutations, and the blocks are ordered by that number. So the `k`-th permutation (0-based) starts with the `floor(k / (m-1)!)`-th smallest remaining number, and continues with the permutation of rank `k mod (m-1)!` of the remaining numbers. This is a recursion with one call per position, written here as a loop. Removing from a vector costs `O(n)`, so a query takes `O(n^2) = 400` steps.
+
+The rank is the same computation backwards: at position `i`, every unused number smaller than `a_i` stands for a whole block of `(n-1-i)!` permutations that come earlier. Summing these and adding `1` gives the 1-based rank. Forgetting that some smaller numbers are already used overcounts the blocks.
+
+`next_permutation` called `k` times needs up to `20!` steps.
+=== gen
+const fact = [1n];
+for (let i = 1; i <= 20; i++) fact.push(fact[i - 1] * BigInt(i));
+const rk = n => { const f = fact[n]; const x = (BigInt(r.int(0, 2 ** 30)) * BigInt(r.int(0, 2 ** 30)) * BigInt(r.int(1, 2 ** 30)) + BigInt(r.int(0, 2 ** 30))) % f; return x + 1n; };
+const perm = n => { const a = Array.from({ length: n }, (_, i) => i + 1); for (let i = n - 1; i > 0; i--) { const j = r.int(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const q1 = (n, k) => `1 ${n} ${k}`, q2 = a => `2 ${a.length} ${a.join(' ')}`;
+const fmt = qs => `${qs.length}\n${qs.join('\n')}\n`;
+const all3 = [];
+for (let k = 1; k <= 6; k++) all3.push(q1(3, k));
+all3.push(q2([1, 2, 3]), q2([2, 3, 1]), q2([3, 2, 1]));
+const all4 = [];
+for (let k = 1; k <= 24; k++) all4.push(q1(4, k));
+for (let t = 0; t < 24; t++) all4.push(q2(perm(4)));
+const edges = [q1(1, 1), q2([1]), q1(20, 1), q1(20, fact[20]), q1(20, fact[19]), q1(20, fact[19] + 1n), q2(Array.from({ length: 20 }, (_, i) => 20 - i)), q2(Array.from({ length: 20 }, (_, i) => i + 1)), q1(13, fact[13]), q1(12, fact[12] - 1n)];
+const rnd = (c, lo, hi) => Array.from({ length: c }, () => { const n = r.int(lo, hi); return r.int(0, 1) ? q1(n, rk(n)) : q2(perm(n)); });
+return [
+    fmt([q1(3, 4), q2([3, 1, 2]), q1(1, 1)]),
+    fmt([q1(1, 1)]),
+    fmt(all3),
+    fmt(all4),
+    fmt(edges),
+    fmt(rnd(1000, 1, 10)),
+    fmt(rnd(5000, 15, 20)),
+    fmt(rnd(10000, 1, 20)),
+    fmt(rnd(10000, 20, 20)),
+];

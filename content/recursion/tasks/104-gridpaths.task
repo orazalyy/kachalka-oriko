@@ -1,0 +1,160 @@
+=== meta
+{"id":"gridpaths","title":"Paths through a field","kg":10,"ch":"09","langs":["c","cpp"],"samples":1,"tl":2000}
+=== text
+A field is a grid of `n` rows and `m` columns. Every cell is either free (`.`) or a rock (`#`). A robot starts in the top-left cell `(1, 1)` and must reach the bottom-right cell `(n, m)`. In one step it moves one cell **right** or one cell **down**, and it may only stand on free cells.
+
+Count the different routes from the start to the finish, modulo `1 000 000 007`.
+
+If the start or the finish cell is a rock, there are no routes. If `n = m = 1` and the only cell is free, there is exactly one route (the empty one).
+
+### Input
+
+The first line contains `n` and `m` (`1 <= n, m <= 1000`). Each of the next `n` lines contains a string of `m` characters `.` or `#`.
+
+### Output
+
+Print one integer: the number of routes modulo `1 000 000 007`.
+
+### Example
+
+```
+3 4
+....
+.#..
+....
+```
+
+The answer is `4`.
+
+### Notes
+
+The number of routes in an empty `1000 x 1000` grid is about `10^599`, and a recursion that walks every route one by one never finishes. The number of routes from a cell depends only on the cell, so each cell needs to be computed once.
+=== starter c
+#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+=== starter cpp
+#include <iostream>
+
+int main() {
+
+    return 0;
+}
+=== solution cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    const long long MOD = 1000000007;
+    int n, m;
+    std::cin >> n >> m;
+    std::vector<std::string> g(n);
+    for (auto& row : g) std::cin >> row;
+    // ways[r][c] = routes from (r, c) to the finish; filled from the bottom-right corner
+    std::vector<std::vector<long long>> ways(n + 1, std::vector<long long>(m + 1, 0));
+    for (int r = n - 1; r >= 0; r--)
+        for (int c = m - 1; c >= 0; c--) {
+            if (g[r][c] == '#') continue;
+            if (r == n - 1 && c == m - 1) { ways[r][c] = 1; continue; }
+            ways[r][c] = (ways[r + 1][c] + ways[r][c + 1]) % MOD;
+        }
+    std::cout << ways[0][0] << '\n';
+}
+=== wrong TL cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+int n, m;
+std::vector<std::string> g;
+
+long long go(int r, int c) {
+    if (r >= n || c >= m || g[r][c] == '#') return 0;
+    if (r == n - 1 && c == m - 1) return 1;
+    return (go(r + 1, c) + go(r, c + 1)) % 1000000007;
+}
+
+int main() {
+    std::cin >> n >> m;
+    g.resize(n);
+    for (auto& row : g) std::cin >> row;
+    std::cout << go(0, 0) << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    const long long MOD = 1000000007;
+    int n, m;
+    std::cin >> n >> m;
+    std::vector<std::string> g(n);
+    for (auto& row : g) std::cin >> row;
+    std::vector<std::vector<long long>> ways(n, std::vector<long long>(m, 0));
+    ways[0][0] = 1;
+    for (int r = 0; r < n; r++)
+        for (int c = 0; c < m; c++) {
+            if (r == 0 && c == 0) continue;
+            if (g[r][c] == '#') continue;
+            long long up = r > 0 ? ways[r - 1][c] : 0, left = c > 0 ? ways[r][c - 1] : 0;
+            ways[r][c] = (up + left) % MOD;
+        }
+    std::cout << ways[n - 1][m - 1] << '\n';
+}
+=== wrong WA cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    int n, m;
+    std::cin >> n >> m;
+    std::vector<std::string> g(n);
+    for (auto& row : g) std::cin >> row;
+    std::vector<std::vector<unsigned long long>> ways(n + 1, std::vector<unsigned long long>(m + 1, 0));
+    for (int r = n - 1; r >= 0; r--)
+        for (int c = m - 1; c >= 0; c--) {
+            if (g[r][c] == '#') continue;
+            if (r == n - 1 && c == m - 1) { ways[r][c] = 1; continue; }
+            ways[r][c] = ways[r + 1][c] + ways[r][c + 1];
+        }
+    std::cout << ways[0][0] % 1000000007 << '\n';
+}
+=== mutants
+[["if (g[r][c] == '#') continue;","if (g[r][c] == '#' && r > 0) continue;"],["ways[r][c] = (ways[r + 1][c] + ways[r][c + 1]) % MOD;","ways[r][c] = (ways[r + 1][c] + ways[r][c + 1]);"],["ways[r][c] = (ways[r + 1][c] + ways[r][c + 1]) % MOD;","ways[r][c] = (ways[r + 1][c] + ways[r + 1][c + 1]) % MOD;"],["const long long MOD = 1000000007;","const long long MOD = 1000000009;"],["{ ways[r][c] = 1; continue; }","{ ways[r][c] = 1; }"],["if (r == n - 1 && c == m - 1)","if (r == n - 1 || c == m - 1)"]]
+=== hints
+Let `ways(r, c)` be the number of routes from cell `(r, c)` to the finish. Then `ways(r, c) = ways(r + 1, c) + ways(r, c + 1)` for a free cell, and `0` for a rock or a cell outside the grid.
+---
+A plain recursion with that formula recomputes the same cells exponentially many times. Store every computed value (memoization), or fill a table from the bottom-right corner so that both neighbours are always ready.
+---
+Take the remainder after every addition. Check a rock on the start cell and on the finish cell.
+=== editorial
+The number of routes from cell `(r, c)` depends only on `(r, c)`: `ways(r, c) = ways(r + 1, c) + ways(r, c + 1)` for a free cell, `ways(finish) = 1`, and `ways = 0` on rocks and outside the grid. The answer is `ways(1, 1)`.
+
+The naive recursion follows every route separately, and the number of routes is astronomical. There are only `n * m` distinct arguments, so storing each result once gives `O(nm)` time. With memoization the recursion is at most `n + m` calls deep, which is safe; the reference fills the table bottom-up from the finish, which needs no recursion at all.
+
+Reduce modulo `10^9 + 7` after every addition: unreduced counts overflow 64 bits after a few dozen rows. A rock on the start must give `0`, so do not set the start to `1` before looking at it.
+=== gen
+const grid = (n, m, p) => { const rows = []; for (let i = 0; i < n; i++) { let s = ''; for (let j = 0; j < m; j++) s += r.int(1, 1000) <= p ? '#' : '.'; rows.push(s); } return rows; };
+const fmt = rows => `${rows.length} ${rows[0].length}\n${rows.join('\n')}\n`;
+const fix = (rows, a, b) => { rows[0] = a + rows[0].slice(1); const l = rows.length - 1; rows[l] = rows[l].slice(0, -1) + b; return rows; };
+const out = [fmt(['....', '.#..', '....'])];
+out.push(fmt(['.']));
+out.push(fmt(['#']));
+out.push(fmt(fix(grid(5, 5, 0), '#', '.')));
+out.push(fmt(fix(grid(5, 5, 0), '.', '#')));
+out.push(fmt([ '.'.repeat(1000) ]));
+out.push(fmt(fix(Array.from({ length: 1000 }, (_, i) => i === 500 ? '#' : '.'), '.', '.')));
+out.push(fmt(fix(grid(20, 20, 0), '.', '.')));
+out.push(fmt(fix(grid(50, 60, 250), '.', '.')));
+out.push(fmt(fix(grid(1000, 1000, 0), '.', '.')));
+out.push(fmt(fix(grid(1000, 1000, 50), '.', '.')));
+out.push(fmt(fix(grid(1000, 999, 300), '.', '.')));
+return out;
