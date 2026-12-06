@@ -10,7 +10,8 @@
     "install-app": "sh app/install.sh",
     "tests": "node tools/build-tests.js",
     "translate": "node tools/translate.js",
-    "check": "node tools/check-lectures.js && node tools/check-quiz.js && node tools/check-tasks.js"
+    "check": "node tools/check-lectures.js && node tools/check-quiz.js && node tools/check-tasks.js && node tools/check-lab.js && node tools/check-explain.js",
+    "check-explain": "node tools/check-explain.js --gemini"
   },
   "engines": { "node": ">=20" }
 }

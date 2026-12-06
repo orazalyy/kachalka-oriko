@@ -4,6 +4,8 @@ import path from 'node:path';
 import { roadmap, topic } from './lib/content.js';
 import { topicState, save } from './lib/store.js';
 import * as quiz from './lib/quiz.js';
+import * as lab from './lib/lab.js';
+import * as explain from './lib/explain.js';
 import { addTime, totals, addDays } from './lib/stats.js';
 import { judge, runSnippet } from './lib/judge.js';
 import { ask } from './lib/gemini.js';
@@ -17,15 +19,34 @@ const MIN_NOTE = 200;
 class Fail extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const need = (cond, status, msg) => { if (!cond) throw new Fail(status, msg); };
 
-const chapterDone = (st, id) => { const n = st.notes[id]; return !!n?.done && (n.paper || (n.text || '').trim().length >= MIN_NOTE); };
+const notesDone = (st, id) => { const n = st.notes[id]; return !!n?.done && (n.paper || (n.text || '').trim().length >= MIN_NOTE); };
+// A chapter is done by notes or by an explanation that passed.
+const chapterDone = (st, id) => notesDone(st, id) || !!st.explain?.[id]?.passed;
+const doneAt = (st, id) => notesDone(st, id) ? st.notes[id].doneAt : st.explain?.[id]?.passed ? st.explain[id].passedAt : null;
+const busy = new Set();
+
+function explainView(t, st, ch) {
+  if (!t.explain?.[ch]) return null;
+  const e = st.explain?.[ch] || {};
+  return { stage: e.passed ? 'done' : e.stage || 'write', passed: !!e.passed, text: e.text || '', result: e.result || null, tries: e.tries || 0,
+    question: e.question || '', answer: e.answer || '', answerOk: e.answerOk ?? null, answerReason: e.answerReason || '', min: explain.MIN, max: explain.MAX, minAnswer: explain.MIN_ANSWER };
+}
+async function gemini(key, fn) {
+  need(!busy.has(key), 409, 'Gemini is already reading this chapter; wait for the answer');
+  busy.add(key);
+  try { return await fn(); } catch (e) { throw e.status ? e : new Fail(502, e.message); } finally { busy.delete(key); }
+}
 const quizOpen = (t, st) => t.chapters.every(c => chapterDone(st, c.id));
-const practiceOpen = (t, st) => st.quiz.passed;
+// Practice opens after the quiz or, in a topic that has one, after the lab.
+const practiceOpen = (t, st) => st.quiz.passed || (t.lab.length > 0 && !!st.lab?.passed);
+const LOCKED = 'Practice opens after scoring 80% on the quiz or the lab';
 
 function summary(t, st) {
   const solved = t.tasks.filter(x => st.tasks[x.id]?.solved);
   return { id: t.id, title: t.title, chapters: t.chapters.length,
     chaptersDone: t.chapters.filter(c => chapterDone(st, c.id)).length,
-    quizOpen: quizOpen(t, st), quizPassed: st.quiz.passed, best: st.quiz.history.reduce((m, h) => Math.max(m, h.score), 0),
+    quizOpen: quizOpen(t, st), quizPassed: st.quiz.passed, hasLab: t.lab.length > 0, labPassed: !!st.lab?.passed, practice: practiceOpen(t, st),
+    labBest: (st.lab?.history || []).reduce((m, h) => Math.max(m, h.score), 0), labAttempts: st.lab?.history.length || 0, best: st.quiz.history.reduce((m, h) => Math.max(m, h.score), 0),
     attempts: st.quiz.history.length, tasks: t.tasks.length, solved: solved.length,
     kg: solved.reduce((s, x) => s + x.kg, 0), plates: t.tasks.map(x => ({ kg: x.kg, solved: !!st.tasks[x.id]?.solved })), time: totals(st) };
 }
@@ -40,14 +61,14 @@ const routes = {
       const t = await topic(x.id);
       if (!t) return { ...x, ready: false };
       const st = topicState(t.id);
-      addDays(days, t, st, chapterDone);
+      addDays(days, t, st, doneAt);
       return { ...x, ready: true, ...summary(t, st) };
     })) })));
     return { roadmap: groups, days };
   },
 
   'GET /api/stats': async ({ t, st }) => ({ ...summary(t, st), history: st.quiz.history.map(({ at, ms, score, total, passed }) => ({ at, ms, score, total, passed })),
-    chapters: t.chapters.map(c => ({ id: c.id, title: c.title, done: chapterDone(st, c.id), doneAt: st.notes[c.id]?.doneAt, sec: st.spent?.['ch:' + c.id] || 0,
+    chapters: t.chapters.map(c => ({ id: c.id, title: c.title, done: chapterDone(st, c.id), doneAt: doneAt(st, c.id), explained: !!st.explain?.[c.id]?.passed, sec: st.spent?.['ch:' + c.id] || 0,
       mistakes: st.quiz.history.reduce((s, h) => s + (h.wrong || []).filter(w => (w.ch ?? w) === c.id).length, 0) })),
     tasks: t.tasks.map(x => ({ ...taskBrief(x, st), solvedAt: st.tasks[x.id]?.solvedAt, sec: st.spent?.['task:' + x.id] || 0, last: st.tasks[x.id]?.subs?.at(-1)?.verdict })) }),
   'POST /api/time': async ({ t, st, body }) => {
@@ -58,7 +79,7 @@ const routes = {
   },
 
   'GET /api/topic': async ({ t, st }) => ({ ...summary(t, st), lead: t.lead, minNote: MIN_NOTE, pass: quiz.PASS, size: quiz.SIZE,
-    chapters: t.chapters.map(ch => (ch.ru ??= readRu(t.dir, ch.file), ch)).map(({ text, ru, file, ...c }) => ({ ...c, titleRu: ru?.title, done: chapterDone(st, c.id), noteLen: (st.notes[c.id]?.text || '').trim().length })),
+    chapters: t.chapters.map(ch => (ch.ru ??= readRu(t.dir, ch.file), ch)).map(({ text, ru, file, ...c }) => ({ ...c, titleRu: ru?.title, done: chapterDone(st, c.id), explained: !!st.explain?.[c.id]?.passed, noteLen: (st.notes[c.id]?.text || '').trim().length })),
     tasks: t.tasks.map(x => taskBrief(x, st)), history: st.quiz.history, left: quiz.remaining(t, st), activeQuiz: !!st.quiz.active }),
 
   'GET /api/chapter': async ({ t, st, q }) => {
@@ -66,7 +87,8 @@ const routes = {
     need(c, 404, 'No such chapter');
     c.ru ??= readRu(t.dir, c.file);
     const { ru, file, ...en } = c, note = st.notes[c.id] || { text: '', paper: false, done: false };
-    return q.get('lang') === 'ru' && ru ? { ...en, ...ru, lang: 'ru', note } : { ...en, lang: 'en', hasRu: !!ru, note };
+    const ex = explainView(t, st, c.id), notesOk = notesDone(st, c.id);
+    return q.get('lang') === 'ru' && ru ? { ...en, ...ru, lang: 'ru', note, explain: ex, notesOk } : { ...en, lang: 'en', hasRu: !!ru, note, explain: ex, notesOk };
   },
   'POST /api/translate': async ({ t, body }) => {
     const c = t.chapters.find(c => c.id === body.ch);
@@ -89,6 +111,36 @@ const routes = {
     }
     save();
     return { note: n, done: chapterDone(st, body.ch) };
+  },
+  'POST /api/explain': async ({ t, st, body }) => {
+    const c = t.chapters.find(c => c.id === body.ch), rubric = t.explain?.[body.ch];
+    need(c && rubric, 404, 'This chapter has no explanation check');
+    const text = String(body.text || '').trim();
+    const bad = explain.precheck(text, [c.text, (c.ru ??= readRu(t.dir, c.file))?.text || '']);
+    need(!bad, 400, bad);
+    return gemini(`${t.id}:${c.id}`, async () => {
+      const d = explain.decide(rubric, text, await explain.judge(t.title, c.title, rubric, text));
+      const e = (st.explain ??= {})[c.id] ??= {};
+      Object.assign(e, { text, tries: (e.tries || 0) + 1, result: { points: d.points, traps: d.traps, covered: d.covered, total: d.total, ok: d.ok, feedback: d.feedback },
+        stage: d.ok ? 'child' : 'write', question: d.ok ? d.question || rubric.points[0].hint : '', answer: '', answerOk: null, answerReason: '' });
+      save();
+      return explainView(t, st, c.id);
+    });
+  },
+  'POST /api/explain/answer': async ({ t, st, body }) => {
+    const c = t.chapters.find(c => c.id === body.ch), e = st.explain?.[body.ch];
+    need(c && t.explain?.[body.ch], 404, 'This chapter has no explanation check');
+    need(e?.stage === 'child' && e.question, 409, 'Explain the chapter first');
+    const answer = String(body.answer || '').trim();
+    need(answer.length >= explain.MIN_ANSWER, 400, `Answer in at least ${explain.MIN_ANSWER} characters`);
+    need(answer.length <= 3000, 400, 'The answer is too long: at most 3000 characters');
+    return gemini(`${t.id}:${c.id}`, async () => {
+      const r = await explain.judgeAnswer(c.title, t.explain[c.id], e.question, answer);
+      Object.assign(e, { answer, answerOk: r.ok, answerReason: r.reason });
+      if (r.ok) { e.passed = true; e.passedAt ??= Date.now(); e.stage = 'done'; }
+      save();
+      return explainView(t, st, c.id);
+    });
   },
   'GET /api/notes': async ({ t, st }) => ({ md: `# Notes: ${t.title}\n\n` + t.chapters.map(c => `## ${c.title}\n\n${st.notes[c.id]?.text || '(empty)'}\n`).join('\n') }),
 
@@ -116,8 +168,37 @@ const routes = {
     return { added: n, left: quiz.remaining(t, st) };
   },
 
+  'GET /api/lab': async ({ t, st }) => {
+    need(t.lab.length, 404, 'This topic has no lab');
+    const s = lab.labState(st);
+    return { size: Math.min(lab.SIZE, t.lab.length), pass: lab.PASS, total: t.lab.length, unseen: t.lab.filter(x => !s.seen.includes(x.id)).length,
+      history: s.history, passed: s.passed, active: !!s.active };
+  },
+  'POST /api/lab/start': async ({ t, st }) => {
+    need(t.lab.length, 404, 'This topic has no lab');
+    const a = lab.start(t, st);
+    save();
+    return lab.publicView(t, a);
+  },
+  'POST /api/lab/answer': async ({ t, st, body }) => {
+    const r = lab.answer(t, st, String(body.id), String(body.item), String(body.choice));
+    save();
+    return r;
+  },
+  'POST /api/lab/measure': async ({ t, st, body }) => {
+    const x = t.lab.find(x => x.id === body.item);
+    need(x, 404, 'No such lab item');
+    need(lab.mayMeasure(st, x.id), 403, 'Answer first, then measure');
+    return lab.measure(x);
+  },
+  'POST /api/lab/finish': async ({ t, st, body }) => {
+    const r = lab.finish(t, st, String(body.id));
+    save();
+    return r;
+  },
+
   'GET /api/task': async ({ t, st, q }) => {
-    need(practiceOpen(t, st), 403, 'Practice opens after scoring 80% on the quiz');
+    need(practiceOpen(t, st), 403, LOCKED);
     const x = t.tasks.find(x => x.id === q.get('task'));
     need(x, 404, 'No such problem');
     const s = st.tasks[x.id] || { subs: [] };
@@ -135,7 +216,7 @@ const routes = {
     return { ok: true };
   },
   'POST /api/task/submit': async ({ t, st, body }) => {
-    need(practiceOpen(t, st), 403, 'Practice opens after scoring 80% on the quiz');
+    need(practiceOpen(t, st), 403, LOCKED);
     const x = t.tasks.find(x => x.id === body.task);
     need(x, 404, 'No such problem');
     need(x.langs.includes(body.lang), 400, 'This problem does not accept this language');

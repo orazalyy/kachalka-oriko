@@ -1,5 +1,5 @@
 === meta
-{"id":"divisors","title":"Divisor counts","kg":15,"ch":"04","langs":["c","cpp"],"samples":1,"tl":1000}
+{"id":"divisors","title":"Divisor counts","kg":15,"ch":"04","langs":["c","cpp"],"samples":1,"tl":300}
 === text
 For each integer `i` from `1` to `n`, let `d(i)` denote the number of positive divisors of `i` (including `1` and `i` itself).
 

@@ -4,11 +4,13 @@ A personal site for learning C and C++. It runs locally: solutions are compiled 
 
 ## How a topic works
 
-1. **Lectures and notes.** A full treatment of the topic, about a day of study.
+1. **Lectures and notes.** A full treatment of the topic, about a day of study. In a topic with rubrics (Big O) a chapter can be finished without notes: the Explain tab next to the lecture asks you to explain the chapter so a 10-year-old would understand. Gemini reads it against the chapter's key ideas, every idea counts only if Gemini quotes it and the server finds that quote in your text, a known misconception fails it, and then a curious kid asks one question you must answer.
 2. **Quiz.** 80% to pass. After a failure, a new attempt with questions that have not appeared before.
 3. **Practice.** Problems from medium to hard, checked against tests.
 
-Ready topics: pointers; structures, unions and bit-fields; preprocessor, compilation and linking; Big O (Algorithms & data structures).
+A topic can also have a **lab** (Big O has one): 10 pieces of code, you pick each one's time complexity, then the server compiles the code and times it for growing n and draws the measurement against every option's prediction. 8 of 10 right open the practice, the same as the quiz, and the lab needs no notes.
+
+Ready topics: pointers; structures, unions and bit-fields; preprocessor, compilation and linking; Big O, functions and recursion (Algorithms & data structures).
 
 ## What the machine needs
 
@@ -32,8 +34,9 @@ If problem tests are missing (for example after cloning), build them: `npm run t
 
 - Progress, notes and study time: `data/state.json` (not in git). Time counts only while the page is visible and there was input in the last 5 minutes.
 - Content: `content/<topic>/`. Lectures in `lectures/*.md`, question bank in `quiz.js`, generators in `templates.js`, problems in `tasks/*.task`.
+- `npm run check-explain` sends every rubric's good and bad sample explanation to Gemini: the good one must pass, the bad one must fail on its misconception (uses quota, several minutes).
 - `npm run tests` rebuilds problem tests from the reference solutions into `content/<topic>/tests/`.
-- `npm run check` verifies lecture examples, "what does it print" answers, references, and deliberately broken solutions.
+- `npm run check` times every lab item and checks the growth matches its stated class; it also verifies lecture examples, "what does it print" answers, references, and deliberately broken solutions.
 
 ## Gemini
 

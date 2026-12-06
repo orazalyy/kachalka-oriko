@@ -18,7 +18,7 @@ button, .btn { font: 14px/1.2 var(--body); padding: 6px 12px; border: 1px solid 
 button:hover:not(:disabled), .btn:hover { border-color: var(--muted) }
 button:disabled { opacity: .5; cursor: not-allowed }
 button.quiet { background: none; border: 0; color: var(--link); padding: 6px }
-#send, #start, #nextq, #done:not(.second), a.btn:not(.second) { background: var(--link); border-color: var(--link); color: var(--bg); font-weight: bold } #send:hover:not(:disabled), #start:hover, #nextq:hover:not(:disabled), #done:not(.second):hover:not(:disabled), a.btn:not(.second):hover { filter: brightness(1.1); border-color: var(--link) }
+#send, #start, #nextq, #check, #done:not(.second), a.btn:not(.second) { background: var(--link); border-color: var(--link); color: var(--bg); font-weight: bold } #send:hover:not(:disabled), #check:hover:not(:disabled), #start:hover, #nextq:hover:not(:disabled), #done:not(.second):hover:not(:disabled), a.btn:not(.second):hover { filter: brightness(1.1); border-color: var(--link) }
 textarea, input[type=text], select { font: 14px/1.5 var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px } textarea, input[type=text] { width: 100%; resize: vertical }
 .muted { color: var(--muted) } .small { font-size: 13px } .ok { color: var(--good); font-weight: bold } .no { color: var(--bad); font-weight: bold }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap } .row.between { justify-content: space-between } label.check { display: flex; gap: 8px; align-items: center; cursor: pointer }
@@ -81,3 +81,20 @@ details summary { cursor: pointer } details > * + * { margin-top: 10px }
 @media (max-width: 1180px) { .study { grid-template-columns: 200px minmax(0, 1fr) } .rail { grid-row: 1 / 3 } .notes { grid-column: 2; position: static; height: auto; border-top: 1px solid var(--line); border-left: 1px solid var(--line) } }
 @media (max-width: 860px) { .study, .solve { grid-template-columns: minmax(0, 1fr) } .rail { position: static; max-height: 220px; border-bottom: 1px solid var(--line); grid-row: auto } .notes { grid-column: 1; border-left: 0 } article { border: 0; min-height: 0 } .work { position: static; height: auto; border-left: 0; border-top: 1px solid var(--line) } .ed { min-height: 320px } .res { max-height: none } .top { flex-wrap: wrap; justify-content: space-between; gap: 0 16px; position: static } #crumbs { order: 3; flex-basis: 100% } #crumbs:empty { display: none } #crumbs a { padding: 4px 0 } .list .tag { float: none; display: block; margin: 0 } }
 @media (max-width: 600px) { .list .wide { display: none } .page, .quiz { padding-top: 16px } }
+/* lab */
+.modes { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line) } .modes a { display: grid; gap: 2px; padding: 10px 14px; color: var(--ink); text-decoration: none } .modes a + a { border-left: 1px solid var(--line) } .modes a:hover { background: var(--sunken) } .modes a[aria-current] { box-shadow: inset 0 -3px var(--link); background: var(--sunken) }
+.dots button.good { background: var(--good-bg); border-color: var(--good) } .dots button.bad { background: var(--bad-bg); border-color: var(--bad) }
+.lab-out { display: grid; gap: 12px } .lab-out > * { min-width: 0 }
+.chart { width: 100%; height: auto; display: block; font: 11px var(--mono) } .chart text { fill: var(--muted) } .chart .frame { fill: none; stroke: var(--line) } .chart .grid { stroke: var(--line); stroke-dasharray: 2 3 }
+.chart path { fill: none } .chart .pred { stroke-width: 2; stroke-dasharray: 6 4 } .chart .pred.right { stroke: var(--good) } .chart .pred.wrong { stroke: var(--bad) } .chart .pred.other { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 4; opacity: .7 }
+.chart path.meas { stroke: var(--link); stroke-width: 2.5 } .chart circle.meas { fill: var(--link) }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted) } .legend span { display: flex; align-items: center; gap: 6px } .legend i { width: 22px; border-top: 2px dashed } .legend i.meas { border-top: 3px solid var(--link) } .legend i.right { border-color: var(--good) } .legend i.wrong { border-color: var(--bad) } .legend i.other { border-top: 1px dotted var(--muted) }
+.growth { margin: 0; padding-left: 22px } .growth li.ok, .growth li.no { font-weight: bold }
+/* explain it to a child */
+.ptabs { display: flex; gap: 2px } .ptabs button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 4px 8px; font-weight: bold; color: var(--muted) } .ptabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--link) }
+.pane { display: flex; flex-direction: column; gap: 10px; min-height: 0 } #pnotes { flex: 1 } #pexplain textarea { resize: vertical; min-height: 200px }
+#expgo, #ansgo { background: var(--link); border-color: var(--link); color: var(--bg); font-weight: bold }
+.exres { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px } .exres ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px } .exres li { display: grid; grid-template-columns: 16px 1fr; gap: 6px } .exres li.hit > span { color: var(--good); font-weight: bold } .exres li.miss > span { color: var(--bad); font-weight: bold }
+.exres q { display: block; margin-top: 3px; padding-left: 8px; border-left: 2px solid var(--good); color: var(--muted); font-style: italic } .exres q::before, .exres q::after { content: none }
+.trap { background: var(--bad-bg); padding: 8px; border-left: 3px solid var(--bad); display: grid; gap: 4px } .trap q { border-left-color: var(--bad) }
+.kid { background: var(--sunken); border: 1px solid var(--line); padding: 8px 10px } .exdone { display: grid; gap: 8px } .extext { white-space: pre-wrap }

@@ -25,7 +25,7 @@ const fail = e => { app.innerHTML = `<div class="page"><h2>Something went wrong<
 function nav(t, at) {
   const L = (k, href, name, locked) => `<a href="${href}" ${k === at ? 'aria-current="page"' : ''} class="${locked ? 'locked' : ''}">${name}</a>`;
   const lock = on => on ? '' : ' <small aria-label="locked">🔒</small>';
-  crumbs.innerHTML = t ? `<span class="where">${esc(t.title)}</span>` + L('ch', `#/${t.id}`, `Lectures ${t.chaptersDone}/${t.chapters.length ?? t.chapters}`) + L('quiz', `#/${t.id}/quiz`, (t.quizPassed ? 'Quiz ✓' : 'Quiz') + lock(t.quizOpen || t.quizPassed), !t.quizOpen && !t.quizPassed) + L('tasks', `#/${t.id}/tasks`, `Problems ${t.solved}/${t.tasks.length ?? t.tasks}` + lock(t.quizPassed), !t.quizPassed) + L('stats', `#/${t.id}/stats`, 'Stats') : '';
+  crumbs.innerHTML = t ? `<span class="where">${esc(t.title)}</span>` + L('ch', `#/${t.id}`, `Lectures ${t.chaptersDone}/${t.chapters.length ?? t.chapters}`) + (t.hasLab ? L('quiz', `#/${t.id}/lab`, 'Quiz / Lab' + (t.practice ? ' ✓' : '')) : L('quiz', `#/${t.id}/quiz`, (t.quizPassed ? 'Quiz ✓' : 'Quiz') + lock(t.quizOpen || t.quizPassed), !t.quizOpen && !t.quizPassed)) + L('tasks', `#/${t.id}/tasks`, `Problems ${t.solved}/${t.tasks.length ?? t.tasks}` + lock(t.practice), !t.practice) + L('stats', `#/${t.id}/stats`, 'Stats') : '';
 }
 /* ---------- study time ---------- */
 // Counts only while the tab is visible and there was some input in the last 5 minutes.
@@ -79,12 +79,13 @@ async function statsPage(id) {
     <div class="tbl"><table class="list"><thead><tr><th>Stage</th><th class="c">Time</th><th>Result</th></tr></thead><tbody>
       <tr><td><a href="#/${id}">Lectures</a></td><td class="c">${dur(t.time.lecture)}</td><td>${t.chaptersDone} of ${t.chapters.length} chapters</td></tr>
       <tr><td><a href="#/${id}/quiz">Quiz</a></td><td class="c">${dur(t.time.quiz)}</td><td>${t.attempts ? `<span class="${t.quizPassed ? 'ok' : 'no'}">${t.quizPassed ? 'passed' : 'not passed'}</span>, best ${t.best}/20, ${num(t.attempts, 'attempt')}` : 'no attempts'}</td></tr>
+      ${t.hasLab ? `<tr><td><a href="#/${id}/lab">Lab</a></td><td class="c"></td><td>${t.labAttempts ? `<span class="${t.labPassed ? 'ok' : 'no'}">${t.labPassed ? 'passed' : 'not passed'}</span>, best ${t.labBest}/10, ${num(t.labAttempts, 'attempt')}` : 'no attempts'}</td></tr>` : ''}
       <tr><td><a href="#/${id}/tasks">Practice</a></td><td class="c">${dur(t.time.task)}</td><td>${t.solved} of ${t.tasks.length} problems, ${t.kg} of ${total} kg, ${num(tries, 'submission')}</td></tr>
       <tr><th>Total</th><th class="c">${dur(t.time.all)}</th><th></th></tr></tbody></table></div>
     <p class="muted small">Time counts only while the page is visible and you were active in the last 5 minutes.</p>
     <h2>Chapters</h2><div class="tbl"><table class="list"><thead><tr><th class="c">#</th><th>Chapter</th><th class="c">Time</th><th class="c">Done</th><th class="c">Quiz mistakes</th></tr></thead><tbody>${t.chapters.map(c => `<tr class="${c.done ? 'solved' : ''}"><td class="c">${+c.id}</td><td><a href="#/${id}/ch/${c.id}">${esc(c.title)}</a></td><td class="c">${dur(c.sec)}</td><td class="c">${c.done ? date(c.doneAt) || 'yes' : ''}</td><td class="c">${c.mistakes || ''}</td></tr>`).join('')}</tbody></table></div>
     ${t.history.length ? `<h2>Quiz attempts</h2><div class="tbl"><table class="list"><thead><tr><th class="c">#</th><th>Date</th><th class="c">Score</th><th class="c">Result</th><th class="c">Time</th></tr></thead><tbody>${t.history.map((h, k) => `<tr><td class="c">${k + 1}</td><td>${when(h.at)}</td><td class="c">${h.score}/${h.total}</td><td class="c"><span class="${h.passed ? 'ok' : 'no'}">${h.passed ? 'passed' : 'failed'}</span></td><td class="c">${dur(Math.round(h.ms / 1000))}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    <h2>Problems</h2><div class="tbl"><table class="list"><thead><tr><th class="c">#</th><th>Problem</th><th class="c">Weight</th><th class="c">Time</th><th class="c">Tries</th><th class="c">Result</th></tr></thead><tbody>${[...t.tasks].sort((a, b) => a.kg - b.kg).map((x, k) => `<tr class="${x.solved ? 'solved' : ''}"><td class="c">${k + 1}</td><td>${t.quizPassed ? `<a href="#/${id}/task/${x.id}">${esc(x.title)}</a>` : esc(x.title)}</td><td class="c">${x.kg} kg</td><td class="c">${dur(x.sec)}</td><td class="c">${x.tries || ''}</td><td class="c">${x.solved ? `<span class="ok">${date(x.solvedAt) || 'solved'}</span>` : x.last ? `<span class="no">${VERD[x.last] || x.last}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+    <h2>Problems</h2><div class="tbl"><table class="list"><thead><tr><th class="c">#</th><th>Problem</th><th class="c">Weight</th><th class="c">Time</th><th class="c">Tries</th><th class="c">Result</th></tr></thead><tbody>${[...t.tasks].sort((a, b) => a.kg - b.kg).map((x, k) => `<tr class="${x.solved ? 'solved' : ''}"><td class="c">${k + 1}</td><td>${t.practice ? `<a href="#/${id}/task/${x.id}">${esc(x.title)}</a>` : esc(x.title)}</td><td class="c">${x.kg} kg</td><td class="c">${dur(x.sec)}</td><td class="c">${x.tries || ''}</td><td class="c">${x.solved ? `<span class="ok">${date(x.solvedAt) || 'solved'}</span>` : x.last ? `<span class="no">${VERD[x.last] || x.last}</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
 /* ---------- home ---------- */
@@ -93,14 +94,15 @@ async function home() {
   nav(null);
   const ready = roadmap.flatMap(g => g.topics).filter(t => t.ready);
   const cur = ready.find(t => t.chaptersDone || t.attempts ? t.solved < t.tasks : false) || ready.find(t => t.id === 'pointers' && t.solved < t.tasks) || ready.find(t => t.solved < t.tasks) || ready[0];
-  const go = cur.chaptersDone < cur.chapters ? [`#/${cur.id}`, cur.chaptersDone ? 'Continue reading' : 'Start reading', `Lectures: ${cur.chaptersDone} of ${cur.chapters} chapters done`]
-    : !cur.quizPassed ? [`#/${cur.id}/quiz`, 'Take the quiz', `All chapters read. Pass the quiz (${Math.ceil(20 * 0.8)} of 20) to open the problems`]
+  const go = cur.hasLab && !cur.practice && cur.chaptersDone < cur.chapters ? [`#/${cur.id}/lab`, 'Open the lab', `Guess the complexity of code, then time it. 8 of 10 open the problems; or read the lectures (${cur.chaptersDone} of ${cur.chapters}) and take the quiz`]
+    : cur.chaptersDone < cur.chapters ? [`#/${cur.id}`, cur.chaptersDone ? 'Continue reading' : 'Start reading', `Lectures: ${cur.chaptersDone} of ${cur.chapters} chapters done`]
+    : !cur.practice ? [`#/${cur.id}/quiz`, 'Take the quiz', `All chapters read. Pass the quiz (${Math.ceil(20 * 0.8)} of 20) to open the problems`]
     : [`#/${cur.id}/tasks`, 'Solve problems', `Problems: ${cur.solved} of ${cur.tasks} solved`];
   const cell = (href, text, cls = '') => `<td class="c"><a class="${cls}" href="${href}">${text}</a></td>`, locked = why => `<td class="c muted" title="${why}">🔒</td>`;
   const line = t => !t.ready ? `<tr class="soon" title="Not written yet"><td colspan="6">${esc(t.title)}</td></tr>` : `<tr><td><a href="#/${t.id}">${esc(t.title)}</a></td>
     ${cell(`#/${t.id}`, `${t.chaptersDone}/${t.chapters}`, t.chaptersDone === t.chapters ? 'ok' : '')}
-    ${t.quizOpen || t.quizPassed ? cell(`#/${t.id}/quiz`, t.attempts ? `best ${t.best}/20` : 'open', t.quizPassed ? 'ok' : '') : locked('Opens when all chapters are done')}
-    ${t.quizPassed ? cell(`#/${t.id}/tasks`, `${t.solved}/${t.tasks}`, t.solved === t.tasks ? 'ok' : '') : locked('Opens when the quiz is passed')}
+    ${t.hasLab ? cell(`#/${t.id}/lab`, t.labAttempts || t.attempts ? `best ${t.attempts ? `${t.best}/20` : `${t.labBest}/10`}` : 'lab open', t.practice ? 'ok' : '') : t.quizOpen || t.quizPassed ? cell(`#/${t.id}/quiz`, t.attempts ? `best ${t.best}/20` : 'open', t.quizPassed ? 'ok' : '') : locked('Opens when all chapters are done')}
+    ${t.practice ? cell(`#/${t.id}/tasks`, `${t.solved}/${t.tasks}`, t.solved === t.tasks ? 'ok' : '') : locked('Opens when the quiz is passed')}
     <td class="c">${t.kg} / ${t.plates.reduce((s, p) => s + p.kg, 0)}</td>${t.time.all ? cell(`#/${t.id}/stats`, dur(t.time.all)) : '<td class="c muted">–</td>'}</tr>`;
   return { init: () => { const c = $('.cal'); c.scrollLeft = c.scrollWidth; }, html: `<div class="page">${calendar(days)}<div class="resume"><div><div class="muted small">Next up</div><h2>${esc(cur.title)}</h2><div class="small">${go[2]}</div></div><a class="btn" href="${go[0]}">${go[1]} →</a></div>
     <h1>Topics</h1>
@@ -140,10 +142,11 @@ async function lecture(id, ch) {
       <div id="trans" class="trans" ${missing ? '' : 'hidden'}></div>
       <h1>${esc(c.title)}</h1><p class="muted">${ru ? RU.head(+ch, t.chapters.length, c.minutes) : `Chapter ${+ch} of ${t.chapters.length}, about ${c.minutes} minutes with notes. Expected output in the examples is blurred: guess it first, then click it or press Run.`}</p>${md(c.text, { runnable: true })}
       <div class="next">${prev ? `<a class="btn second" href="#/${id}/ch/${prev.id}">${ru ? RU.back : 'Back'}: ${esc(name(prev))}</a>` : '<span></span>'}${next ? `<a class="btn second" href="#/${id}/ch/${next.id}">${ru ? RU.next : 'Next'}: ${esc(name(next))}</a>` : `<a class="btn second" href="#/${id}/quiz">${ru ? RU.quiz : 'Go to the quiz'}</a>`}</div></div></article>
-    <aside class="notes" aria-label="Notes"><div class="row between"><h3>Notes</h3><span class="muted small" id="saved"></span></div>
-      <textarea id="note" aria-label="Notes text" placeholder="Write the key points in your own words: definitions, memory sketches, traps. ${t.minNote} characters are needed to mark the chapter as done (or tick the notebook box). Saved automatically.">${esc(c.note.text)}</textarea>
+    <aside class="notes" aria-label="Notes"><div class="row between">${c.explain ? `<div class="ptabs" role="tablist" aria-label="Two ways to finish the chapter"><button type="button" role="tab" data-pane="notes">Notes</button><button type="button" role="tab" data-pane="explain">Explain${c.explain.passed ? ' ✓' : ''}</button></div>` : '<h3>Notes</h3>'}<span class="muted small" id="saved"></span></div>
+      <div class="pane" id="pnotes"><textarea id="note" aria-label="Notes text" placeholder="Write the key points in your own words: definitions, memory sketches, traps. ${t.minNote} characters are needed to mark the chapter as done (or tick the notebook box). Saved automatically.">${esc(c.note.text)}</textarea>
       <div class="row between"><label class="check"><input type="checkbox" id="paper" ${c.note.paper ? 'checked' : ''}> I write in a notebook</label><span class="muted small" id="count"></span></div>
-      <button id="done" type="button"></button>
+      <button id="done" type="button"></button></div>
+      ${c.explain ? '<div class="pane" id="pexplain" hidden></div>' : ''}
       <details id="gem"><summary>Ask Gemini about this chapter</summary><div class="gembox" id="gembox">
         <div class="gemhead"><b class="gemtitle">Gemini · ${esc(c.title)}</b><span class="sp"></span><button class="quiet" id="gemnew" type="button">New chat</button><button class="quiet" id="gemwide" type="button">Expand</button></div>
         <div class="chat" id="chat" aria-live="polite"></div>
@@ -169,7 +172,9 @@ async function lecture(id, ch) {
           box.innerHTML = `Перевода этой главы пока нет. ${why} <button class="quiet" type="button" id="retr">Попробовать ещё раз</button>`; $('#retr').onclick = () => route(); });
     }
     const note = $('#note'), paper = $('#paper'), done = $('#done'); let isDone = c.note.done;
+    if (c.explain) explainPane(id, ch, c, redraw);
     const draw = () => {
+      if (c.explain?.passed && !isDone) { done.disabled = true; done.className = 'second'; done.textContent = '✓ Done: you explained it'; $('#count').textContent = ''; return; }
       const n = note.value.trim().length, ok = paper.checked || n >= t.minNote;
       $('#count').textContent = paper.checked || isDone ? '' : n >= t.minNote ? 'enough notes' : `${n} / ${t.minNote} characters`;
       done.disabled = !ok && !isDone; done.className = isDone ? 'second' : '';
@@ -228,6 +233,59 @@ async function lecture(id, ch) {
     $$('.snip[data-code]').forEach(snippet);
   } };
 }
+/* ---------- explain it to a child ---------- */
+function explainPane(id, ch, c, redraw) {
+  const box = $('#pexplain'), key = `exp:${id}:${ch}`;
+  const store = (k, val) => { try { if (val === null) localStorage.removeItem(k); else localStorage.setItem(k, val); } catch { /* not remembered */ } };
+  let pane = 'explain';
+  try { pane = localStorage.getItem('pane') === 'notes' ? 'notes' : 'explain'; } catch { /* default */ }
+  const show = p => { $('#pnotes').hidden = p !== 'notes'; box.hidden = p !== 'explain'; $$('.ptabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.pane === p)); store('pane', p); };
+  $$('.ptabs button').forEach(b => b.onclick = () => show(b.dataset.pane));
+  show(pane);
+  let v = c.explain, draft = '';
+  try { draft = localStorage.getItem(key) || ''; } catch { /* no draft */ }
+  const quote = q => `<q>${esc(q)}</q>`;
+  const result = r => !r ? '' : `<div class="exres"><b class="${r.ok ? 'ok' : 'no'}">Key ideas: ${r.covered} of ${r.total}${r.traps.length ? `, wrong ideas: ${r.traps.length}` : ''}</b>
+    <ul>${r.points.map(p => p.ok ? `<li class="hit"><span>✓</span><div>${inline(p.idea)}${quote(p.quote)}</div></li>` : `<li class="miss"><span>✗</span><div>${inline(p.hint)}${p.unverified ? '<br><small class="muted">Gemini quoted words that are not in your text, so this idea does not count.</small>' : ''}</div></li>`).join('')}</ul>
+    ${r.traps.map(x => `<div class="trap"><b>Wrong idea:</b>${quote(x.quote)}${inline(x.right)}</div>`).join('')}
+    ${r.feedback ? `<p class="muted">${esc(r.feedback)}</p>` : ''}</div>`;
+  const kid = () => `<div class="kid"><b>🧒 A kid asks:</b> ${esc(v.question)}</div>`;
+  const busy = (b, on, label) => { b.disabled = on; b.innerHTML = on ? '<span class="spin"></span> Gemini is reading: usually 1 to 3 min, up to 8' : label; };
+  const draw = () => {
+    const passed = v.passed, child = v.stage === 'child';
+    box.innerHTML = passed ? `<div class="exdone"><b class="ok">✓ Chapter done: you explained it</b>${v.answer ? `${kid()}<div class="small"><b>You:</b> ${esc(v.answer)}</div>` : ''}${v.answerReason ? `<p class="muted small">${esc(v.answerReason)}</p>` : ''}</div><details><summary>Your explanation</summary><p class="extext">${esc(v.text)}</p>${result(v.result)}</details>`
+      : child ? `${result(v.result)}${kid()}<textarea id="ans" rows="4" aria-label="Your answer to the kid" placeholder="Answer simply, the way you would answer a child."></textarea>
+        ${v.answerOk === false ? `<p class="no small">${esc(v.answerReason) || 'Not quite.'}</p>` : ''}<div class="row between"><span class="muted small" id="acount"></span><button id="ansgo" type="button">Answer</button></div>
+        <button class="quiet small" id="rewrite" type="button">Rewrite the explanation</button>`
+      : `<p class="muted small" style="margin:0">Explain this chapter so that a 10-year-old would understand: your own words, simple examples, Russian or English. Gemini checks it against the key ideas of the chapter, and an idea counts only if it can quote your text. Then a curious kid asks you one question. This finishes the chapter instead of notes.</p>
+        <textarea id="exp" rows="12" aria-label="Your explanation">${esc(draft || v.text)}</textarea>
+        <div class="row between"><span class="muted small" id="ecount"></span><button id="expgo" type="button">Check</button></div>${result(v.result)}`;
+    if (!passed && !child) {
+      const f = $('#exp'), go = $('#expgo');
+      const count = () => { const n = f.value.trim().length; $('#ecount').textContent = n < v.min ? `${n} / ${v.min} characters` : n > v.max ? `${n} / ${v.max}, too long` : `${n} characters`; go.disabled = n < v.min || n > v.max; };
+      f.oninput = () => { store(key, f.value); count(); };
+      count();
+      go.onclick = async () => {
+        busy(go, true);
+        try { v = await api('explain', { topic: id, ch, text: f.value }); draft = ''; store(key, null); if (box.isConnected) draw(); }
+        catch (e) { if (box.isConnected) { busy(go, false, 'Check'); count(); toast(e.message); } }
+      };
+    }
+    if (child) {
+      const f = $('#ans'), go = $('#ansgo');
+      const count = () => { const n = f.value.trim().length; $('#acount').textContent = n < v.minAnswer ? `${n} / ${v.minAnswer}` : ''; go.disabled = n < v.minAnswer; };
+      f.oninput = count; count();
+      go.onclick = async () => {
+        busy(go, true); box.querySelector('.no.small')?.remove();
+        try { v = await api('explain/answer', { topic: id, ch, answer: f.value }); if (!box.isConnected) return; if (v.passed) { toast('Chapter done'); redraw(); } else draw(); }
+        catch (e) { if (box.isConnected) { busy(go, false, 'Answer'); count(); toast(e.message); } }
+      };
+      $('#rewrite').onclick = () => { draft = v.text; v = { ...v, stage: 'write' }; draw(); };
+    }
+  };
+  draw();
+}
+
 function snippet(box) {
   const lang = box.dataset.lang; let ed = null;
   box.addEventListener('click', e => { if (e.target.classList.contains('exp')) e.target.classList.add('show'); });
@@ -254,11 +312,11 @@ async function quizPage(id) {
   const t = await api(`topic?topic=${id}`);
   nav(t, 'quiz');
   const left = t.chapters.filter(c => !c.done);
-  if (!t.quizOpen && !t.quizPassed) return `<div class="quiz"><h1>The quiz is locked</h1><p>It opens when every chapter is marked as done. Chapters left: ${left.length} of ${t.chapters.length}.</p><p class="muted">To mark a chapter as done, write notes in the panel next to the lecture (or tick "I write in a notebook") and press "Mark chapter as done".</p><ul>${left.map(c => `<li><a href="#/${id}/ch/${c.id}">${esc(c.title)}</a></li>`).join('')}</ul></div>`;
+  if (!t.quizOpen && !t.quizPassed) return `<div class="quiz">${modes(t, 'quiz')}${t.hasLab && !t.practice ? `<div class="resume"><div>Don't want to write notes? The lab opens the problems too: no notes needed.</div><a class="btn" href="#/${id}/lab">Go to the lab →</a></div>` : ''}<h1>The quiz is locked</h1><p>It opens when every chapter is marked as done. Chapters left: ${left.length} of ${t.chapters.length}.</p><p class="muted">To mark a chapter as done, write notes in the panel next to the lecture (or tick "I write in a notebook") and press "Mark chapter as done".</p><ul>${left.map(c => `<li><a href="#/${id}/ch/${c.id}">${esc(c.title)}</a></li>`).join('')}</ul></div>`;
   const gen = t.left < 15;
-  return { html: `<div class="quiz"><h1>${t.quizPassed ? 'Quiz passed' : 'Quiz'}</h1>
+  return { html: `<div class="quiz">${modes(t, 'quiz')}<h1>${t.quizPassed ? 'Quiz passed' : 'Quiz'}</h1>
     <p style="margin:0">${t.size} questions over all chapters, ${Math.ceil(t.size * t.pass)} right answers to pass. A question you have seen never comes up again. If you fail, the next attempt has new questions, starting with the chapters where you made mistakes.</p>
-    <div class="row"><button id="start" type="button">${t.activeQuiz ? 'Continue attempt' : t.history.length ? 'New attempt' : 'Start'}</button>${t.quizPassed ? `<a class="btn second" href="#/${id}/tasks">Go to problems</a>` : ''}</div>
+    <div class="row"><button id="start" type="button">${t.activeQuiz ? 'Continue attempt' : t.history.length ? 'New attempt' : 'Start'}</button>${t.practice ? `<a class="btn second" href="#/${id}/tasks">Go to problems</a>` : ''}</div>
     <div class="row between"><p class="muted small" style="margin:0">Questions you have not seen yet: ${t.left}.${gen ? ' When they run out, questions with new numbers are generated.' : ''}</p>${gen ? '<button class="second" id="refill" type="button">Write more questions with Gemini</button>' : ''}</div>
     ${t.history.length ? `<div><h3>Attempts</h3><div class="tbl"><table><tbody>${[...t.history].reverse().map(h => `<tr><td>${when(h.at)}</td><td>${h.score} of ${h.total}</td><td class="${h.passed ? 'ok' : 'no'}">${h.passed ? 'passed' : 'failed'}</td><td class="muted">${Math.max(1, Math.round(h.ms / 60000))} min</td></tr>`).join('')}</tbody></table></div></div>` : ''}</div>`,
   init() {
@@ -306,11 +364,121 @@ function review(t, r) {
   $('#again').onclick = route; window.scrollTo(0, 0);
 }
 
+/* ---------- lab ---------- */
+// Quiz and lab are two ways to open the problems; a topic with a lab shows a switch between them.
+const modes = (t, at) => t.hasLab ? `<div class="modes" role="group" aria-label="How to open the problems">${[['quiz', 'Quiz', '20 questions, needs notes'], ['lab', 'Lab', '10 pieces of code, timed']].map(([k, name, sub]) => `<a href="#/${t.id}/${k}" ${k === at ? 'aria-current="page"' : ''}><b>${name}${k === 'quiz' && t.quizPassed || k === 'lab' && t.labPassed ? ' ✓' : ''}</b><span class="muted small">${sub}</span></a>`).join('')}</div>` : '';
+const secs = s => s < 1e-6 ? `${(s * 1e9).toFixed(1)} ns` : s < 1e-3 ? `${(s * 1e6).toFixed(1)} µs` : s < 1 ? `${(s * 1e3).toFixed(s < 1e-2 ? 2 : 1)} ms` : `${s.toFixed(2)} s`;
+const big = n => n >= 1e9 && n % 1e8 === 0 ? `${n / 1e9}e9` : n >= 1e6 && n % 1e5 === 0 ? `${n / 1e6}M` : n >= 1e3 && n % 100 === 0 && (n >= 1e4 || n % 1000 === 0) ? `${n / 1e3}k` : String(n);
+const times = x => x >= 100 ? `×${Math.round(x)}` : `×${x.toFixed(x >= 10 ? 0 : 1)}`;
+// Growth functions, the same as CLASSES in lib/lab.js: predictions are drawn from the first measured point.
+const lg2 = Math.log2;
+const GROW = { '1': () => 1, 'log n': lg2, 'sqrt n': Math.sqrt, 'n': n => n, 'n log log n': n => n * lg2(lg2(n)), 'n log n': n => n * lg2(n), 'n^1.58': n => n ** lg2(3),
+  'n sqrt n': n => n * Math.sqrt(n), 'n^2': n => n * n, 'n^3': n => n ** 3, 'phi^n': n => 1.618034 ** n, '2^n': n => 2 ** n, 'n 2^n': n => n * 2 ** n };
+const predict = (k, ns) => GROW[k](ns.at(-1)) / GROW[k](ns[0]);
+
+// Log-log plot: a power law is a straight line whose slope is the exponent.
+function chart(points, item) {
+  const W = 560, H = 250, L = 62, R = 14, T = 12, B = 34, ns = points.map(p => p.n), n0 = ns[0], s0 = points[0].sec;
+  const lines = item.opts.map(o => ({ ...o, pts: Array.from({ length: 41 }, (_, i) => { const n = n0 * (ns.at(-1) / n0) ** (i / 40); return { n, sec: s0 * GROW[o.key](n) / GROW[o.key](n0) }; }) }));
+  const xs = ns.map(Math.log), lo = Math.min(...points.map(p => Math.log(p.sec))), hi0 = Math.max(...points.map(p => Math.log(p.sec)));
+  const keep = lines.filter(l => l.key === item.right || l.key === item.given).flatMap(l => l.pts.map(p => Math.log(p.sec)));
+  const ylo = lo - 0.4, yhi = Math.max(hi0, ...keep) + 0.4;
+  const X = v => L + (v - xs[0]) / (xs.at(-1) - xs[0] || 1) * (W - L - R), Y = v => T + (yhi - v) / (yhi - ylo || 1) * (H - T - B);
+  const path = pts => pts.map((p, i) => `${i ? 'L' : 'M'}${X(Math.log(p.n)).toFixed(1)},${Y(Math.log(p.sec)).toFixed(1)}`).join('');
+  const cls = l => l.key === item.right ? 'right' : l.key === item.given ? 'wrong' : 'other';
+  const yt = [lo, hi0];
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Measured time against n on log-log axes, with the predictions of each option">
+    <defs><clipPath id="plot"><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/></clipPath></defs>
+    <rect class="frame" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/>
+    ${ns.map(n => `<line class="grid" x1="${X(Math.log(n))}" x2="${X(Math.log(n))}" y1="${T}" y2="${H - B}"/><text x="${X(Math.log(n))}" y="${H - B + 16}" text-anchor="middle">${big(n)}</text>`).join('')}
+    ${yt.map(v => `<text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${secs(Math.exp(v))}</text>`).join('')}
+    <text x="${W - R}" y="${H - 4}" text-anchor="end">n (log scale)</text>
+    <g clip-path="url(#plot)">${lines.filter(l => cls(l) === 'other').concat(lines.filter(l => cls(l) !== 'other')).map(l => `<path class="pred ${cls(l)}" d="${path(l.pts)}"/>`).join('')}
+    <path class="meas" d="${path(points)}"/>${points.map(p => `<circle class="meas" cx="${X(Math.log(p.n))}" cy="${Y(Math.log(p.sec))}" r="4"/>`).join('')}</g></svg>`;
+}
+
+function measured(points, item) {
+  const ns = points.map(p => p.n), got = points.at(-1).sec / points[0].sec;
+  const opts = [...item.opts].sort((a, b) => predict(a.key, ns) - predict(b.key, ns));
+  const near = opts.reduce((b, o) => Math.abs(Math.log(predict(o.key, ns) / got)) < Math.abs(Math.log(predict(b.key, ns) / got)) ? o : b);
+  return `<div class="lab-out">${chart(points, item)}
+    <div class="legend small"><span><i class="meas"></i>measured</span><span><i class="right"></i>${esc(item.opts.find(o => o.key === item.right).label)} (right)</span>${item.given !== item.right ? `<span><i class="wrong"></i>${esc(item.opts.find(o => o.key === item.given).label)} (your answer)</span>` : ''}<span><i class="other"></i>other options</span></div>
+    <div class="tbl"><table class="list"><thead><tr><th>n</th><th class="c">time per call</th><th class="c">growth</th></tr></thead><tbody>${points.map((p, i) => `<tr><td>${p.n.toLocaleString('en-US')}</td><td class="c">${secs(p.sec)}</td><td class="c">${i ? times(p.sec / points[i - 1].sec) : ''}</td></tr>`).join('')}</tbody></table></div>
+    <p>From n = ${big(ns[0])} to n = ${big(ns.at(-1))} the time grew <b>${times(got)}</b>. What each option predicts for that step:</p>
+    <ul class="growth">${opts.map(o => `<li class="${o.key === item.right ? 'ok' : o.key === item.given ? 'no' : ''}">${esc(o.label)}: ${times(predict(o.key, ns))}${o.key === near.key ? ' ← closest to the measurement' : ''}</li>`).join('')}</ul>
+    <p class="muted small">Real timings are noisy: caches and memory allocation can bend the line by a factor of 2. Look at which prediction is closest, not for an exact match.</p></div>`;
+}
+
+async function labPage(id) {
+  const [t, l] = await Promise.all([api(`topic?topic=${id}`), api(`lab?topic=${id}`)]);
+  nav(t, 'quiz');
+  return { html: `<div class="quiz">${modes(t, 'lab')}<h1>${l.passed ? 'Lab passed' : 'Lab'}</h1>
+    <p>${l.size} pieces of code. For each one pick its time complexity. Then the server compiles it and times it for growing n, and the chart shows which prediction the real measurement follows. ${Math.ceil(l.size * l.pass)} right answers open the problems, the same as the quiz. No notes needed.</p>
+    <div class="row"><button id="start" type="button">${l.active ? 'Continue attempt' : l.history.length ? 'New attempt' : 'Start'}</button>${t.practice ? `<a class="btn second" href="#/${id}/tasks">Go to problems</a>` : ''}</div>
+    <p class="muted small">Pieces of code you have not seen yet: ${l.unseen} of ${l.total}. When they run out, the ones you saw longest ago come back.</p>
+    ${l.history.length ? `<div><h3>Attempts</h3><div class="tbl"><table><tbody>${[...l.history].reverse().map(h => `<tr><td>${when(h.at)}</td><td>${h.score} of ${h.total}</td><td class="${h.passed ? 'ok' : 'no'}">${h.passed ? 'passed' : 'failed'}</td><td class="muted">${Math.max(1, Math.round(h.ms / 60000))} min</td></tr>`).join('')}</tbody></table></div></div>` : ''}</div>`,
+  init() { $('#start').onclick = async () => { try { runLab(t, await api('lab/start', { topic: id })); } catch (e) { toast(e.message); } }; } };
+}
+
+function runLab(t, a) {
+  let i = a.items.findIndex(x => !x.given), sure = false;
+  if (i < 0) i = a.items.length - 1;
+  const runs = new Map();
+  app.innerHTML = '<div class="quiz"><div class="row between"><b id="qpos"></b><span class="muted small">Your first answer counts. You can leave and continue later.</span></div><div class="dots"></div><div class="qcard" id="lcard"></div><div class="row between"><button class="second" id="prev" type="button">Back</button><button id="nextq" type="button">Next</button></div></div>';
+  const dots = () => { $('.dots').innerHTML = a.items.map((x, k) => `<button type="button" data-k="${k}" class="${x.given ? (x.correct ? 'good' : 'bad') : ''}" ${k === i ? 'aria-current="true"' : ''} aria-label="Item ${k + 1}${x.given ? (x.correct ? ', right' : ', wrong') : ''}">${k + 1}</button>`).join(''); $$('.dots button').forEach(b => b.onclick = () => { i = +b.dataset.k; draw(); }); };
+  const foot = () => { const done = a.items.filter(x => x.given).length, empty = a.items.length - done; $('#qpos').textContent = `Code ${i + 1} of ${a.items.length} · right ${a.items.filter(x => x.correct).length} of ${done}`; $('#prev').disabled = !i; $('#nextq').textContent = i < a.items.length - 1 ? 'Next' : sure && empty ? `Finish, ${empty} unanswered` : 'Finish lab'; };
+  async function measure(x) {
+    const box = $('#meas'); if (!box) return;
+    if (!runs.has(x.id)) runs.set(x.id, api('lab/measure', { topic: t.id, item: x.id }));
+    box.innerHTML = `<p class="muted"><span class="spin"></span> Compiling and timing for n = ${x.ns.map(big).join(', ')}…</p>`;
+    try {
+      const r = await runs.get(x.id);
+      if (a.items[i] !== x || !$('#meas')) return;
+      $('#meas').innerHTML = r.ok ? measured(r.points, x) + '<button class="second" id="again" type="button">Measure again</button>' : `<p class="no">${esc(r.error)}</p><button class="second" id="again" type="button">Try again</button>`;
+    } catch (e) { runs.delete(x.id); if (a.items[i] === x && $('#meas')) $('#meas').innerHTML = `<p class="no">${esc(e.message)}</p><button class="second" id="again" type="button">Try again</button>`; }
+    const again = $('#again'); if (again) again.onclick = () => { runs.delete(x.id); measure(x); };
+  }
+  const draw = () => {
+    const x = a.items[i]; sure = false; dots();
+    const how = x.prepNote ? `<code>in</code> is ${esc(x.prepNote)}. Timed call: <code>${esc(x.call)}</code>` : `Timed call: <code>${esc(x.call.replace(/\bin\b/g, 'n'))}</code>`;
+    $('#lcard').innerHTML = `<div class="qtext">${inline(x.q)}</div><div class="muted small">${how}</div><pre><code>${hl(x.code)}</code></pre>
+      <div class="opts">${x.opts.map(o => `<label class="opt ${x.given ? (o.key === x.right ? 'right' : o.key === x.given ? 'wrong' : '') : ''}"><input type="radio" name="qo" value="${esc(o.key)}" ${o.key === x.given ? 'checked' : ''} ${x.given ? 'disabled' : ''}><span>${esc(o.label)}${x.given && o.key === x.given ? ' <span class="muted small">(your answer)</span>' : ''}</span></label>`).join('')}</div>
+      ${x.given ? `<div class="why"><b class="${x.correct ? 'ok' : 'no'}">${x.correct ? 'Right.' : 'Wrong.'}</b> ${inline(x.why)}</div><div id="meas"></div>` : '<div><button id="check" type="button" disabled>Check and measure</button></div>'}`;
+    if (x.given) measure(x);
+    else {
+      $$('[name=qo]').forEach(r => r.onchange = () => { $('#check').disabled = false; });
+      $('#check').onclick = async e => {
+        const pick = $('[name=qo]:checked')?.value; if (!pick) return;
+        e.currentTarget.disabled = true;
+        try { Object.assign(x, await api('lab/answer', { topic: t.id, id: a.id, item: x.id, choice: pick })); draw(); }
+        catch (err) { toast(err.message); if ($('#check')) $('#check').disabled = false; }
+      };
+    }
+    foot(); window.scrollTo(0, 0);
+  };
+  const step = async () => {
+    if (i < a.items.length - 1) { i++; return draw(); }
+    if (a.items.some(x => !x.given) && !sure) { sure = true; return foot(); }
+    $('#nextq').disabled = true;
+    try { const r = await api('lab/finish', { topic: t.id, id: a.id }); nav(await api(`topic?topic=${t.id}`), 'quiz'); labResult(t, r); }
+    catch (e) { toast(e.message); $('#nextq').disabled = false; }
+  };
+  $('#prev').onclick = () => { i--; draw(); }; $('#nextq').onclick = step;
+  draw();
+}
+function labResult(t, r) {
+  const ch = Object.fromEntries(t.chapters.map(c => [c.id, c.title])), weak = [...new Set(r.wrong.map(w => w.ch))].sort();
+  app.innerHTML = `<div class="quiz"><div><div class="score ${r.passed ? 'ok' : 'no'}">${r.score} of ${r.total}</div><h2>${r.passed ? 'Lab passed, practice is open' : 'Below 80%'}</h2></div>
+    ${weak.length ? `<div><p style="margin:0 0 6px">${r.passed ? 'Where you made mistakes:' : 'Worth a look before a new attempt:'}</p><ul style="margin:0">${weak.map(c => `<li><a href="#/${t.id}/ch/${c}">${esc(ch[c])}</a></li>`).join('')}</ul></div>` : ''}
+    <div class="row">${r.passed ? `<a class="btn" href="#/${t.id}/tasks">Go to problems</a>` : ''}<button class="second" id="again" type="button">Back to the lab</button></div></div>`;
+  $('#again').onclick = route; window.scrollTo(0, 0);
+}
+
 /* ---------- practice ---------- */
 async function tasksPage(id) {
   const t = await api(`topic?topic=${id}`);
   nav(t, 'tasks');
-  if (!t.quizPassed) return `<div class="quiz"><h1>Practice is locked</h1><p>Pass the quiz first: at least ${Math.ceil(t.size * t.pass)} of ${t.size} right answers.</p><p><a class="btn" href="#/${id}/quiz">Go to the quiz</a></p></div>`;
+  if (!t.practice) return `<div class="quiz"><h1>Practice is locked</h1><p>Pass the quiz first: at least ${Math.ceil(t.size * t.pass)} of ${t.size} right answers.${t.hasLab ? ' Or pass the lab: 8 of 10.' : ''}</p><p class="row"><a class="btn" href="#/${id}/quiz">Go to the quiz</a>${t.hasLab ? `<a class="btn" href="#/${id}/lab">Go to the lab</a>` : ''}</p></div>`;
   const ch = Object.fromEntries(t.chapters.map(c => [c.id, c.title]));
   return `<div class="page"><h1>Problems</h1><p>Solved ${t.solved} of ${t.tasks.length}, ${t.kg} of ${t.plates.reduce((s, p) => s + p.kg, 0)} kg lifted. Sorted from easy to hard; the grey label is the chapter the problem practises.</p>
     <div class="tbl"><table class="list"><thead><tr><th class="c">#</th><th>Name</th><th class="c wide">Language</th><th class="c">Weight</th><th class="c">Status</th></tr></thead>
@@ -380,9 +548,9 @@ async function route() {
   for (const f of cleanup.splice(0)) { try { await f(); } catch { /* the save error has already been shown */ } }
   const [id, page, arg] = location.hash.replace(/^#\/?/, '').split('/');
   try {
-    const v = !id ? await home() : page === 'stats' ? await statsPage(id) : page === 'quiz' ? await quizPage(id) : page === 'tasks' ? await tasksPage(id) : page === 'task' ? await taskPage(id, arg) : await lecture(id, arg);
+    const v = !id ? await home() : page === 'stats' ? await statsPage(id) : page === 'quiz' ? await quizPage(id) : page === 'lab' ? await labPage(id) : page === 'tasks' ? await tasksPage(id) : page === 'task' ? await taskPage(id, arg) : await lecture(id, arg);
     if (my !== seq) return;
-    if (id) where = v.html && v.at || (page === 'quiz' ? { topic: id, kind: 'quiz' } : page === 'tasks' ? { topic: id, kind: 'task' } : page === 'task' ? { topic: id, kind: 'task', item: 'task:' + arg } : null);
+    if (id) where = v.html && v.at || (page === 'quiz' || page === 'lab' ? { topic: id, kind: 'quiz' } : page === 'tasks' ? { topic: id, kind: 'task' } : page === 'task' ? { topic: id, kind: 'task', item: 'task:' + arg } : null);
     app.innerHTML = v.html ?? v; v.init?.(); window.scrollTo(0, 0); app.focus({ preventScroll: true });
   } catch (e) { if (my === seq) fail(e); }
 }
